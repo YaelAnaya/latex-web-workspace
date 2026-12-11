@@ -4,6 +4,7 @@ from __future__ import annotations
 
 import asyncio
 import os
+import shutil
 import sys
 import time
 from pathlib import Path
@@ -13,6 +14,8 @@ from latexws_contracts import spool
 from worker_support import ps_matching
 
 ENV = {"PATH": "/usr/bin:/bin"}
+# `exec -a` (named processes for ps matching) is a bash feature; /bin/sh is dash on Debian/Ubuntu.
+BASH = shutil.which("bash") or "/bin/bash"
 
 
 async def test_large_output_on_both_streams_does_not_deadlock(tmp_path: Path) -> None:
@@ -58,7 +61,7 @@ async def test_sigterm_ignoring_group_is_killed_after_grace(tmp_path: Path) -> N
     task = asyncio.create_task(trigger())
     started = time.monotonic()
     outcome = await run_streaming(
-        ["/bin/sh", "-c", script],
+        [BASH, "-c", script],
         cwd=tmp_path,
         env=ENV,
         log=None,
@@ -78,7 +81,7 @@ async def test_sigterm_ignoring_group_is_killed_after_grace(tmp_path: Path) -> N
 async def test_orphan_left_after_normal_exit_is_reaped(tmp_path: Path) -> None:
     marker = f"latexws-orphan-{os.getpid()}-{time.monotonic_ns()}"
     outcome = await run_streaming(
-        ["/bin/sh", "-c", f"(exec -a {marker} sleep 300 >/dev/null 2>&1 &) ; exit 0"],
+        [BASH, "-c", f"(exec -a {marker} sleep 300 >/dev/null 2>&1 &) ; exit 0"],
         cwd=tmp_path,
         env=ENV,
         log=None,
