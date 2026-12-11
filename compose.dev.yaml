@@ -1,0 +1,16 @@
+# Development override:
+#   docker compose -f compose.yaml -f compose.dev.yaml up -d --build
+#
+# Vite hot reload is NOT done in Docker for the MVP. Use the host workflow instead
+# (scripts/dev.py when present, otherwise `latexws-api` with LATEXWS_DEV_MODE=true plus
+# `pnpm --filter @latexws/web dev`; see ADR-0003). This override only changes what is useful
+# for a local image run (debug logs, a smaller worker) and keeps every isolation property of
+# compose.yaml: worker network_mode none, no Docker socket, no source mounts into the
+# containers, read-only root filesystems.
+services:
+  api:
+    environment:
+      LATEXWS_LOG_LEVEL: DEBUG
+  worker:
+    # Fail fast on runaway TeX during development.
+    mem_limit: ${WORKER_MEMORY:-1g}

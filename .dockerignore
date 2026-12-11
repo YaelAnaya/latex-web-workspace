@@ -1,0 +1,26 @@
+# Keep the build context small and free of host state. Every Dockerfile COPYs explicit paths.
+.git
+.gitignore
+.data
+.env
+.env.*
+!.env.example
+secrets
+**/node_modules
+**/.venv
+**/dist
+**/__pycache__
+**/*.py[cod]
+.pytest_cache
+.mypy_cache
+.ruff_cache
+**/.vite
+**/coverage
+**/playwright-report
+**/test-results
+tests
+docs
+.DS_Store
+**/*.sqlite
+**/*.sqlite-wal
+**/*.sqlite-shm
