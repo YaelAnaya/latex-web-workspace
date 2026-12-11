@@ -1,0 +1,31 @@
+{
+ "name": "empty-and-keyonly",
+ "description": "Entry with no fields and one with key only plus empty field list.",
+ "input": "@misc{only}\n@misc{only2,}\n@misc{only3, }",
+ "expected": {
+  "entries": [
+   {
+    "type": "misc",
+    "key": "only",
+    "range": [0, 11],
+    "keyRange": [6, 10],
+    "fields": []
+   },
+   {
+    "type": "misc",
+    "key": "only2",
+    "range": [12, 25],
+    "keyRange": [18, 23],
+    "fields": []
+   },
+   {
+    "type": "misc",
+    "key": "only3",
+    "range": [26, 40],
+    "keyRange": [32, 37],
+    "fields": []
+   }
+  ],
+  "warnings": []
+ }
+}

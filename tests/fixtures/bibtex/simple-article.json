@@ -1,0 +1,42 @@
+{
+ "name": "simple-article",
+ "description": "One article, braced values, bare number.",
+ "input": "@article{doe2020,\n  author = {Jane Doe},\n  title = {A Title},\n  year = 2020\n}\n",
+ "expected": {
+  "entries": [
+   {
+    "type": "article",
+    "key": "doe2020",
+    "range": [0, 77],
+    "keyRange": [9, 16],
+    "fields": [
+     {
+      "name": "author",
+      "range": [20, 39],
+      "nameRange": [20, 26],
+      "valueRange": [29, 39],
+      "value": "{Jane Doe}",
+      "plain": "Jane Doe"
+     },
+     {
+      "name": "title",
+      "range": [43, 60],
+      "nameRange": [43, 48],
+      "valueRange": [51, 60],
+      "value": "{A Title}",
+      "plain": "A Title"
+     },
+     {
+      "name": "year",
+      "range": [64, 75],
+      "nameRange": [64, 68],
+      "valueRange": [71, 75],
+      "value": "2020",
+      "plain": "2020"
+     }
+    ]
+   }
+  ],
+  "warnings": []
+ }
+}

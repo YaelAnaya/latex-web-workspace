@@ -1,0 +1,15 @@
+{
+ "name": "malformed-eof-in-entry",
+ "description": "Entry cut off at end of input.",
+ "input": "@article{k,\n  title = {x},\n  year",
+ "expected": {
+  "entries": [],
+  "warnings": [
+   {
+    "code": "unexpected-eof",
+    "range": [33, 33],
+    "line": 3
+   }
+  ]
+ }
+}

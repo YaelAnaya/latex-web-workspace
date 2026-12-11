@@ -1,0 +1,50 @@
+{
+ "name": "unicode-astral",
+ "description": "Non-ASCII and astral characters: offsets are UTF-16 code units.",
+ "input": "% 😀 emoji comment\n@article{u1,\n  title = {Café 📚 book},\n  author = {José}\n}\n@article{u2, title={Z}}\n",
+ "expected": {
+  "entries": [
+   {
+    "type": "article",
+    "key": "u1",
+    "range": [19, 77],
+    "keyRange": [28, 30],
+    "fields": [
+     {
+      "name": "title",
+      "range": [34, 56],
+      "nameRange": [34, 39],
+      "valueRange": [42, 56],
+      "value": "{Café 📚 book}",
+      "plain": "Café 📚 book"
+     },
+     {
+      "name": "author",
+      "range": [60, 75],
+      "nameRange": [60, 66],
+      "valueRange": [69, 75],
+      "value": "{José}",
+      "plain": "José"
+     }
+    ]
+   },
+   {
+    "type": "article",
+    "key": "u2",
+    "range": [78, 101],
+    "keyRange": [87, 89],
+    "fields": [
+     {
+      "name": "title",
+      "range": [91, 100],
+      "nameRange": [91, 96],
+      "valueRange": [97, 100],
+      "value": "{Z}",
+      "plain": "Z"
+     }
+    ]
+   }
+  ],
+  "warnings": []
+ }
+}

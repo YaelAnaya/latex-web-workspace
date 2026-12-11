@@ -1,0 +1,50 @@
+{
+ "name": "paren-delimiters",
+ "description": "Entries delimited by parentheses.",
+ "input": "@article(p1,\n  title = {Paren},\n  year = 1999\n)\n@book(p2, title=\"Q\")\n",
+ "expected": {
+  "entries": [
+   {
+    "type": "article",
+    "key": "p1",
+    "range": [0, 47],
+    "keyRange": [9, 11],
+    "fields": [
+     {
+      "name": "title",
+      "range": [15, 30],
+      "nameRange": [15, 20],
+      "valueRange": [23, 30],
+      "value": "{Paren}",
+      "plain": "Paren"
+     },
+     {
+      "name": "year",
+      "range": [34, 45],
+      "nameRange": [34, 38],
+      "valueRange": [41, 45],
+      "value": "1999",
+      "plain": "1999"
+     }
+    ]
+   },
+   {
+    "type": "book",
+    "key": "p2",
+    "range": [48, 68],
+    "keyRange": [54, 56],
+    "fields": [
+     {
+      "name": "title",
+      "range": [58, 67],
+      "nameRange": [58, 63],
+      "valueRange": [64, 67],
+      "value": "\"Q\"",
+      "plain": "Q"
+     }
+    ]
+   }
+  ],
+  "warnings": []
+ }
+}

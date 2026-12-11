@@ -1,0 +1,42 @@
+{
+ "name": "malformed-no-type",
+ "description": "A bare @ and an @ followed by a non-type, plus an entry without delimiter.",
+ "input": "email me@ home\n@\n@article foo\n@book{b, title={t}}\n",
+ "expected": {
+  "entries": [
+   {
+    "type": "book",
+    "key": "b",
+    "range": [30, 49],
+    "keyRange": [36, 37],
+    "fields": [
+     {
+      "name": "title",
+      "range": [39, 48],
+      "nameRange": [39, 44],
+      "valueRange": [45, 48],
+      "value": "{t}",
+      "plain": "t"
+     }
+    ]
+   }
+  ],
+  "warnings": [
+   {
+    "code": "missing-open",
+    "range": [15, 16],
+    "line": 2
+   },
+   {
+    "code": "missing-type",
+    "range": [17, 18],
+    "line": 3
+   },
+   {
+    "code": "missing-open",
+    "range": [26, 27],
+    "line": 3
+   }
+  ]
+ }
+}

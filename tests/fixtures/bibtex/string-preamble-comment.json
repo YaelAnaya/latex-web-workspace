@@ -1,0 +1,26 @@
+{
+ "name": "string-preamble-comment",
+ "description": "@string, @preamble and @comment produce no entries; entries around them survive.",
+ "input": "@comment{ @article{ignored, title={x} } }\n@string{ acm = {ACM}, ieee = \"IEEE\" }\n@preamble{ \"\\newcommand{\\noop}[1]{}\" # \" \" }\n@Comment this is not a group\n@article{after, title={ok}}\n",
+ "expected": {
+  "entries": [
+   {
+    "type": "article",
+    "key": "after",
+    "range": [154, 181],
+    "keyRange": [163, 168],
+    "fields": [
+     {
+      "name": "title",
+      "range": [170, 180],
+      "nameRange": [170, 175],
+      "valueRange": [176, 180],
+      "value": "{ok}",
+      "plain": "ok"
+     }
+    ]
+   }
+  ],
+  "warnings": []
+ }
+}

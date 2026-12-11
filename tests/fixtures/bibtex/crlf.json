@@ -1,0 +1,50 @@
+{
+ "name": "crlf",
+ "description": "CRLF line endings keep correct offsets and lines.",
+ "input": "@article{c1,\r\n  title = {T},\r\n  year = 2001\r\n}\r\n\r\n@article{c2,\r\n  title = {U\r\n  continues}\r\n}\r\n",
+ "expected": {
+  "entries": [
+   {
+    "type": "article",
+    "key": "c1",
+    "range": [0, 46],
+    "keyRange": [9, 11],
+    "fields": [
+     {
+      "name": "title",
+      "range": [16, 27],
+      "nameRange": [16, 21],
+      "valueRange": [24, 27],
+      "value": "{T}",
+      "plain": "T"
+     },
+     {
+      "name": "year",
+      "range": [32, 43],
+      "nameRange": [32, 36],
+      "valueRange": [39, 43],
+      "value": "2001",
+      "plain": "2001"
+     }
+    ]
+   },
+   {
+    "type": "article",
+    "key": "c2",
+    "range": [50, 93],
+    "keyRange": [59, 61],
+    "fields": [
+     {
+      "name": "title",
+      "range": [66, 90],
+      "nameRange": [66, 71],
+      "valueRange": [74, 90],
+      "value": "{U\r\n  continues}",
+      "plain": "U continues"
+     }
+    ]
+   }
+  ],
+  "warnings": []
+ }
+}

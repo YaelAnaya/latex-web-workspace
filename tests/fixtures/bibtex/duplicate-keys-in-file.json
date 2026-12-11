@@ -1,0 +1,42 @@
+{
+ "name": "duplicate-keys-in-file",
+ "description": "Duplicate keys inside one file are both reported as entries.",
+ "input": "@article{dup, title={A}}\n@article{dup, title={B}}\n",
+ "expected": {
+  "entries": [
+   {
+    "type": "article",
+    "key": "dup",
+    "range": [0, 24],
+    "keyRange": [9, 12],
+    "fields": [
+     {
+      "name": "title",
+      "range": [14, 23],
+      "nameRange": [14, 19],
+      "valueRange": [20, 23],
+      "value": "{A}",
+      "plain": "A"
+     }
+    ]
+   },
+   {
+    "type": "article",
+    "key": "dup",
+    "range": [25, 49],
+    "keyRange": [34, 37],
+    "fields": [
+     {
+      "name": "title",
+      "range": [39, 48],
+      "nameRange": [39, 44],
+      "valueRange": [45, 48],
+      "value": "{B}",
+      "plain": "B"
+     }
+    ]
+   }
+  ],
+  "warnings": []
+ }
+}

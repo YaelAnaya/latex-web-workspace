@@ -1,0 +1,32 @@
+{
+ "name": "malformed-missing-key",
+ "description": "Missing citation key.",
+ "input": "@article{,\n  title = {x}\n}\n@article{ok, title={y}}\n",
+ "expected": {
+  "entries": [
+   {
+    "type": "article",
+    "key": "ok",
+    "range": [27, 50],
+    "keyRange": [36, 38],
+    "fields": [
+     {
+      "name": "title",
+      "range": [40, 49],
+      "nameRange": [40, 45],
+      "valueRange": [46, 49],
+      "value": "{y}",
+      "plain": "y"
+     }
+    ]
+   }
+  ],
+  "warnings": [
+   {
+    "code": "missing-key",
+    "range": [9, 10],
+    "line": 1
+   }
+  ]
+ }
+}

@@ -1,0 +1,56 @@
+[project]
+name = "latexws-workspace"
+version = "0.2.0"
+requires-python = ">=3.13,<3.14"
+
+[tool.uv]
+package = false
+
+[tool.uv.workspace]
+members = [
+  "packages/contracts",
+  "packages/python-client",
+  "apps/api",
+  "apps/worker",
+  "apps/cli",
+  "apps/mcp",
+]
+
+[dependency-groups]
+dev = [
+  "pytest>=8",
+  "pytest-asyncio>=0.24",
+  "ruff>=0.8",
+  "mypy>=1.13",
+]
+
+[tool.ruff]
+line-length = 100
+target-version = "py313"
+
+[tool.ruff.lint]
+select = ["E", "F", "I", "B", "UP", "S", "ASYNC"]
+ignore = ["S101"]
+
+[tool.pytest.ini_options]
+asyncio_mode = "auto"
+asyncio_default_fixture_loop_scope = "function"
+# One `uv run pytest` from the repo root runs every Python suite. importlib import mode keeps the
+# per-suite `conftest.py` files from clashing; shared test helpers have unique module names and
+# are importable through `pythonpath`.
+addopts = "--import-mode=importlib"
+testpaths = [
+  "apps/api/tests",
+  "apps/worker/tests",
+  "apps/cli/tests",
+  "apps/mcp/tests",
+  "packages/python-client/tests",
+]
+pythonpath = [
+  "apps/api/tests",
+  "apps/worker/tests",
+  "apps/cli/tests",
+  "apps/mcp/tests",
+]
+markers = ["texlive: requires a real TeX Live toolchain (latexmk, synctex)"]
+filterwarnings = ["ignore:Using `httpx` with `starlette.testclient`"]

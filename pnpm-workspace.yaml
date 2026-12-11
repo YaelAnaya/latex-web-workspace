@@ -1,0 +1,7 @@
+packages:
+  - apps/web
+  - packages/api-client
+  - tests/e2e
+allowBuilds:
+  '@tanstack/react-router': false
+  esbuild: true

@@ -1,0 +1,32 @@
+{
+ "name": "quoted-unescaped-quote",
+ "description": "A bare quote at depth 0 ends the string (BibTeX semantics), so the next token is malformed.",
+ "input": "@misc{q2,\n  title = \"say \\\"hi\\\"\",\n  year = 2000\n}\n@misc{q3, year=1}\n",
+ "expected": {
+  "entries": [
+   {
+    "type": "misc",
+    "key": "q3",
+    "range": [50, 67],
+    "keyRange": [56, 58],
+    "fields": [
+     {
+      "name": "year",
+      "range": [60, 66],
+      "nameRange": [60, 64],
+      "valueRange": [65, 66],
+      "value": "1",
+      "plain": "1"
+     }
+    ]
+   }
+  ],
+  "warnings": [
+   {
+    "code": "expected-comma",
+    "range": [27, 28],
+    "line": 2
+   }
+  ]
+ }
+}

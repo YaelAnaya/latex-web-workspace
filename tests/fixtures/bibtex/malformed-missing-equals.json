@@ -1,0 +1,32 @@
+{
+ "name": "malformed-missing-equals",
+ "description": "Missing = after a field name.",
+ "input": "@article{k,\n  title {x},\n}\n@book{b, title={t}}\n",
+ "expected": {
+  "entries": [
+   {
+    "type": "book",
+    "key": "b",
+    "range": [27, 46],
+    "keyRange": [33, 34],
+    "fields": [
+     {
+      "name": "title",
+      "range": [36, 45],
+      "nameRange": [36, 41],
+      "valueRange": [42, 45],
+      "value": "{t}",
+      "plain": "t"
+     }
+    ]
+   }
+  ],
+  "warnings": [
+   {
+    "code": "expected-equals",
+    "range": [20, 21],
+    "line": 2
+   }
+  ]
+ }
+}

@@ -1,0 +1,46 @@
+\documentclass[11pt]{article}
+\usepackage[utf8]{inputenc}
+\usepackage[T1]{fontenc}
+\usepackage{amsmath,amssymb}
+\usepackage{booktabs}
+\usepackage[numbers]{natbib}
+\usepackage{hyperref}
+
+\newcommand{\R}{\mathbb{R}}
+\newcommand{\thesistitle}{Análisis de señales en $\R^n$}
+
+\title{\thesistitle}
+\author{Fixture Author}
+\date{}
+
+\begin{document}
+\maketitle
+\tableofcontents
+
+\input{chapters/intro}
+\input{chapters/method}
+
+\section{Resultados}\label{sec:results}
+Como se describe en la Sección~\ref{sec:intro}, los resultados dependen de
+la ecuación~\eqref{eq:energy} y del trabajo de \citet{knuth1984}.
+
+\begin{table}[h]
+  \centering
+  \begin{tabular}{lrr}
+    \toprule
+    Método & Precisión & Tiempo (s) \\
+    \midrule
+    Base   & 0.81 & 12.4 \\
+    Propuesto & 0.93 & 9.8 \\
+    \bottomrule
+  \end{tabular}
+  \caption{Comparación de métodos.}\label{tab:results}
+\end{table}
+
+\section{Conclusiones}\label{sec:conclusions}
+Texto con Unicode: café, niño, Straße y acentos latinos;
+los caracteres griegos requieren xelatex o lualatex.
+
+\bibliographystyle{plainnat}
+\bibliography{refs}
+\end{document}

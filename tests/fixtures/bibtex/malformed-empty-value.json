@@ -1,0 +1,32 @@
+{
+ "name": "malformed-empty-value",
+ "description": "Empty value after =.",
+ "input": "@article{k, title = , year={1}}\n@book{b, title={t}}\n",
+ "expected": {
+  "entries": [
+   {
+    "type": "book",
+    "key": "b",
+    "range": [32, 51],
+    "keyRange": [38, 39],
+    "fields": [
+     {
+      "name": "title",
+      "range": [41, 50],
+      "nameRange": [41, 46],
+      "valueRange": [47, 50],
+      "value": "{t}",
+      "plain": "t"
+     }
+    ]
+   }
+  ],
+  "warnings": [
+   {
+    "code": "expected-value",
+    "range": [20, 21],
+    "line": 1
+   }
+  ]
+ }
+}

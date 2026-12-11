@@ -1,0 +1,162 @@
+{
+ "name": "thesis-refs",
+ "description": "The thesis fixture: leading comment, unknown field x-custom, non-ASCII, trailing commas.",
+ "input": "% Fixture bibliography: keep comments and unknown fields intact.\n@book{knuth1984,\n  author    = {Donald E. Knuth},\n  title     = {The {\\TeX}book},\n  publisher = {Addison-Wesley},\n  year      = {1984},\n  x-custom  = {unknown field preserved},\n}\n\n@book{lamport1994,\n  author    = {Leslie Lamport},\n  title     = {{\\LaTeX}: A Document Preparation System},\n  publisher = {Addison-Wesley},\n  year      = {1994},\n  edition   = {2},\n}\n\n@article{doe2020,\n  author  = {Jane Doe and Juan Pérez},\n  title   = {Métodos de prueba para editores},\n  journal = {Journal of Fixtures},\n  year    = {2020},\n  volume  = {7},\n  pages   = {1--10},\n}\n",
+ "expected": {
+  "entries": [
+   {
+    "type": "book",
+    "key": "knuth1984",
+    "range": [65, 243],
+    "keyRange": [71, 80],
+    "fields": [
+     {
+      "name": "author",
+      "range": [84, 113],
+      "nameRange": [84, 90],
+      "valueRange": [96, 113],
+      "value": "{Donald E. Knuth}",
+      "plain": "Donald E. Knuth"
+     },
+     {
+      "name": "title",
+      "range": [117, 145],
+      "nameRange": [117, 122],
+      "valueRange": [129, 145],
+      "value": "{The {\\TeX}book}",
+      "plain": "The \\TeXbook"
+     },
+     {
+      "name": "publisher",
+      "range": [149, 177],
+      "nameRange": [149, 158],
+      "valueRange": [161, 177],
+      "value": "{Addison-Wesley}",
+      "plain": "Addison-Wesley"
+     },
+     {
+      "name": "year",
+      "range": [181, 199],
+      "nameRange": [181, 185],
+      "valueRange": [193, 199],
+      "value": "{1984}",
+      "plain": "1984"
+     },
+     {
+      "name": "x-custom",
+      "range": [203, 240],
+      "nameRange": [203, 211],
+      "valueRange": [215, 240],
+      "value": "{unknown field preserved}",
+      "plain": "unknown field preserved"
+     }
+    ]
+   },
+   {
+    "type": "book",
+    "key": "lamport1994",
+    "range": [245, 427],
+    "keyRange": [251, 262],
+    "fields": [
+     {
+      "name": "author",
+      "range": [266, 294],
+      "nameRange": [266, 272],
+      "valueRange": [278, 294],
+      "value": "{Leslie Lamport}",
+      "plain": "Leslie Lamport"
+     },
+     {
+      "name": "title",
+      "range": [298, 351],
+      "nameRange": [298, 303],
+      "valueRange": [310, 351],
+      "value": "{{\\LaTeX}: A Document Preparation System}",
+      "plain": "\\LaTeX: A Document Preparation System"
+     },
+     {
+      "name": "publisher",
+      "range": [355, 383],
+      "nameRange": [355, 364],
+      "valueRange": [367, 383],
+      "value": "{Addison-Wesley}",
+      "plain": "Addison-Wesley"
+     },
+     {
+      "name": "year",
+      "range": [387, 405],
+      "nameRange": [387, 391],
+      "valueRange": [399, 405],
+      "value": "{1994}",
+      "plain": "1994"
+     },
+     {
+      "name": "edition",
+      "range": [409, 424],
+      "nameRange": [409, 416],
+      "valueRange": [421, 424],
+      "value": "{2}",
+      "plain": "2"
+     }
+    ]
+   },
+   {
+    "type": "article",
+    "key": "doe2020",
+    "range": [429, 627],
+    "keyRange": [438, 445],
+    "fields": [
+     {
+      "name": "author",
+      "range": [449, 484],
+      "nameRange": [449, 455],
+      "valueRange": [459, 484],
+      "value": "{Jane Doe and Juan Pérez}",
+      "plain": "Jane Doe and Juan Pérez"
+     },
+     {
+      "name": "title",
+      "range": [488, 531],
+      "nameRange": [488, 493],
+      "valueRange": [498, 531],
+      "value": "{Métodos de prueba para editores}",
+      "plain": "Métodos de prueba para editores"
+     },
+     {
+      "name": "journal",
+      "range": [535, 566],
+      "nameRange": [535, 542],
+      "valueRange": [545, 566],
+      "value": "{Journal of Fixtures}",
+      "plain": "Journal of Fixtures"
+     },
+     {
+      "name": "year",
+      "range": [570, 586],
+      "nameRange": [570, 574],
+      "valueRange": [580, 586],
+      "value": "{2020}",
+      "plain": "2020"
+     },
+     {
+      "name": "volume",
+      "range": [590, 603],
+      "nameRange": [590, 596],
+      "valueRange": [600, 603],
+      "value": "{7}",
+      "plain": "7"
+     },
+     {
+      "name": "pages",
+      "range": [607, 624],
+      "nameRange": [607, 612],
+      "valueRange": [617, 624],
+      "value": "{1--10}",
+      "plain": "1--10"
+     }
+    ]
+   }
+  ],
+  "warnings": []
+ }
+}

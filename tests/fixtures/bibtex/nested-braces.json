@@ -1,0 +1,34 @@
+{
+ "name": "nested-braces",
+ "description": "Nested braces in braced values.",
+ "input": "@book{k,\n  title = {The {\\TeX}book: {A {deeply} nested} title},\n  author={A}\n}",
+ "expected": {
+  "entries": [
+   {
+    "type": "book",
+    "key": "k",
+    "range": [0, 78],
+    "keyRange": [6, 7],
+    "fields": [
+     {
+      "name": "title",
+      "range": [11, 62],
+      "nameRange": [11, 16],
+      "valueRange": [19, 62],
+      "value": "{The {\\TeX}book: {A {deeply} nested} title}",
+      "plain": "The \\TeXbook: A deeply nested title"
+     },
+     {
+      "name": "author",
+      "range": [66, 76],
+      "nameRange": [66, 72],
+      "valueRange": [73, 76],
+      "value": "{A}",
+      "plain": "A"
+     }
+    ]
+   }
+  ],
+  "warnings": []
+ }
+}

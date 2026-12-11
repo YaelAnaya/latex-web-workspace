@@ -1,0 +1,42 @@
+{
+ "name": "braces-in-key-and-bare",
+ "description": "Bare values: numbers and macro names; keys with punctuation.",
+ "input": "@article{a:b-c_1.2/x,\n  year=2020, volume = 7,\n  month = mar,\n}\n",
+ "expected": {
+  "entries": [
+   {
+    "type": "article",
+    "key": "a:b-c_1.2/x",
+    "range": [0, 63],
+    "keyRange": [9, 20],
+    "fields": [
+     {
+      "name": "year",
+      "range": [24, 33],
+      "nameRange": [24, 28],
+      "valueRange": [29, 33],
+      "value": "2020",
+      "plain": "2020"
+     },
+     {
+      "name": "volume",
+      "range": [35, 45],
+      "nameRange": [35, 41],
+      "valueRange": [44, 45],
+      "value": "7",
+      "plain": "7"
+     },
+     {
+      "name": "month",
+      "range": [49, 60],
+      "nameRange": [49, 54],
+      "valueRange": [57, 60],
+      "value": "mar",
+      "plain": "mar"
+     }
+    ]
+   }
+  ],
+  "warnings": []
+ }
+}

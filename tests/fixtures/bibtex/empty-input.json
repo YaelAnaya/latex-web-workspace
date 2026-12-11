@@ -1,0 +1,9 @@
+{
+ "name": "empty-input",
+ "description": "Empty input.",
+ "input": "",
+ "expected": {
+  "entries": [],
+  "warnings": []
+ }
+}

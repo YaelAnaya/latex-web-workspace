@@ -1,0 +1,32 @@
+{
+ "name": "malformed-missing-comma",
+ "description": "Missing comma between fields drops the entry, later entries survive.",
+ "input": "@article{bad,\n  title = {A}\n  year = {2000}\n}\n@article{good, title={B}}\n",
+ "expected": {
+  "entries": [
+   {
+    "type": "article",
+    "key": "good",
+    "range": [46, 71],
+    "keyRange": [55, 59],
+    "fields": [
+     {
+      "name": "title",
+      "range": [61, 70],
+      "nameRange": [61, 66],
+      "valueRange": [67, 70],
+      "value": "{B}",
+      "plain": "B"
+     }
+    ]
+   }
+  ],
+  "warnings": [
+   {
+    "code": "expected-comma",
+    "range": [30, 31],
+    "line": 3
+   }
+  ]
+ }
+}

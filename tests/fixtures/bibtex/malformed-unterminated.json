@@ -1,0 +1,32 @@
+{
+ "name": "malformed-unterminated",
+ "description": "Unterminated braced value: warning, resume after the entry's opening delimiter.",
+ "input": "@article{open,\n  title = {never closed,\n  year = 2000\n\n@article{next, title={N}}\n",
+ "expected": {
+  "entries": [
+   {
+    "type": "article",
+    "key": "next",
+    "range": [55, 80],
+    "keyRange": [64, 68],
+    "fields": [
+     {
+      "name": "title",
+      "range": [70, 79],
+      "nameRange": [70, 75],
+      "valueRange": [76, 79],
+      "value": "{N}",
+      "plain": "N"
+     }
+    ]
+   }
+  ],
+  "warnings": [
+   {
+    "code": "unexpected-eof",
+    "range": [81, 81],
+    "line": 6
+   }
+  ]
+ }
+}

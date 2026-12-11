@@ -1,0 +1,34 @@
+{
+ "name": "concatenation",
+ "description": "# concatenation of macros, quoted and braced parts is kept raw.",
+ "input": "@string{jan = \"January\"}\n@misc{c1,\n  month = jan # \"~\" # {1st},\n  note = \"a\" # { b }\n}\n",
+ "expected": {
+  "entries": [
+   {
+    "type": "misc",
+    "key": "c1",
+    "range": [25, 86],
+    "keyRange": [31, 33],
+    "fields": [
+     {
+      "name": "month",
+      "range": [37, 62],
+      "nameRange": [37, 42],
+      "valueRange": [45, 62],
+      "value": "jan # \"~\" # {1st}",
+      "plain": "jan~1st"
+     },
+     {
+      "name": "note",
+      "range": [66, 84],
+      "nameRange": [66, 70],
+      "valueRange": [73, 84],
+      "value": "\"a\" # { b }",
+      "plain": "a b"
+     }
+    ]
+   }
+  ],
+  "warnings": []
+ }
+}

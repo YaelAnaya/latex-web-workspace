@@ -1,0 +1,58 @@
+{
+ "name": "comments-outside",
+ "description": "Free text and % lines between entries are ignored.",
+ "input": "% header\nsome free text without at-sign\n@article{a1, title={One}}\nmore text\n% @article{commented, title={x}}\n@book{b1, title={Two}}\ntrailer\n",
+ "expected": {
+  "entries": [
+   {
+    "type": "article",
+    "key": "a1",
+    "range": [40, 65],
+    "keyRange": [49, 51],
+    "fields": [
+     {
+      "name": "title",
+      "range": [53, 64],
+      "nameRange": [53, 58],
+      "valueRange": [59, 64],
+      "value": "{One}",
+      "plain": "One"
+     }
+    ]
+   },
+   {
+    "type": "article",
+    "key": "commented",
+    "range": [78, 108],
+    "keyRange": [87, 96],
+    "fields": [
+     {
+      "name": "title",
+      "range": [98, 107],
+      "nameRange": [98, 103],
+      "valueRange": [104, 107],
+      "value": "{x}",
+      "plain": "x"
+     }
+    ]
+   },
+   {
+    "type": "book",
+    "key": "b1",
+    "range": [109, 131],
+    "keyRange": [115, 117],
+    "fields": [
+     {
+      "name": "title",
+      "range": [119, 130],
+      "nameRange": [119, 124],
+      "valueRange": [125, 130],
+      "value": "{Two}",
+      "plain": "Two"
+     }
+    ]
+   }
+  ],
+  "warnings": []
+ }
+}
