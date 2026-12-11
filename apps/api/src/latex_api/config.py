@@ -1,0 +1,143 @@
+"""Runtime configuration (environment prefix ``LATEXWS_``).
+
+List settings accept a JSON array or a comma-separated string, e.g.
+``LATEXWS_ALLOWED_ORIGINS=http://127.0.0.1:8080,http://localhost:8080``.
+"""
+
+from __future__ import annotations
+
+import json
+import shutil
+from pathlib import Path
+from typing import Annotated, Any
+from urllib.parse import urlsplit
+
+from pydantic import Field, field_validator
+from pydantic_settings import BaseSettings, NoDecode, SettingsConfigDict
+
+
+def _default_data_dir() -> Path:
+    """``<repo>/.data`` in a source checkout (gitignored), else ``./.data``."""
+    here = Path(__file__).resolve()
+    if len(here.parents) > 4:
+        repo = here.parents[4]
+        if (repo / "pyproject.toml").is_file() and (repo / "apps" / "api").is_dir():
+            return repo / ".data"
+    return Path.cwd() / ".data"
+
+
+_DATA = _default_data_dir()
+
+DEFAULT_ALLOWED_HOSTS = [
+    "127.0.0.1:8000",
+    "localhost:8000",
+    "127.0.0.1:5173",
+    "localhost:5173",
+    "127.0.0.1:8080",
+    "localhost:8080",
+]
+DEFAULT_ALLOWED_ORIGINS = [
+    "http://127.0.0.1:5173",
+    "http://localhost:5173",
+    "http://127.0.0.1:8080",
+]
+
+
+def _split_list(value: Any) -> Any:
+    if isinstance(value, str):
+        stripped = value.strip()
+        if stripped.startswith("["):
+            return json.loads(stripped)
+        return [item.strip() for item in stripped.split(",") if item.strip()]
+    return value
+
+
+class Settings(BaseSettings):
+    model_config = SettingsConfigDict(env_prefix="LATEXWS_", extra="ignore")
+
+    workspace_dir: Path = _DATA / "workspace"
+    state_dir: Path = _DATA / "state"
+    artifacts_dir: Path = _DATA / "artifacts"
+    requests_dir: Path = _DATA / "requests"
+    results_dir: Path = _DATA / "results"
+    bootstrap_file: Path = _DATA / "secrets" / "bootstrap.secret"
+    allowed_hosts: Annotated[list[str], NoDecode] = Field(
+        default_factory=lambda: list(DEFAULT_ALLOWED_HOSTS)
+    )
+    allowed_origins: Annotated[list[str], NoDecode] = Field(
+        default_factory=lambda: list(DEFAULT_ALLOWED_ORIGINS)
+    )
+    dev_mode: bool = False
+    texlab_path: Path | None = None  # TexLab 5.26.0 (scripts/fetch-texlab.sh); None = LSP off
+    git_path: Path | None = None  # None = resolve `git` on the API's own PATH at startup
+
+    host: str = "127.0.0.1"
+    port: int = Field(default=8000, ge=1, le=65535)
+    log_level: str = "INFO"
+    session_ttl_seconds: int = Field(default=7 * 24 * 3600, ge=300)
+    bootstrap_token_ttl_seconds: int = Field(default=90 * 24 * 3600, ge=300)
+    ws_heartbeat_seconds: float = Field(default=20.0, gt=0)
+    max_body_bytes: int = Field(default=1024 * 1024, ge=1024)
+    # builds (M4/M5)
+    build_poll_interval: float = Field(default=0.5, gt=0, le=10)
+    worker_stale_seconds: float = Field(default=15.0, gt=0)
+    artifact_quota_bytes: int = Field(default=1024 * 1024 * 1024, ge=1024 * 1024)
+    sync_timeout_seconds: float = Field(default=10.0, gt=0, le=120)
+    # files, documents, watcher (M2-02/04)
+    max_source_bytes: int = Field(default=5 * 1024 * 1024, ge=1024, le=64 * 1024 * 1024)
+    max_asset_bytes: int = Field(default=50 * 1024 * 1024, ge=1024, le=1024 * 1024 * 1024)
+    watcher_enabled: bool = True
+    watcher_force_polling: bool = False
+    watcher_idle_seconds: float = Field(default=30.0, ge=0)
+    watcher_tick_seconds: float = Field(default=1.0, gt=0, le=60)
+
+    @field_validator("allowed_hosts", mode="before")
+    @classmethod
+    def _parse_hosts(cls, value: Any) -> Any:
+        return _split_list(value)
+
+    @field_validator("allowed_origins", mode="before")
+    @classmethod
+    def _parse_origins(cls, value: Any) -> Any:
+        return _split_list(value)
+
+    @field_validator("allowed_hosts")
+    @classmethod
+    def _check_hosts(cls, value: list[str]) -> list[str]:
+        out = []
+        for host in value:
+            host = host.strip().lower()
+            if not host or "*" in host or "/" in host or " " in host:
+                raise ValueError(f"invalid allowed host: {host!r}")
+            out.append(host)
+        return out
+
+    @field_validator("allowed_origins")
+    @classmethod
+    def _check_origins(cls, value: list[str]) -> list[str]:
+        out = []
+        for origin in value:
+            origin = origin.strip().rstrip("/")
+            parts = urlsplit(origin)
+            if (
+                "*" in origin
+                or parts.scheme not in ("http", "https")
+                or not parts.netloc
+                or parts.path
+                or parts.query
+                or parts.fragment
+            ):
+                raise ValueError(f"invalid allowed origin (scheme://host[:port]): {origin!r}")
+            out.append(f"{parts.scheme}://{parts.netloc.lower()}")
+        return out
+
+    @property
+    def database_path(self) -> Path:
+        return self.state_dir / "latexws.sqlite"
+
+    def resolved_git_path(self) -> Path | None:
+        """Absolute git executable (projects never influence this lookup)."""
+        if self.git_path is not None:
+            return self.git_path
+        found = shutil.which("git")
+        return Path(found).resolve() if found else None

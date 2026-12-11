@@ -1,0 +1,241 @@
+"""App factory (``latex_api.main:create_app``) and ``latexws-api`` CLI."""
+
+from __future__ import annotations
+
+import argparse
+import logging
+import sys
+from collections.abc import AsyncIterator, Sequence
+from contextlib import asynccontextmanager
+from pathlib import Path
+from typing import Any
+
+from fastapi import FastAPI
+from fastapi.openapi.utils import get_openapi
+from latexws_contracts.errors import PROBLEM_CONTENT_TYPE, ProblemDetails
+from starlette.concurrency import run_in_threadpool
+
+from . import __version__
+from .config import Settings
+from .container import Container, build_container, prepare_runtime
+from .transport.http.middleware import HostOriginGuardMiddleware, RequestContextMiddleware
+from .transport.http.problems import install_exception_handlers
+from .transport.http.routes import auth, builds, health, projects, tokens
+from .transport.http.routes import bibliography as bibliography_routes
+from .transport.http.routes import documents as documents_routes
+from .transport.http.routes import editor as editor_routes
+from .transport.http.routes import files as files_routes
+from .transport.http.routes import git as git_routes
+from .transport.http.routes import proposals as proposals_routes
+from .transport.http.routes.activity import router as activity_router
+from .transport.ws import events
+from .transport.ws import lsp as lsp_ws
+
+log = logging.getLogger(__name__)
+API_PREFIX = "/api/v1"
+
+DESCRIPTION = """\
+Local-first LaTeX workspace API.
+
+**Authentication.** CLI/MCP clients send `Authorization: Bearer <token>`. Browsers use the
+HttpOnly `latexws_session` cookie obtained from `POST /api/v1/auth/session`; every
+cookie-authenticated mutation must also send `X-CSRF-Token` (from the session response)
+and an allowed `Origin`. Tokens are never accepted in query strings.
+
+**Errors** are `application/problem+json` (RFC 9457) with `code`, `requestId` and `retryable`.
+
+**Events.** `WS /api/v1/projects/{projectId}/events` (see `latexws_contracts.events`).
+"""
+
+
+def _reconcile_proposals(container: Container) -> None:
+    """Settle patch proposals left in ``applying`` by a crash (never re-runs them)."""
+    try:
+        settled = container.proposals.reconcile_on_startup()
+    except Exception:
+        log.exception("patch proposal reconciliation failed")
+        return
+    if settled:
+        log.warning("reconciled interrupted patch applications", extra={"count": settled})
+
+
+@asynccontextmanager
+async def _lifespan(app: FastAPI) -> AsyncIterator[None]:
+    container: Container = app.state.container
+    await run_in_threadpool(prepare_runtime, container)
+    await run_in_threadpool(_reconcile_proposals, container)
+    log.info("api started", extra={"version": __version__, "epoch": container.bus.epoch})
+    await container.build_scheduler.start()
+    await container.watcher.start()
+    try:
+        yield
+    finally:
+        await container.watcher.stop()
+        await container.build_scheduler.stop()
+        await container.lsp.aclose()
+        container.git.close()
+        container.engine.dispose()
+
+
+def _install_openapi(app: FastAPI) -> None:
+    """Document errors as problem+json and drop FastAPI's default validation schemas."""
+
+    def openapi() -> dict[str, Any]:
+        if app.openapi_schema:
+            return app.openapi_schema
+        schema = get_openapi(
+            title=app.title,
+            version=app.version,
+            description=app.description,
+            routes=app.routes,
+            separate_input_output_schemas=False,
+        )
+        components = schema.setdefault("components", {}).setdefault("schemas", {})
+        problem = ProblemDetails.model_json_schema(
+            by_alias=True, ref_template="#/components/schemas/{model}"
+        )
+        components.update(problem.pop("$defs", {}))
+        components["ProblemDetails"] = problem
+        problem_ref = {"$ref": "#/components/schemas/ProblemDetails"}
+        for path_item in schema.get("paths", {}).values():
+            for operation in path_item.values():
+                for status, response in operation.get("responses", {}).items():
+                    content = response.get("content", {})
+                    json_schema = content.get("application/json", {}).get("schema", {})
+                    if json_schema.get("$ref", "").endswith("/HTTPValidationError"):
+                        response["description"] = "Invalid input"
+                        response["content"] = {PROBLEM_CONTENT_TYPE: {"schema": problem_ref}}
+                    assert status != "422" or PROBLEM_CONTENT_TYPE in response["content"]
+        components.pop("HTTPValidationError", None)
+        components.pop("ValidationError", None)
+        app.openapi_schema = schema
+        return schema
+
+    app.openapi = openapi  # type: ignore[method-assign]
+
+
+def _route_body_limits(settings: Settings) -> list[tuple[str, str, int]]:
+    """Larger request bodies for asset uploads and document/draft text (M2-02/05)."""
+    project = API_PREFIX + r"/projects/[^/]+"
+    text_json = 2 * max(settings.max_source_bytes, 5 * 1024 * 1024) + 64 * 1024
+    return [
+        ("POST", project + "/files", settings.max_asset_bytes + 1024 * 1024),
+        ("PUT", project + "/document", text_json),
+        ("PUT", project + "/drafts", text_json),
+    ]
+
+
+def create_app(settings: Settings | None = None) -> FastAPI:
+    settings = settings or Settings()
+    container = build_container(settings)
+    app = FastAPI(
+        title="LaTeX Web Workspace API",
+        version=__version__,
+        description=DESCRIPTION,
+        lifespan=_lifespan,
+        openapi_url=f"{API_PREFIX}/openapi.json",
+        docs_url=f"{API_PREFIX}/docs" if settings.dev_mode else None,
+        redoc_url=None,
+        separate_input_output_schemas=False,
+    )
+    app.state.container = container
+    install_exception_handlers(app)
+    _install_openapi(app)
+    for router in (health.router, auth.router, tokens.router, projects.router, builds.router):
+        app.include_router(router, prefix=API_PREFIX)
+    for router in (
+        files_routes.router,
+        documents_routes.router,
+        editor_routes.router,
+        bibliography_routes.router,
+    ):
+        app.include_router(router, prefix=API_PREFIX)
+    app.include_router(events.router, prefix=API_PREFIX)
+    app.include_router(lsp_ws.router, prefix=API_PREFIX)
+    app.include_router(proposals_routes.router, prefix=API_PREFIX)
+    app.include_router(activity_router, prefix=API_PREFIX)
+    app.include_router(git_routes.router, prefix=API_PREFIX)
+    # add_middleware wraps: the last added is outermost.
+    app.add_middleware(
+        HostOriginGuardMiddleware,
+        allowed_hosts=settings.allowed_hosts,
+        allowed_origins=settings.allowed_origins,
+    )
+    app.add_middleware(
+        RequestContextMiddleware,
+        max_body_bytes=settings.max_body_bytes,
+        route_body_limits=_route_body_limits(settings),
+    )
+    return app
+
+
+# --- CLI ------------------------------------------------------------------------
+
+
+def _serve(settings: Settings, host: str | None, port: int | None) -> int:
+    import uvicorn
+
+    uvicorn.run(
+        create_app(settings),
+        host=host or settings.host,
+        port=port or settings.port,
+        workers=1,
+        log_config=None,
+        access_log=False,
+        server_header=False,
+        # LSP WS carries full document text (≤ 5 MiB); handlers enforce their own limits.
+        ws_max_size=8 * 1024 * 1024,
+    )
+    return 0
+
+
+def _migrate(settings: Settings) -> int:
+    container = build_container(settings)
+    try:
+        prepare_runtime(container)
+        from .infrastructure.db import migrate
+
+        revision = migrate.current_revision(container.engine)
+        log.info("database at revision", extra={"revision": revision})
+    finally:
+        container.engine.dispose()
+    return 0
+
+
+def _backup(settings: Settings, output: Path) -> int:
+    from .infrastructure.db.backup import backup_database
+
+    try:
+        backup_database(settings.database_path, output)
+    except (FileExistsError, FileNotFoundError) as exc:
+        log.error("backup failed", extra={"error": str(exc)})
+        return 1
+    log.info("backup written", extra={"output": str(output)})
+    return 0
+
+
+def cli(argv: Sequence[str] | None = None) -> int:
+    from .infrastructure.logging import configure_logging
+
+    parser = argparse.ArgumentParser(prog="latexws-api", description="LaTeX Web Workspace API")
+    sub = parser.add_subparsers(dest="command")
+    serve = sub.add_parser("serve", help="run the API (default; single process)")
+    serve.add_argument("--host")
+    serve.add_argument("--port", type=int)
+    sub.add_parser("migrate", help="apply database migrations and exit")
+    backup = sub.add_parser("backup", help="online SQLite backup via the sqlite3 backup API")
+    backup.add_argument("--output", type=Path, required=True)
+    args = parser.parse_args(argv)
+
+    settings = Settings()
+    configure_logging(settings.log_level)
+    command = args.command or "serve"
+    if command == "migrate":
+        return _migrate(settings)
+    if command == "backup":
+        return _backup(settings, args.output)
+    return _serve(settings, getattr(args, "host", None), getattr(args, "port", None))
+
+
+if __name__ == "__main__":  # pragma: no cover
+    sys.exit(cli())

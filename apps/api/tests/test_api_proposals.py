@@ -1,0 +1,615 @@
+"""M10-02/03: patch proposals (propose → human approve → apply by proposer) and activity."""
+
+from __future__ import annotations
+
+import difflib
+import json
+from datetime import UTC, datetime, timedelta
+from pathlib import Path
+
+import pytest
+from api_helpers import assert_problem, bearer
+from fastapi.testclient import TestClient
+from files_helpers import bus_events, purl, register_thesis, sha
+from sqlalchemy import select, update
+
+from latex_api.domain.proposals import proposal_digest
+from latex_api.infrastructure.db import tables as t
+from latex_api.infrastructure.db.timefmt import to_db
+from latex_api.main import create_app
+
+BASE = "\\section{Intro}\nalpha\nbeta\ngamma\n\\end{document}\n"
+
+
+@pytest.fixture
+def settings(settings):
+    return settings.model_copy(update={"watcher_enabled": False})
+
+
+@pytest.fixture
+def thesis(client, admin_token, workspace: Path) -> dict:
+    return register_thesis(client, admin_token, workspace)
+
+
+@pytest.fixture
+def root(workspace: Path, thesis) -> Path:
+    return workspace / "thesis"
+
+
+@pytest.fixture
+def doc(root: Path) -> Path:
+    path = root / "doc.tex"
+    path.write_bytes(BASE.encode())
+    return path
+
+
+@pytest.fixture
+def mcp(make_token, thesis) -> dict[str, str]:
+    scopes = ["project:read", "patches:propose", "patches:apply"]
+    return bearer(make_token(kind="mcp", scopes=scopes, project_id=thesis["id"]))
+
+
+@pytest.fixture
+def human(make_token) -> dict[str, str]:
+    """A human CLI reviewer (not the proposer)."""
+    return bearer(make_token(kind="cli", scopes=["project:read", "files:write"]))
+
+
+def udiff(old: str, new: str, path: str = "doc.tex") -> str:
+    return "".join(
+        difflib.unified_diff(
+            old.splitlines(keepends=True),
+            new.splitlines(keepends=True),
+            fromfile=f"a/{path}",
+            tofile=f"b/{path}",
+        )
+    )
+
+
+EDITED = BASE.replace("beta\n", "BETA\n")
+
+
+def propose(client, pid, headers, *, diff=None, path="doc.tex", base=None, key="k1"):
+    h = dict(headers)
+    if key is not None:
+        h["Idempotency-Key"] = key
+    body = {
+        "path": path,
+        "baseHash": base or sha(BASE.encode()),
+        "unifiedDiff": diff if diff is not None else udiff(BASE, EDITED),
+    }
+    return client.post(purl(pid, "proposals"), json=body, headers=h)
+
+
+def approve(client, pid, prop, headers, **override):
+    body = {"digest": prop["digest"], "baseHash": prop["baseHash"], **override}
+    return client.post(purl(pid, f"proposals/{prop['id']}/approve"), json=body, headers=headers)
+
+
+def apply_(client, pid, prop, headers, digest=None):
+    body = {"digest": digest or prop["digest"]}
+    return client.post(purl(pid, f"proposals/{prop['id']}/apply"), json=body, headers=headers)
+
+
+def approved(client, pid, mcp, human, **kw) -> dict:
+    r = propose(client, pid, mcp, **kw)
+    assert r.status_code == 201, r.text
+    a = approve(client, pid, r.json(), human)
+    assert a.status_code == 200, a.text
+    return a.json()
+
+
+def set_row(client, proposal_id: str, **values) -> None:
+    engine = client.app.state.container.engine
+    with engine.begin() as conn:
+        conn.execute(
+            update(t.patch_proposal).where(t.patch_proposal.c.id == proposal_id).values(**values)
+        )
+
+
+def audit_rows(client, pid: str) -> list[dict]:
+    engine = client.app.state.container.engine
+    with engine.connect() as conn:
+        rows = conn.execute(
+            select(t.audit_event)
+            .where(t.audit_event.c.project_id == pid)
+            .order_by(t.audit_event.c.id)
+        )
+        return [dict(r._mapping) for r in rows]
+
+
+# --- happy path -----------------------------------------------------------------------
+
+
+def test_propose_approve_apply_happy_path(client, thesis, doc, mcp, human) -> None:
+    pid = thesis["id"]
+    r = propose(client, pid, mcp)
+    assert r.status_code == 201, r.text
+    prop = r.json()
+    assert prop["status"] == "pending"
+    assert prop["path"] == "doc.tex"
+    assert prop["proposerKind"] == "mcp"
+    assert (prop["additions"], prop["deletions"]) == (1, 1)
+    assert prop["unifiedDiff"].startswith("--- a/doc.tex\n+++ b/doc.tex\n@@ -1,5 +1,5 @@\n")
+    assert prop["digest"] == proposal_digest(
+        pid, "doc.tex", sha(BASE.encode()), prop["unifiedDiff"]
+    )
+    assert doc.read_bytes() == BASE.encode()  # proposing never writes
+
+    # the agent sees its own proposal; it cannot apply before approval
+    assert client.get(purl(pid, f"proposals/{prop['id']}"), headers=mcp).status_code == 200
+    assert_problem(apply_(client, pid, prop, mcp), 409, "PROPOSAL_NOT_APPROVED")
+
+    a = approve(client, pid, prop, human)
+    assert a.status_code == 200, a.text
+    assert a.json()["status"] == "approved" and a.json()["approvedBy"]
+
+    done = apply_(client, pid, prop, mcp)
+    assert done.status_code == 200, done.text
+    body = done.json()
+    assert body["status"] == "applied"
+    assert body["resultHash"] == sha(EDITED.encode())
+    assert doc.read_bytes() == EDITED.encode()
+    # idempotent retry returns the applied proposal again, writes nothing
+    again = apply_(client, pid, prop, mcp)
+    assert again.status_code == 200 and again.json()["status"] == "applied"
+
+    listed = client.get(purl(pid, "proposals"), headers=human).json()
+    assert [p["id"] for p in listed["items"]] == [prop["id"]]
+    assert "unifiedDiff" not in listed["items"][0]
+
+
+def test_events_and_audit_never_carry_content(client, thesis, doc, mcp, human) -> None:
+    pid = thesis["id"]
+    prop = approved(client, pid, mcp, human)
+    assert apply_(client, pid, prop, mcp).status_code == 200
+    events = bus_events(client, pid)
+    changes = [e["data"] for e in events if e["type"] == "proposal.changed"]
+    assert [c["status"] for c in changes] == ["pending", "approved", "applying", "applied"]
+    for c in changes:
+        assert set(c) == {"id", "status", "path"}
+    doc_events = [e["data"] for e in events if e["type"] == "document.changed"]
+    assert doc_events == [{"path": "doc.tex", "diskHash": sha(EDITED.encode()), "origin": "mcp"}]
+
+    rows = [r for r in audit_rows(client, pid) if r["action"].startswith("proposal.")]
+    assert [r["action"] for r in rows] == [
+        "proposal.propose",
+        "proposal.approve",
+        "proposal.apply.start",
+        "proposal.apply",
+    ]
+    dump = json.dumps([r["metadata_json"] for r in rows]) + json.dumps(events)
+    for secret in ("BETA", "beta", "alpha", "@@"):
+        assert secret not in dump
+
+    # activity feed: humans only, metadata only, cursor pagination
+    act = client.get(purl(pid, "activity"), params={"limit": 2}, headers=human)
+    assert act.status_code == 200, act.text
+    page = act.json()
+    assert [i["action"] for i in page["items"]] == ["proposal.apply", "proposal.apply.start"]
+    assert page["items"][0]["principalKind"] == "mcp"
+    assert page["nextCursor"]
+    nxt = client.get(
+        purl(pid, "activity"), params={"limit": 200, "cursor": page["nextCursor"]}, headers=human
+    ).json()
+    assert nxt["items"][0]["action"] == "proposal.approve"
+    assert "BETA" not in json.dumps(nxt)
+    assert_problem(client.get(purl(pid, "activity"), headers=mcp), 403, "HUMAN_REQUIRED")
+    bad = client.get(purl(pid, "activity"), params={"cursor": "!!"}, headers=human)
+    assert_problem(bad, 422, "CURSOR_INVALID")
+
+
+# --- idempotency -----------------------------------------------------------------------
+
+
+def test_idempotency_key_required_same_payload_same_proposal(client, thesis, doc, mcp) -> None:
+    pid = thesis["id"]
+    assert_problem(propose(client, pid, mcp, key=None), 422, "IDEMPOTENCY_KEY_REQUIRED")
+    first = propose(client, pid, mcp, key="same")
+    assert first.status_code == 201
+    replay = propose(client, pid, mcp, key="same")
+    assert replay.status_code == 200
+    assert replay.json()["id"] == first.json()["id"]
+    # CRLF transport of the same diff is the same canonical payload
+    crlf = udiff(BASE, EDITED).replace("\n", "\r\n")
+    assert propose(client, pid, mcp, key="same", diff=crlf).json()["id"] == first.json()["id"]
+    other = propose(client, pid, mcp, key="same", diff=udiff(BASE, BASE.replace("alpha", "A")))
+    assert_problem(other, 409, "IDEMPOTENCY_KEY_REUSED")
+    assert propose(client, pid, mcp, key="new").json()["id"] != first.json()["id"]
+    events = [e for e in bus_events(client, pid) if e["type"] == "proposal.changed"]
+    assert len(events) == 2
+
+
+# --- authorization -----------------------------------------------------------------------
+
+
+def test_mcp_cannot_approve_even_with_every_scope(client, make_token, thesis, doc) -> None:
+    pid = thesis["id"]
+    scopes = [
+        "project:read", "files:write", "builds:read", "builds:run", "git:read", "git:write",
+        "patches:propose", "patches:apply",
+    ]  # fmt: skip
+    agent = bearer(make_token(kind="mcp", scopes=scopes, project_id=pid))
+    other_agent = bearer(make_token(kind="mcp", scopes=scopes, project_id=pid))
+    prop = propose(client, pid, agent).json()
+    # self-approval and approval by another MCP token: both refused
+    assert_problem(approve(client, pid, prop, agent), 403, "HUMAN_REQUIRED")
+    assert_problem(approve(client, pid, prop, other_agent), 403, "HUMAN_REQUIRED")
+    rej = client.post(purl(pid, f"proposals/{prop['id']}/reject"), headers=agent)
+    assert_problem(rej, 403, "HUMAN_REQUIRED")
+    got = client.get(purl(pid, f"proposals/{prop['id']}"), headers=agent).json()
+    assert got["status"] == "pending"
+    denied = [r for r in audit_rows(client, pid) if r["outcome"] == "denied"]
+    assert {r["action"] for r in denied} >= {"proposal.approve", "proposal.reject"}
+
+
+def test_human_proposer_cannot_self_approve(client, make_token, thesis, doc) -> None:
+    pid = thesis["id"]
+    cli = bearer(make_token(kind="cli", scopes=["project:read", "files:write", "patches:propose"]))
+    prop = propose(client, pid, cli).json()
+    assert_problem(approve(client, pid, prop, cli), 403, "SELF_APPROVAL_FORBIDDEN")
+
+
+def test_browser_can_approve_and_reject(client, browser, thesis, doc, mcp) -> None:
+    pid = thesis["id"]
+    prop = propose(client, pid, mcp, key="a").json()
+    r = approve(client, pid, prop, browser)
+    assert r.status_code == 200, r.text
+    other = propose(client, pid, mcp, key="b", diff=udiff(BASE, BASE + "x\n")).json()
+    rej = client.post(purl(pid, f"proposals/{other['id']}/reject"), headers=browser)
+    assert rej.status_code == 200 and rej.json()["status"] == "rejected"
+    assert rej.json()["unifiedDiff"] is None and rej.json()["additions"] is None  # purged
+    with client.app.state.container.engine.connect() as conn:
+        text = conn.execute(
+            select(t.patch_proposal.c.patch_text).where(t.patch_proposal.c.id == other["id"])
+        ).scalar_one()
+    assert text == ""
+    assert_problem(approve(client, pid, other, browser), 409, "PROPOSAL_NOT_PENDING")
+
+
+def test_apply_by_a_different_principal_forbidden(client, make_token, thesis, doc, mcp, human):
+    pid = thesis["id"]
+    prop = approved(client, pid, mcp, human)
+    scopes = ["project:read", "patches:propose", "patches:apply"]
+    other = bearer(make_token(kind="mcp", scopes=scopes, project_id=pid))
+    assert_problem(apply_(client, pid, prop, other), 403, "PROPOSAL_PRINCIPAL_MISMATCH")
+    # the other agent cannot even see it; a human with files:write but no patches:apply neither
+    assert_problem(client.get(purl(pid, f"proposals/{prop['id']}"), headers=other), 404)
+    assert_problem(apply_(client, pid, prop, human), 403, "SCOPE_MISSING")
+    assert client.get(purl(pid, "proposals"), headers=other).json()["items"] == []
+    assert doc.read_bytes() == BASE.encode()
+
+
+def test_scopes_and_project_binding(client, make_token, thesis, doc, admin_token, workspace):
+    pid = thesis["id"]
+    read_only = bearer(make_token(kind="mcp", scopes=["project:read"], project_id=pid))
+    assert_problem(propose(client, pid, read_only), 403, "SCOPE_MISSING")
+    assert_problem(client.get(purl(pid, "proposals"), headers=read_only), 403, "SCOPE_MISSING")
+    other = register_thesis(client, admin_token, workspace, name="other")
+    scopes = ["project:read", "patches:propose", "patches:apply"]
+    bound = bearer(make_token(kind="mcp", scopes=scopes, project_id=other["id"]))
+    assert_problem(propose(client, pid, bound), 403, "PROJECT_OUT_OF_SCOPE")
+    assert_problem(client.get(purl(pid, "proposals"), headers=bound), 403, "PROJECT_OUT_OF_SCOPE")
+    assert_problem(client.get(purl(pid, "activity"), headers=bound), 403)
+    # a proposal id from another project is not found there
+    mine = propose(client, pid, bearer(make_token(kind="mcp", scopes=scopes, project_id=pid)))
+    r = client.get(purl(other["id"], f"proposals/{mine.json()['id']}"), headers=bearer(admin_token))
+    assert_problem(r, 404, "PROPOSAL_NOT_FOUND")
+    assert_problem(client.get(purl(pid, "proposals")), 401)
+
+
+def test_revoked_token_cannot_apply(client, admin_token, make_token, thesis, doc, human) -> None:
+    pid = thesis["id"]
+    scopes = ["project:read", "patches:propose", "patches:apply"]
+    token = make_token(kind="mcp", scopes=scopes, project_id=pid)
+    prop = approved(client, pid, bearer(token), human)
+    tokens = client.get("/api/v1/tokens", headers=bearer(admin_token)).json()["items"]
+    tid = next(x["id"] for x in tokens if x["id"] == prop["proposerId"])
+    assert client.delete(f"/api/v1/tokens/{tid}", headers=bearer(admin_token)).status_code in (
+        200,
+        204,
+    )
+    assert_problem(apply_(client, pid, prop, bearer(token)), 401)
+    assert doc.read_bytes() == BASE.encode()
+
+
+# --- apply preconditions -----------------------------------------------------------------
+
+
+def test_digest_replay_with_altered_diff(client, thesis, doc, mcp, human) -> None:
+    pid = thesis["id"]
+    prop = approved(client, pid, mcp, human, key="good")
+    evil = propose(client, pid, mcp, key="evil", diff=udiff(BASE, BASE.replace("gamma", "rm")))
+    assert evil.status_code == 201
+    # applying the unapproved proposal with the approved digest
+    assert_problem(apply_(client, pid, evil.json(), mcp, prop["digest"]), 409)
+    # approving/applying with a digest that is not the reviewed one
+    assert_problem(apply_(client, pid, prop, mcp, evil.json()["digest"]), 409)
+    wrong = approve(client, pid, evil.json(), human, digest=prop["digest"])
+    assert_problem(wrong, 409, "PROPOSAL_DIGEST_MISMATCH")
+    # tampering with the stored diff after approval is detected (digest re-verified)
+    tampered = prop["unifiedDiff"].replace("+BETA", "+EVIL")
+    set_row(client, prop["id"], patch_text=tampered)
+    assert_problem(apply_(client, pid, prop, mcp), 409, "PROPOSAL_MODIFIED")
+    assert doc.read_bytes() == BASE.encode()
+
+
+def test_stale_base_hash(client, thesis, doc, mcp, human) -> None:
+    pid = thesis["id"]
+    r = propose(client, pid, mcp, base="0" * 64)
+    body = assert_problem(r, 412, "BASE_HASH_STALE")
+    assert body["currentHash"] == sha(BASE.encode())
+    prop = approved(client, pid, mcp, human)
+    doc.write_bytes((BASE + "external edit\n").encode())
+    assert_problem(apply_(client, pid, prop, mcp), 409, "PROPOSAL_CONFLICT")
+    assert doc.read_bytes() == (BASE + "external edit\n").encode()
+    got = client.get(purl(pid, f"proposals/{prop['id']}"), headers=human).json()
+    assert got["status"] == "conflict"
+    assert_problem(apply_(client, pid, prop, mcp), 409, "PROPOSAL_NOT_APPROVED")
+
+
+def test_dirty_buffer_and_draft_block_apply(client, browser, thesis, doc, mcp, human) -> None:
+    pid = thesis["id"]
+    prop = approved(client, pid, mcp, human)
+    lease = client.post(purl(pid, "lease"), json={"dirtyPaths": ["doc.tex"]}, headers=browser)
+    assert lease.status_code in (200, 201), lease.text
+    assert_problem(apply_(client, pid, prop, mcp), 409, "DIRTY_DOCUMENT")
+    gen = lease.json()["generation"]
+    client.put(purl(pid, "lease"), json={"generation": gen, "dirtyPaths": []}, headers=browser)
+    draft = {
+        "path": "doc.tex", "text": "draft", "baseHash": None, "eol": "LF", "bom": False,
+        "generation": gen, "bufferVersion": 1,
+    }  # fmt: skip
+    assert client.put(purl(pid, "drafts"), json=draft, headers=browser).status_code in (200, 201)
+    assert_problem(apply_(client, pid, prop, mcp), 409, "DIRTY_DOCUMENT")
+    assert doc.read_bytes() == BASE.encode()
+    # still approved: once the editor is clean the agent can apply
+    assert client.get(purl(pid, f"proposals/{prop['id']}"), headers=mcp).json()["status"] == (
+        "approved"
+    )
+    r = client.delete(
+        purl(pid, "drafts"), params={"path": "doc.tex", "generation": gen, "bufferVersion": 1},
+        headers=browser,
+    )  # fmt: skip
+    assert r.status_code in (200, 204), r.text
+    assert apply_(client, pid, prop, mcp).status_code == 200
+
+
+def test_expired_proposals(client, thesis, doc, mcp, human) -> None:
+    pid = thesis["id"]
+    past = to_db(datetime.now(UTC) - timedelta(seconds=1))
+    pending = propose(client, pid, mcp, key="p").json()
+    set_row(client, pending["id"], expires_at=past)
+    assert_problem(approve(client, pid, pending, human), 409, "PROPOSAL_EXPIRED")
+    got = client.get(purl(pid, f"proposals/{pending['id']}"), headers=human).json()
+    assert got["status"] == "expired" and got["unifiedDiff"] is None
+
+    prop = approved(client, pid, mcp, human, key="a")
+    expires = datetime.fromisoformat(prop["expiresAt"].replace("Z", "+00:00"))
+    assert expires > datetime.now(UTC) + timedelta(minutes=14)  # fresh window from approval
+    set_row(client, prop["id"], expires_at=past)
+    assert_problem(apply_(client, pid, prop, mcp), 409, "PROPOSAL_EXPIRED")
+    assert doc.read_bytes() == BASE.encode()
+    statuses = [
+        e["data"]["status"] for e in bus_events(client, pid) if e["type"] == "proposal.changed"
+    ]
+    assert statuses.count("expired") == 2
+    listed = client.get(purl(pid, "proposals"), params={"status": "expired"}, headers=human)
+    assert len(listed.json()["items"]) == 2
+
+
+# --- patch validation ------------------------------------------------------------------------
+
+
+def test_oversized_patch(client, thesis, doc, mcp) -> None:
+    pid = thesis["id"]
+    big = udiff(BASE, BASE + "x" * 70_000 + "\n")
+    assert_problem(propose(client, pid, mcp, diff=big), 413, "PATCH_TOO_LARGE")
+    many = udiff(BASE, BASE + "y\n" * 2100)
+    assert_problem(propose(client, pid, mcp, diff=many), 413, "PATCH_TOO_LARGE")
+
+
+GIT_HEADER = "diff --git a/doc.tex b/doc.tex\n"
+
+
+@pytest.mark.parametrize(
+    ("diff", "code"),
+    [
+        (udiff(BASE, EDITED) + udiff(BASE, EDITED, "other.tex"), "PATCH_MULTI_FILE"),
+        (
+            GIT_HEADER + "similarity index 90%\nrename from doc.tex\nrename to new.tex\n",
+            "PATCH_RENAME",
+        ),
+        (udiff(BASE, EDITED).replace("+++ b/doc.tex", "+++ b/new.tex"), "PATCH_RENAME"),
+        (udiff(BASE, EDITED, "main.tex"), "PATCH_PATH_MISMATCH"),
+        (GIT_HEADER + "Binary files a/doc.tex and b/doc.tex differ\n", "PATCH_BINARY"),
+        (GIT_HEADER + "GIT binary patch\nliteral 0\n", "PATCH_BINARY"),
+        (GIT_HEADER + "old mode 100644\nnew mode 100755\n", "PATCH_MODE_CHANGE"),
+        (
+            "--- /dev/null\n+++ b/doc.tex\n@@ -0,0 +1 @@\n+x\n",
+            "PATCH_CREATE_DELETE",
+        ),
+        ("--- a/doc.tex\n+++ /dev/null\n@@ -1 +0,0 @@\n-x\n", "PATCH_CREATE_DELETE"),
+        # fuzzy hunks: wrong offset, wrong context, whitespace-stripped context, bad counts
+        (udiff(BASE, EDITED).replace("@@ -1,5 +1,5 @@", "@@ -2,5 +2,5 @@"), "PATCH_DOES_NOT_APPLY"),
+        (udiff(BASE, EDITED).replace(" alpha", " alpah"), "PATCH_DOES_NOT_APPLY"),
+        (udiff(BASE, EDITED).replace(" alpha\n", "\n"), "PATCH_HUNK_INVALID"),
+        (udiff(BASE, EDITED).replace("@@ -1,5 +1,5 @@", "@@ -1,4 +1,4 @@"), "PATCH_HUNK_INVALID"),
+        (udiff(BASE, EDITED).replace("@@ -1,5 +1,5 @@", "@@ -1,5 +2,5 @@"), "PATCH_HUNK_INVALID"),
+        ("--- a/doc.tex\n+++ b/doc.tex\n", "PATCH_EMPTY"),
+        ("not a diff\n", "PATCH_INVALID"),
+        (udiff(BASE, EDITED).replace("+BETA", "+BE\x00TA"), "PATCH_BINARY"),
+        (udiff(BASE, EDITED).replace("+BETA\n", "+BETA\r"), "PATCH_INVALID"),
+    ],
+)
+def test_disallowed_or_malformed_diffs_rejected(client, thesis, doc, mcp, diff, code) -> None:
+    r = propose(client, thesis["id"], mcp, diff=diff)
+    assert_problem(r, 422, code)
+    assert doc.read_bytes() == BASE.encode()
+
+
+def test_target_must_be_existing_regular_utf8_file(client, thesis, root, mcp) -> None:
+    pid = thesis["id"]
+    missing = propose(client, pid, mcp, path="missing.tex", diff=udiff(BASE, EDITED, "missing.tex"))
+    assert_problem(missing, 404, "DOCUMENT_NOT_FOUND")
+    raw = b"a\x00b\nx\ny\n"
+    (root / "bin.tex").write_bytes(raw)
+    diff = "--- a/bin.tex\n+++ b/bin.tex\n@@ -3 +3 @@\n-y\n+z\n"
+    r = propose(client, pid, mcp, path="bin.tex", diff=diff, base=sha(raw))
+    assert_problem(r, 422, "UNSUPPORTED_ENCODING")
+    (root / "latin1.tex").write_bytes(b"caf\xe9\nx\n")
+    diff = "--- a/latin1.tex\n+++ b/latin1.tex\n@@ -2 +2 @@\n-x\n+z\n"
+    r = propose(client, pid, mcp, path="latin1.tex", diff=diff, base=sha(b"caf\xe9\nx\n"))
+    assert_problem(r, 422, "UNSUPPORTED_ENCODING")
+    (root / "link.tex").symlink_to(root / "main.tex")
+    data = (root / "main.tex").read_bytes()
+    r = propose(
+        client, pid, mcp, path="link.tex", base=sha(data),
+        diff=udiff(data.decode(), data.decode() + "x\n", "link.tex"),
+    )  # fmt: skip
+    assert_problem(r, 422, "PATH_SYMLINK")
+    assert_problem(propose(client, pid, mcp, path="../escape.tex"), 422)
+
+
+def test_crlf_and_bom_preserved(client, thesis, root, mcp, human) -> None:
+    pid = thesis["id"]
+    raw = ("\ufeff" + BASE.replace("\n", "\r\n")).encode()
+    (root / "win.tex").write_bytes(raw)
+    # the diff is computed against the LF-normalized text (as GET …/document returns it)
+    snap = client.get(purl(pid, "document"), params={"path": "win.tex"}, headers=human).json()
+    assert snap["text"] == BASE and snap["eol"] == "CRLF" and snap["bom"] is True
+    diff = udiff(snap["text"], EDITED, "win.tex")
+    prop = approved(client, pid, mcp, human, path="win.tex", diff=diff, base=snap["diskHash"])
+    r = apply_(client, pid, prop, mcp)
+    assert r.status_code == 200, r.text
+    expected = ("\ufeff" + EDITED.replace("\n", "\r\n")).encode()
+    assert (root / "win.tex").read_bytes() == expected
+    assert r.json()["resultHash"] == sha(expected)
+
+
+def test_no_newline_at_end_of_file(client, thesis, root, mcp, human) -> None:
+    pid = thesis["id"]
+    (root / "tail.tex").write_bytes(b"one\ntwo")
+    diff = (
+        "--- a/tail.tex\n+++ b/tail.tex\n@@ -1,2 +1,2 @@\n one\n-two\n"
+        "\\ No newline at end of file\n+three\n\\ No newline at end of file\n"
+    )
+    prop = approved(client, pid, mcp, human, path="tail.tex", diff=diff, base=sha(b"one\ntwo"))
+    assert apply_(client, pid, prop, mcp).status_code == 200
+    assert (root / "tail.tex").read_bytes() == b"one\nthree"
+
+
+def test_mixed_eol_file_refused(client, thesis, root, mcp) -> None:
+    raw = b"a\r\nb\nc\n"
+    (root / "mixed.tex").write_bytes(raw)
+    r = propose(
+        client, thesis["id"], mcp, path="mixed.tex", base=sha(raw),
+        diff=udiff("a\nb\nc\n", "a\nB\nc\n", "mixed.tex"),
+    )  # fmt: skip
+    assert_problem(r, 422, "PATCH_EOL_MIXED")
+
+
+# --- crash recovery ------------------------------------------------------------------------
+
+
+def test_restart_reconciles_applying_rows(settings, client, thesis, root, mcp, human) -> None:
+    pid = thesis["id"]
+    files = {}
+    props = {}
+    for name in ("done", "base", "other"):
+        path = root / f"{name}.tex"
+        path.write_bytes(BASE.encode())
+        files[name] = path
+        props[name] = approved(
+            client, pid, mcp, human, key=name, path=f"{name}.tex",
+            diff=udiff(BASE, EDITED, f"{name}.tex"),
+        )  # fmt: skip
+        set_row(client, props[name]["id"], status="applying", result_hash=sha(EDITED.encode()))
+    files["done"].write_bytes(EDITED.encode())  # rename happened before the crash
+    files["other"].write_bytes(b"something else\n")  # changed by someone else
+
+    with TestClient(create_app(settings)) as restarted:
+        status = {
+            name: restarted.get(purl(pid, f"proposals/{p['id']}"), headers=human).json()["status"]
+            for name, p in props.items()
+        }
+        events = bus_events(restarted, pid)
+    assert status == {"done": "applied", "base": "interrupted", "other": "interrupted"}
+    # never re-run: the file left at the base stays at the base
+    assert files["base"].read_bytes() == BASE.encode()
+    assert any(e["type"] == "document.changed" and e["data"]["path"] == "done.tex" for e in events)
+    rows = [r for r in audit_rows(client, pid) if r["action"] == "proposal.reconcile"]
+    assert len(rows) == 3
+
+
+# --- parser / digest units ------------------------------------------------------------------
+
+
+def test_parser_accepts_git_headers_quoted_names_and_multiple_hunks() -> None:
+    from latex_api.domain.proposals_diff import apply_patch, parse_unified_diff
+
+    old = "".join(f"l{i}\n" for i in range(1, 21))
+    new = "top\n" + old.replace("l5\n", "five\n").replace("l18\n", "")
+    diff = udiff(old, new, "café.tex").replace("--- a/café.tex", '--- "a/caf\\303\\251.tex"')
+    text = 'diff --git "a/caf\\303\\251.tex" "b/caf\\303\\251.tex"\nindex 0a1b2c3..4d5e6f7 100644\n'
+    parsed = parse_unified_diff(text + diff, "café.tex")
+    assert len(parsed.hunks) == 2
+    assert apply_patch(old, parsed) == new
+    assert parsed.canonical().startswith("--- a/café.tex\n+++ b/café.tex\n@@ -1,")
+    # canonical form round-trips to itself
+    again = parse_unified_diff(parsed.canonical(), "café.tex")
+    assert again.canonical() == parsed.canonical()
+
+
+def test_parser_strictness_units() -> None:
+    from latex_api.domain.errors import DomainError
+    from latex_api.domain.proposals_diff import apply_patch, parse_unified_diff
+
+    head = "--- a/f.tex\n+++ b/f.tex\n"
+    # insertion at the very beginning of an empty file
+    assert apply_patch("", parse_unified_diff(head + "@@ -0,0 +1 @@\n+x\n", "f.tex")) == "x\n"
+    bad = [
+        head + "@@ -1 +1 @@\n-a\n+b\n@@ -1 +1 @@\n-a\n+b\n",  # overlapping hunks
+        head + "@@ -1 +1 @@\n-a\n\\ No newline at end of file\n-b\n+c\n",  # line after EOF
+        head + "@@ -1 +1 @@\n\\ No newline at end of file\n-a\n+b\n",  # misplaced marker
+        head + "@@ -1 +1 @@\n-a\n+b\n+c\n",  # longer than the header says
+        head + "@@ -1 +1 @@\n-a\n+b\ngarbage\n",
+        "Index: f.tex\n" + head + "@@ -1 +1 @@\n-a\n+b\n",  # unknown preamble
+        "diff --git a/g.tex b/g.tex\n" + head + "@@ -1 +1 @@\n-a\n+b\n",
+    ]
+    for diff in bad:
+        with pytest.raises(DomainError):
+            parse_unified_diff(diff, "f.tex")
+    # a new-side "no newline" line in the middle of the file would join lines
+    mid = parse_unified_diff(head + "@@ -1 +1 @@\n-a\n+b\n\\ No newline at end of file\n", "f.tex")
+    with pytest.raises(DomainError):
+        apply_patch("a\nz\n", mid)
+
+
+def test_digest_canonical_encoding_vector() -> None:
+    import hashlib
+
+    pid, path, base, diff = "p", "f.tex", "0" * 64, "--- a/f.tex\n"
+    blob = b"latexws-patch-v1\x00"
+    for field in (pid, path, base, diff):
+        raw = field.encode()
+        blob += len(raw).to_bytes(8, "big") + raw
+    assert proposal_digest(pid, path, base, diff) == hashlib.sha256(blob).hexdigest()
+    # length prefixes: moving bytes between fields changes the digest
+    assert proposal_digest("pf", ".tex", base, diff) != proposal_digest(pid, path, base, diff)
+
+
+def test_openapi_operation_ids_for_proposals() -> None:
+    from latex_api.openapi import build_schema
+
+    schema = build_schema()
+    ops = {op["operationId"] for path in schema["paths"].values() for op in path.values()}
+    assert {
+        "listProposals",
+        "createProposal",
+        "getProposal",
+        "approveProposal",
+        "rejectProposal",
+        "applyProposal",
+        "listActivity",
+    } <= ops
