@@ -23,6 +23,7 @@ a real run (OrbStack 29.8 on macOS arm64, Docker Compose v5.5.0, project name `l
 | `infra/docker/web.Dockerfile` | Node 24 + pnpm build, nginx-unprivileged runtime |
 | `infra/docker/worker.Dockerfile` | Written earlier by another agent; reviewed here, unchanged (see section 3) |
 | `infra/proxy/nginx.conf`, `default.conf.template`, `security-headers.inc.template` | Proxy configuration |
+| `scripts/docker-smoke.sh` | Automated end-to-end smoke test of the Compose stack (section 4.1); run by the `docker` job of `.github/workflows/ci.yml` |
 | `.dockerignore` | Excludes `.git`, `.data`, `node_modules`, `.venv`, `dist`, `tests`, `docs`, caches, `.env*` (except the example) |
 
 ## 2. Decisions
@@ -63,6 +64,8 @@ a real run (OrbStack 29.8 on macOS arm64, Docker Compose v5.5.0, project name `l
 - We ship our own `nginx.conf` because the stock one uses `worker_processes auto` (15 workers on a
   15-CPU host, which would burn the 64 pid limit). It sets 2 workers, all temp paths under `/tmp`
   and gzip for text assets.
+- `nginx.conf` adds `text/javascript mjs` to the MIME types: the stock `mime.types` lacks `.mjs`
+  and the pdf.js worker is an ES module (found by the 2026-12-11 smoke run, section 4.1).
 - Host allowlist: a `map` on `$http_host` accepts exactly `127.0.0.1:${WEB_PORT}` and
   `localhost:${WEB_PORT}`; everything else gets 421 before any location runs. The same Host and the
   browser's Origin are forwarded unchanged and the API validates them again (defense in depth).
@@ -125,7 +128,64 @@ Consistent with the API image (same base family, UID/GID 10001, uv `--frozen --n
 uv images by digest, like the API image (`docker build --check` passes). Observation for later: the
 apt layer installs `texlive-latex-extra` and `texlive-luatex`, which dominate the size (see below).
 
-## 4. Verification (executed, project `latexws-smoke`)
+## 4. Verification
+
+### 4.1 Stack without authentication (2026-12-11, `scripts/docker-smoke.sh`)
+
+**Platform:** OrbStack on macOS arm64 (Docker Engine 29.8.2, Compose 5.5.0), project
+`latexws-smoke`, `WEB_PORT=18080`, commit d16466e plus the proxy fix below. Reproduce with
+`scripts/docker-smoke.sh` (needs only docker, curl and python3; `SMOKE_PROJECT`, `WEB_PORT` and
+`SMOKE_BUILD_TIMEOUT` are configurable). The script copies `tests/fixtures/projects/{thesis,broken}`
+into a temporary `WORKSPACE_DIR`, runs `docker compose -p latexws-smoke up -d --build --wait`,
+drives the stack **only through the proxy on 127.0.0.1**, never sends a credential, and at exit
+(also on failure, Ctrl-C or SIGTERM) runs `docker compose -p latexws-smoke down -v` and removes
+the temporary directory. Result: **59 of 59 checks passed**.
+
+| Area | Check | Result |
+|---|---|---|
+| Stack | `up -d --build --wait`; `web` published only as `127.0.0.1:PORT`; `api` has no published port | healthy in 13-30 s with a warm layer cache; loopback only |
+| Proxy | `GET /api/v1/health` 200 `ready=true` (with the app Origin and without any Origin); `/healthz` 200 | ok |
+| SPA | `/` serves `index.html` with CSP and `nosniff`; deep link `/projects` returns the same bytes; `/assets/missing.js` is a real 404; the pdf.js worker (`.mjs`) is served as `text/javascript` | ok (the `.mjs` type was a bug, see "Findings") |
+| No login | `GET /api/v1/projects` with the app Origin and no credential: 200; no `Access-Control-*` header on API responses | ok |
+| Origin / Fetch Metadata | foreign `Origin` 403; same host with another port as `Origin` 403; `Sec-Fetch-Site: cross-site` 403; `same-site` 403 | ok |
+| Mutations | form-encoded `POST` 415; `text/plain` `POST` 415 | ok |
+| Host allowlist | `Host: evil.example` on `/api` and on `/` 421 (nginx); `127.0.0.1:PORT+1` 421; `localhost:PORT` 200 | ok |
+| WebSocket | `/projects/{id}/events` with the app Origin: 101 and a `subscribed` frame; foreign Origin: 403 on the handshake; no Origin: 403 | ok |
+| Build to PDF | register `thesis` 201, trust 200, root `main.tex`, `POST /builds` 202, `succeeded` in 2-5 s; PDF through the proxy 200 `application/pdf`, `%PDF-`, 123,308 bytes, sha256 equals the artifact record; `Range: bytes=0-99` 206 with 100 bytes | ok |
+| Failing build | `broken`: build `failed`; `GET /diagnostics?source=build` has an `error` at `main.tex` ("Undefined control sequence.") | ok |
+| Worker isolation (`compose exec`) | `connect(1.1.1.1:53)` blocked; DNS resolution fails; no `/workspace`, no `/state`; root filesystem read-only (`EROFS`); uid:gid 10001:10001; no Docker socket; `CapEff=0`, `NoNewPrivs=1`; `/requests` not writable | ok |
+| API isolation | root filesystem read-only; no outbound network (`internal` network); no Docker socket; `/results` not writable; **no `latexmk`/`pdflatex`/`xelatex`/`lualatex`**; `texlab --version` = 5.26.0 | ok |
+
+Also run by hand on the same day (not part of the script): the README quickstart through the CLI
+(`latexws instance init --install-dir .`, `instance up`, `doctor`, `project create/trust`,
+`build start --wait`, `pdf download`, no login step) against an isolated configuration
+directory and a second project name, and a Chromium session (Playwright) on the Docker stack:
+`/` lands on `/projects` with no login, the project opens, the CodeMirror editor and the PDF
+canvases render, and the console has no errors and no CSP violations after the fix below.
+
+| Metric (same run) | Value |
+|---|---|
+| Cold build, `docker compose build --no-cache`, three images in parallel (pnpm cache mount warm) | 124 s |
+| Warm `up -d --build --wait` (layer cache, web and api layers changed) | 13-30 s |
+| Request to first PDF (thesis, warm worker) | 2-5 s |
+| Whole smoke script, warm cache | 23-38 s |
+| Image sizes (uncompressed) | worker 1.2 GB, api 484 MB, web 102 MB |
+
+**Findings.** One real defect was found and fixed: nginx's stock `mime.types` has no `.mjs`, so
+`assets/pdf.worker.min-*.mjs` was served as `application/octet-stream`; browsers refuse module
+scripts with that type, pdf.js logged "Setting up fake worker" and the PDF pane stayed empty in
+the Docker stack (the dev stack, served by Vite, was not affected). `infra/proxy/nginx.conf` now
+maps `mjs` to `text/javascript`, and the smoke script asserts it. No leftover of the bootstrap
+secret (environment variables, secrets, mounts) remains in `compose.yaml`, the Dockerfiles or the
+proxy configuration; the CSP needed no change for the no-auth flow (`connect-src` already allows
+the WebSocket origins), and the healthchecks work unchanged.
+
+**Platform coverage.** Only OrbStack/macOS arm64 was exercised locally. The same script runs in
+CI on `ubuntu-24.04` (`docker` job, linux/amd64); on Linux it makes its temporary workspace
+world-writable because the API runs as uid 10001, and `chmod`s files created by the API before
+removing the directory.
+
+### 4.2 Original run (2026-12-10, with the bootstrap secret; historical)
 
 Test inputs: a temporary workspace with a copy of `tests/fixtures/projects/thesis` and a temporary
 bootstrap secret (`chmod 600`, superseded by ADR-0006), both outside the repository.
@@ -183,10 +243,11 @@ Teardown: `docker compose -p latexws-smoke down -v` and the same for the throwaw
   `apps/mcp` and `packages/python-client` are empty directories in the repository and are not
   copied into the build stages. When they gain a `pyproject.toml`, the lockfile changes and the
   `COPY` lines of the Dockerfiles that still use `--frozen` must stay in sync.
-- **Not done / next.** No `instance init/up/down` CLI yet (M1 CLI); no multi-arch image publishing;
-  base images are only digest-pinned where noted above; no automated compose test in CI (the smoke
-  sequence in section 4 should become the E2E fixture of DOCKER_DEPLOYMENT section 5); Windows and
-  Linux AMD64 were not exercised (the Dockerfiles and the TexLab checksum for `x86_64` are in place).
+- **Not done / next.** No multi-arch image publishing; base images are only digest-pinned where
+  noted above; the automated compose test (`scripts/docker-smoke.sh`, section 4.1) runs in CI but
+  its first Linux AMD64 result is whatever the `docker` job reports; Windows was not exercised
+  (the Dockerfiles and the TexLab checksum for `x86_64` are in place). The smoke script does not
+  cover cancel/restart/tamper scenarios (DOCKER_DEPLOYMENT section 5, items 4 and part of 2).
 - **`.env.example`** (the `BOOTSTRAP_FILE` entry below is superseded by ADR-0006; see [`docs/env.example.md`](../env.example.md) for the current content). The file could not be written in this session (the tooling denied writes to
   `.env*` paths), so its intended content is kept here and, as a ready-to-copy page, in
   [`docs/env.example.md`](../env.example.md) (copy it to `.env` at the repository root):

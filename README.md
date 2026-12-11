@@ -20,7 +20,7 @@ This is the first complete version. What has actually been run:
 |---|---|
 | Python suites: API 485, worker 136, CLI 146, Python client 32, MCP 45 (844 in one `uv run pytest`) | real API in-process, real worker, real `git`, real TeX Live for the build tests; no mocked HTTP |
 | Web: typecheck, lint, Vitest, production build | `pnpm -r typecheck`, `pnpm -r lint`, `pnpm -r test`, `pnpm --filter @latexws/web build` |
-| Docker stack | built and smoke-tested with OrbStack on macOS arm64 ([ADR-0003](docs/adr/ADR-0003-docker.md) §4): health, build to PDF, worker without network, read-only roots, WebSocket Origin checks (the smoke test predates the removal of authentication, [ADR-0006](docs/adr/ADR-0006-local-no-auth.md)) |
+| Docker stack | built and smoke-tested without authentication ([ADR-0006](docs/adr/ADR-0006-local-no-auth.md)) with OrbStack on macOS arm64 on 2026-12-11 ([ADR-0003](docs/adr/ADR-0003-docker.md) §4.1): health, SPA, Origin/Host/Fetch-Metadata guard, WebSocket Origin checks, build to PDF, worker without network, read-only roots. Automated by `scripts/docker-smoke.sh`, which also runs in CI (`docker` job) |
 | Browser E2E | Playwright suite in [`tests/e2e`](tests/e2e/README.md) |
 
 **Platforms.** Developed and tested on **macOS arm64** (host dev stack and OrbStack Docker).
@@ -103,7 +103,7 @@ project from the web UI or from the terminal:
 
 ```bash
 uv run latexws project create --name paper --path paper
-uv run latexws project trust --project paper   # a human decision: trusted projects run their TeX
+uv run latexws project trust --project paper   # a human decision (asks to confirm; --yes skips it)
 uv run latexws build start --project paper --wait
 uv run latexws pdf download --project paper -o paper.pdf
 ```
@@ -113,7 +113,10 @@ uv run latexws pdf download --project paper -o paper.pdf
 untrusted checkout cannot start that checkout's Compose file. The absolute path is remembered, and
 `instance up` uses only that. It writes `instance.env` under
 `~/.config/latexws/instances/default/`, outside the repository. `latexws instance status` and
-`latexws instance down` stop and inspect the stack; volumes are never deleted by default. To drive
+`latexws instance down` stop and inspect the stack; volumes are never deleted by default.
+`scripts/docker-smoke.sh` runs the whole stack end to end in a throwaway Compose project (own
+temporary workspace, port 18080, removed at exit) and is the quickest way to check a change to the
+images or the proxy; it needs only Docker, curl and python3. To drive
 Compose by hand instead, copy the block in [docs/env.example.md](docs/env.example.md) to `.env` at
 the repository root, run `docker compose up -d --build` and open `http://127.0.0.1:8080`. Only the
 web proxy is published, and only on `127.0.0.1`; never change that (see Security model).

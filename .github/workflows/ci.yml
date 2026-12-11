@@ -127,3 +127,21 @@ jobs:
             tests/e2e/test-results
           retention-days: 7
           if-no-files-found: ignore
+
+  docker:
+    name: Docker (compose smoke test, no auth)
+    runs-on: ubuntu-24.04
+    timeout-minutes: 30
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          persist-credentials: false
+      - name: Docker and Compose versions
+        run: |
+          docker version
+          docker compose version
+      # Builds the three images, starts an isolated Compose project (latexws-smoke) on
+      # 127.0.0.1:18080 with a temporary workspace, checks the local access guard, a real build
+      # to PDF, the isolation of api/worker, and always removes the project and its volumes.
+      - name: Compose smoke test
+        run: scripts/docker-smoke.sh

@@ -103,6 +103,8 @@ docker compose up -d --build        # with WORKSPACE_DIR set (see env.example.md
 
 ## 5. Acceptance and security
 
+Automated: `scripts/docker-smoke.sh` (also the `docker` job of `.github/workflows/ci.yml`) builds and starts the stack as the throwaway Compose project `latexws-smoke` (override with `SMOKE_PROJECT`, port with `WEB_PORT`, default 18080) on a temporary workspace holding the `thesis` and `broken` fixtures, and always removes the project (`down -v`) and the temporary directory at exit. It covers items 3 (worker network, DNS, mounts, root filesystem, UID, socket, capabilities) and 5 below except the `Access-Control-*` check on error paths, plus: health, SPA index and deep link, no-login API access, Host 421, WebSocket Origin, register/trust/build/PDF download/`Range` 206 and a failing build with its diagnostic; the API image has no TeX tools and runs TexLab. Evidence and timings: [ADR-0003](adr/ADR-0003-docker.md) section 4.1. Still manual: items 1 (other platforms, time to first PDF on a cold machine, Windows), 2, 4 and the hostile-TeX checks of item 3 (`\\write18`, `.latexmkrc`).
+
 1. Clean install on macOS ARM64 and Linux AMD64, smoke test Windows Docker Desktop + WSL2; no host TeX. Measure image size, time to first PDF and cold start.
 2. Missing mount does not accidentally create an empty directory. Paths with Unicode/spaces and external renames.
 3. Worker with no network/DNS, DB/source access denied, no socket, non-root UID, read-only root filesystem, effective CPU/RAM/PID limits. TeX `\\write18` cannot execute commands, `.latexmkrc` is not loaded; validate TexLab/Git config separately.
