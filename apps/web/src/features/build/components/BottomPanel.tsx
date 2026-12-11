@@ -38,6 +38,10 @@ export function BottomPanel({ projectId, build, dirtyPaths, notify, references }
     <Tabs
       value={panelTab}
       onValueChange={(v) => showPanelTab(v as PanelTab)}
+      // A named region (like the PDF <section>): aria-label is prohibited on a role-less <div>, so
+      // assistive tech ignored the name. (Also sidesteps a Firefox-on-Linux content-process crash in
+      // axe's aria-prohibited-attr check, which walks the subtree text of such elements.)
+      role="region"
       aria-label={t('workspace.panel.label')}
       className="flex h-full min-h-0 flex-col gap-0 bg-background"
     >

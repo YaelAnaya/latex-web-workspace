@@ -153,8 +153,10 @@ test.describe('bibliography panel (FR-11)', () => {
     /* --- save all, then the build resolves every citation --- */
     // Save all (the editor keymap; the window-level fallback uses navigator.userAgentData, which
     // Playwright's UA emulation reports as Windows while CodeMirror reads navigator.platform).
+    // Uppercase "S": Playwright sends `key` verbatim, and a real Shift+S yields "S". With "s",
+    // CodeMirror (outside macOS, which falls back to keyCode) matches Mod-s first: save, not save all.
     await editorContent(page).focus();
-    await page.keyboard.press(`${mod}+Shift+s`);
+    await page.keyboard.press(`${mod}+Shift+S`);
     await expectClean(page, INTRO);
     await expectClean(page, BIB);
     const savedBib = (await getDocument(project.id, BIB)).text;

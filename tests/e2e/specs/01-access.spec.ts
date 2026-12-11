@@ -9,7 +9,7 @@ import http from 'node:http';
 import type { AddressInfo } from 'node:net';
 import path from 'node:path';
 import type { Response } from '@playwright/test';
-import { api, apiStatus, fixtureProject, workspaceDir, type Project } from '../support/api';
+import { api, apiStatus, fixtureProject, uniqueName, workspaceDir, type Project } from '../support/api';
 import { expect, test } from '../support/fixtures';
 import { API_ORIGIN, WEB_ORIGIN } from '../support/stack';
 
@@ -194,7 +194,10 @@ test.describe('local access model', () => {
     const foreign = await apiStatus('POST', '/projects', body, { Origin: 'http://evil.example' });
     expect(foreign.status).toBe(403);
     expect(fs.existsSync(path.join(workspaceDir(), 'evil'))).toBe(false);
-    const local = await apiStatus('POST', '/projects', { ...body, rootRelativePath: 'control-local', displayName: 'control-local' });
-    expect(local.status).toBe(201);
+    // Unique folder: one stack (one workspace) serves every browser project of the run, so a fixed
+    // name would already exist (409) for the second browser.
+    const control = uniqueName('control-local');
+    const local = await apiStatus('POST', '/projects', { ...body, rootRelativePath: control, displayName: control });
+    expect(local.status, JSON.stringify(local.body)).toBe(201);
   });
 });

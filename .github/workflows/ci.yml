@@ -21,10 +21,12 @@ concurrency:
 env:
   UV_FROZEN: "1"
   # Minimal TeX Live for the worker tests, the API build tests and the E2E suite (same package set
-  # as infra/docker/worker.Dockerfile).
+  # as infra/docker/worker.Dockerfile). cm-super: Type 1 EC fonts for \usepackage[T1]{fontenc};
+  # without it pdfTeX falls back to bitmap Type 3 fonts whose text is not extractable/searchable
+  # (e.g. "ß" comes out as "ÿ", so the PDF viewer search E2E finds nothing).
   TEX_PACKAGES: >-
     texlive-latex-base texlive-latex-recommended texlive-latex-extra texlive-fonts-recommended
-    texlive-xetex texlive-luatex texlive-bibtex-extra biber latexmk fontconfig
+    cm-super texlive-xetex texlive-luatex texlive-bibtex-extra biber latexmk fontconfig
 
 jobs:
   python:

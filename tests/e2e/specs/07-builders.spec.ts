@@ -220,7 +220,7 @@ test.describe('table builder (FR-15)', () => {
     await expect(page.locator('#editor-tabpanel .cm-content')).toBeFocused();
     await page.keyboard.press(`${mod}+z`);
     await expect.poll(() => editorText(page)).toBe(original);
-    await page.keyboard.press(`${mod}+Shift+z`);
+    await page.keyboard.press(`${mod}+Shift+Z`);
     await expect.poll(() => editorText(page)).toBe(withTable);
 
     // Save, then the real toolchain compiles the generated code.

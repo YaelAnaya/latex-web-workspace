@@ -348,7 +348,7 @@ test.describe('editor behaviour (FR-02)', () => {
     await page.keyboard.press(`${mod}+z`);
     await expect.poll(() => editorText(page)).toBe(original);
     // And redo brings the replacement back (history is intact).
-    await page.keyboard.press(`${mod}+Shift+z`);
+    await page.keyboard.press(`${mod}+Shift+Z`);
     await expect.poll(() => editorText(page)).toBe(original.replaceAll('\\section{', '\\subsection{'));
     await page.keyboard.press(`${mod}+z`);
     await expect.poll(() => editorText(page)).toBe(original);

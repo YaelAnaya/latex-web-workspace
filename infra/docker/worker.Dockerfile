@@ -44,12 +44,16 @@ FROM ${PYTHON_IMAGE} AS runtime
 # TeX Live from Debian packages, selected by the fixtures: latex base/recommended/extra,
 # recommended fonts, XeTeX, LuaTeX, BibTeX extras, Biber and latexmk (SyncTeX ships with
 # texlive-binaries). Installed at build time, never at runtime; no tlmgr.
+# cm-super: Type 1 EC fonts for \usepackage[T1]{fontenc} (all design sizes; cm-super-minimal only
+# has the 10pt ones). Without it pdfTeX generates bitmap Type 3 fonts at build time (mktexpk):
+# blurry when zoomed and with unsearchable text ("ß" is extracted as "ÿ").
 RUN apt-get update \
     && DEBIAN_FRONTEND=noninteractive apt-get install -y --no-install-recommends \
         texlive-latex-base \
         texlive-latex-recommended \
         texlive-latex-extra \
         texlive-fonts-recommended \
+        cm-super \
         texlive-xetex \
         texlive-luatex \
         texlive-bibtex-extra \
