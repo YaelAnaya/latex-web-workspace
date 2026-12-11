@@ -1,0 +1,229 @@
+# LaTeX Web Workspace
+
+**v0.2.0 · first version · personal, local-first, self-hosted**
+
+A LaTeX editor in the browser that also speaks to your terminal and to coding agents. Projects stay
+ordinary directories of `.tex`, `.bib`, assets and `.git`; nothing is converted to a proprietary
+format. Compilation runs in a Docker worker without network access. The browser, the `latexws`
+CLI and the `latexws-mcp` server for agents all use the same FastAPI backend, so revisions,
+authorization and human approval are decided in one place.
+
+No cloud account, no multi-user accounts, no real-time collaboration: the MVP is one person with a
+handful of trusted projects.
+
+## Status
+
+This is the first complete version. What has actually been run:
+
+| Verified | How |
+|---|---|
+| Python suites: API 485, worker 136, CLI 146, Python client 32, MCP 45 (844 in one `uv run pytest`) | real API in-process, real worker, real `git`, real TeX Live for the build tests; no mocked HTTP |
+| Web: typecheck, lint, Vitest, production build | `pnpm -r typecheck`, `pnpm -r lint`, `pnpm -r test`, `pnpm --filter @latexws/web build` |
+| Docker stack | built and smoke-tested with OrbStack on macOS arm64 ([ADR-0003](docs/adr/ADR-0003-docker.md) §4): health, auth, build to PDF, worker without network, read-only roots, WebSocket Origin checks |
+| Browser E2E | Playwright suite in [`tests/e2e`](tests/e2e/README.md) |
+
+**Platforms.** Developed and tested on **macOS arm64** (host dev stack and OrbStack Docker).
+**Linux and Windows have not been verified**; the images and scripts are written to be portable
+(see the known limitations below).
+
+## Features
+
+| Area | What you get |
+|---|---|
+| FR-01 Projects and files | Create from a minimal template or open an existing folder under the mounted root; lazy file tree with keyboard model, create/rename/delete with confirmation, tabs, save all, external-change detection; path escapes are rejected |
+| FR-02 Editor | CodeMirror 6 for `.tex`, `.bib` and UTF-8 text; LaTeX and BibTeX highlighting, search/replace, undo/redo; CRLF and Unicode preserved byte for byte |
+| FR-03 to FR-05 Language server | TexLab 5.26 supervised by the API for trusted projects: completion, hover, go to definition and references with location history; responses for stale document versions are dropped |
+| FR-06 Builds | Manual and automatic builds (debounced, coalesced), root file and engine (`pdflatex`, `xelatex`, `lualatex`), cancellation of the whole process tree, last good PDF kept on failure |
+| FR-07, FR-08 PDF and SyncTeX | pdf.js viewer (virtualized pages, zoom, search); forward sync (source to PDF) and inverse sync (Alt+click), refused when the buffer and the PDF disagree |
+| FR-09 Diagnostics | LaTeX log and LSP diagnostics with filters and navigation; incremental build log |
+| FR-10, FR-11 Outline and bibliography | Document outline; `.bib` listing and search, new entries without reserializing the file, `\cite` insertion |
+| FR-12 Recovery | Drafts in IndexedDB and on the server, writer lease per project, session restore (tabs, positions, viewer), restore never overwrites silently |
+| FR-13, FR-15 Builders | Equation builder (MathLive) and table builder, inserted as a single undoable change |
+| FR-14 Git | Local Git only: init, status, diff, stage/unstage, commit with an explicit identity, history; no remotes, no destructive operations ([ADR-0005](docs/adr/ADR-0005-git-policy.md)) |
+| FR-16 API | Versioned REST `/api/v1`, OpenAPI (a test fails on contract drift), WebSocket events with reconciliation, problem+json errors |
+| FR-17 CLI | `latexws`: instance control, login, projects, files, builds, PDF, diagnostics, Git, proposals, tokens, profiles; `--json`, stable exit codes |
+| FR-18 MCP | `latexws-mcp` over stdio: 14 tools, no exec, direct write, commit or approval tool; agent patches need human approval ([docs/MCP_CLIENTS.md](docs/MCP_CLIENTS.md)) |
+| FR-19 Docker | Compose stack: nginx proxy, API, worker with no network; volumes for state, artifacts and spools |
+
+## Architecture
+
+```mermaid
+flowchart TD
+  B[Browser SPA] --> P[Web proxy / static SPA]
+  C[CLI host] --> P
+  A[Agent] -->|stdio| M[MCP host]
+  M --> P
+  P -->|REST + WS| API[FastAPI]
+  API --> FS[(Workspace bind mount)]
+  API --> DB[(SQLite)]
+  API --> L[TexLab subprocess]
+  API -->|write request| Q[(Request spool)]
+  Q -->|read only| W[Worker without network]
+  W -->|write result| R[(Result spool)]
+  R -->|read only| API
+  API --> CACHE[(Verified artifacts)]
+```
+
+The browser and the API share one origin on loopback; the worker has no port and no network, and
+the Docker socket is never mounted. The CLI and MCP processes run on the host and talk to the
+same API through the proxy. `latexws mcp serve` is an alias for `latexws-mcp`.
+
+```text
+apps/web          React 19 + TypeScript + Vite SPA (TanStack Router/Query, Zustand, Tailwind 4, shadcn/ui)
+apps/api          FastAPI, SQLAlchemy 2 + Alembic on SQLite (WAL), domain / application / infrastructure / transport
+apps/worker       build runner: latexmk, BibTeX/Biber, SyncTeX, PDF validation
+apps/cli          latexws (Typer, Rich)
+apps/mcp          latexws-mcp (official MCP Python SDK, stdio)
+packages/contracts       Python DTOs and spool schema (shared by API and worker)
+packages/python-client   HTTPX client used by the CLI and MCP
+packages/api-client      TypeScript client generated from the OpenAPI document
+infra/            Dockerfiles and nginx configuration
+scripts/          dev.py launcher, fetch-texlab.sh
+tests/            fixtures, e2e (Playwright), integration, security
+```
+
+## Docker quickstart
+
+Requirements: Docker with Compose v2, Python 3.13 and [uv](https://docs.astral.sh/uv/) for the
+CLI, and a browser. TeX Live is not needed on the host.
+
+```bash
+git clone <this repository> && cd latex-web-workspace
+uv sync --all-packages
+
+mkdir -p ~/latex-projects                      # latexws never creates your workspace for you
+uv run latexws instance init --workspace-dir ~/latex-projects
+uv run latexws instance up                     # builds the images, waits until healthy
+uv run latexws doctor                          # API, worker, toolchain, auth
+
+uv run latexws login                           # exchanges the installation secret for an admin token
+uv run latexws login --browser                 # prints a one-time code (valid 60 s)
+```
+
+Open `http://127.0.0.1:8080/login`, paste the code, then create a project from the web UI or from
+the terminal:
+
+```bash
+uv run latexws project create --name paper --path paper
+uv run latexws project trust --project paper   # a human decision: trusted projects run their TeX
+uv run latexws build start --project paper --wait
+uv run latexws pdf download --project paper -o paper.pdf
+```
+
+`instance init` writes `instance.env` and `bootstrap.secret` (mode 0600) under
+`~/.config/latexws/instances/default/`, outside the repository. `latexws instance status` and
+`latexws instance down` stop and inspect the stack; volumes are never deleted by default. To drive
+Compose by hand instead, copy the block in [docs/env.example.md](docs/env.example.md) to `.env` at
+the repository root and run `docker compose up -d --build`.
+
+## Development quickstart
+
+Requirements: Python 3.13, uv, Node 22+, pnpm 12, and (for real builds) a TeX Live with `latexmk`
+and `synctex` on `PATH` (on macOS `/Library/TeX/texbin` is picked up automatically).
+
+```bash
+uv sync --all-packages
+pnpm install --frozen-lockfile
+scripts/fetch-texlab.sh                        # pinned TexLab with SHA-256 check -> .data/bin/texlab
+uv run python scripts/dev.py --web             # API :8000, worker, Vite :5173
+```
+
+All state lives under `.data/` (gitignored). **The one-time browser login code is printed in the
+terminal running `dev.py`** (`One-time browser login code (60 s): ...`); open
+`http://127.0.0.1:5173/login`, paste it, and press Enter in that terminal for a fresh code. Put
+LaTeX projects under `.data/workspace/<name>` and register them from the UI.
+
+The default dev workspace is inside this repository's own Git work tree, so **`git init` from the
+UI is refused there by design**. To exercise the Git features use a workspace outside any Git
+repository: `uv run python scripts/dev.py --web --workspace ~/latex-dev-projects`
+(`dev.py` prints a warning when the workspace is inside a repository; the underlying setting is
+`LATEXWS_WORKSPACE_DIR`).
+
+## Running the tests
+
+```bash
+uv run pytest                                  # every Python suite in one run (844 tests)
+uv run ruff check apps packages scripts
+pnpm -r typecheck && pnpm -r lint && pnpm -r test
+pnpm --filter @latexws/web build
+```
+
+`uv run pytest` is configured in the root `pyproject.toml` (`testpaths`, `--import-mode=importlib`),
+and each suite can also be run alone, for example `uv run pytest apps/api`. Tests that need a real
+TeX Live skip themselves when `latexmk`/`synctex` are missing. Browser end-to-end tests are
+described in [tests/e2e/README.md](tests/e2e/README.md).
+
+## CLI and MCP
+
+```bash
+uv run latexws --help                          # login, instance, project, file, build, pdf, diagnostics, git, proposal, token, profile, mcp
+uv run latexws token create --kind mcp --project paper --ttl 7d --profile paper-agent
+pbpaste | uv run latexws profile add paper-agent --token-stdin   # store a token created in the web UI
+```
+
+MCP tokens are project-bound and read-only by default; patches still need a human to approve them.
+Registration for Claude Code, Codex and generic `mcpServers` clients, the full tool list and
+troubleshooting are in [docs/MCP_CLIENTS.md](docs/MCP_CLIENTS.md); the command reference is in
+[docs/CLI_MCP.md](docs/CLI_MCP.md).
+
+## Security model
+
+Projects are code: a LaTeX project can run programs, and a Git repository can name programs in its
+configuration. The design assumes a **personal installation with trusted projects only**.
+
+- **Trust is explicit.** Builds, TexLab and Git run only for projects an administrator marked as
+  trusted. Docker is a boundary, not a sandbox for hostile TeX: do not compile projects you do not trust.
+- **The worker has no network** (`network_mode: none`), no secrets, no workspace mount, a read-only
+  root, no capabilities, and pid/memory/CPU limits. It only reads request spools and writes result
+  spools; the API verifies results before serving artifacts.
+- **TexLab runs with an empty `PATH`**, a fixed argv, an allowlisted environment, bounded
+  messages, and the API filters `workspace/executeCommand`, `applyEdit` and locations outside the project.
+- **Git is neutralized** ([ADR-0005](docs/adr/ADR-0005-git-policy.md)): argv allowlist, an
+  environment built from scratch, `-c` overrides for hooks, fsmonitor, filters, credential and
+  pager programs, a deny-list for repository config, layout checks, no remotes.
+- **Agents propose, humans apply.** MCP has no exec, no direct write and no approval tool; a
+  patch becomes a proposal with a digest and a diff that a human approves in the UI or CLI, with a
+  base-hash precondition. Agent tokens are least-privilege, time-limited and project-bound, and tool
+  results mark file text and logs as untrusted data.
+- **Loopback only**, Host and Origin allowlists, CSRF for cookie sessions, bearer tokens for CLI and
+  MCP, token values shown once and never logged or stored in browser storage, secrets in 0600 files
+  or the OS keyring.
+
+## Known limitations
+
+- **Platforms.** Only macOS arm64 was exercised. Linux and Windows are unverified; on Linux the bind-mounted
+  workspace must be readable and writable by UID/GID 10001 (the API's user) and the bootstrap secret
+  file readable by it; the macOS file-sharing layer maps ownership, Linux does not
+  ([ADR-0003](docs/adr/ADR-0003-docker.md) §5).
+- **TeX Live versions differ.** The worker image uses Debian packages (TeX Live 2024); a host
+  toolchain used by the dev stack may be newer (for example 2026), so output and package availability
+  can differ between `dev.py` and Docker. No `tlmgr` at runtime.
+- **Git in development.** `.data/workspace` is inside this repository's `.git`, so Git init is
+  refused there; use `--workspace` outside a repository. Repositories with hooks paths, filters,
+  credential helpers, includes, worktrees or submodules are refused rather than partly supported.
+- **LSP.** No `completionItem/resolve`: completion items carry only what TexLab sends up front.
+- **Equation builder.** MathLive behavior (virtual keyboard, IME) has unit tests in jsdom only and
+  needs a manual check per browser; a screen-reader pass with measured contrast is still open.
+- **`.env.example` is missing.** It could not be written in the environment this was built in; the
+  content is in [docs/env.example.md](docs/env.example.md).
+- **Single process, single writer.** Rate limiter and event ring are in memory and reset on restart;
+  one writer session per project; SQLite on a local volume. Remote or TLS deployment is out of scope.
+- **Limits.** The API body limit is 1 MiB by default (asset upload needs a per-route override);
+  `WEB_PORT` cannot be 80 or 443; the Compose `requests` directory assumes API and worker share one UID.
+
+## Documentation
+
+Specification: [PRD](docs/PRD.md) · [TRD](docs/TRD.md) · [App Flow](docs/APP_FLOW.md) ·
+[UX/UI Design Brief](docs/UX_UI_DESIGN_BRIEF.md) · [Backend Schema](docs/BACKEND_SCHEMA.md) ·
+[DDL](docs/schema.sql) · [Implementation Plan](docs/IMPLEMENTATION_PLAN.md)
+
+Operations and clients: [CLI and MCP](docs/CLI_MCP.md) · [MCP client registration](docs/MCP_CLIENTS.md) ·
+[Docker Deployment](docs/DOCKER_DEPLOYMENT.md) · [`.env` example](docs/env.example.md)
+
+Architecture decisions:
+
+- [ADR-0001 Foundation](docs/adr/ADR-0001-foundation.md): layering, persistence, auth, workspace, events
+- [ADR-0002 Frontend](docs/adr/ADR-0002-frontend.md): stack, grammar, LSP seam, PDF viewer, API client
+- [ADR-0003 Docker](docs/adr/ADR-0003-docker.md): images, hardening, smoke-test evidence, limitations
+- [ADR-0004 SyncTeX rehydration](docs/adr/ADR-0004-sync-rehydration.md): sync for old builds
+- [ADR-0005 Git policy](docs/adr/ADR-0005-git-policy.md): how Git runs without running project code
