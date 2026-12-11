@@ -1,0 +1,52 @@
+[project]
+name = "latexws-cli"
+version = "0.2.0"
+description = "latexws: command line interface of LaTeX Web Workspace"
+requires-python = ">=3.13,<3.14"
+dependencies = [
+  "latexws-client",
+  "latexws-contracts",
+  "rich>=13",
+  "typer>=0.15",
+]
+
+[project.optional-dependencies]
+# Store tokens in the OS keyring instead of a 0600 file when a backend is available.
+keyring = ["keyring>=25"]
+
+[project.scripts]
+latexws = "latex_cli.app:main"
+
+[tool.uv.sources]
+latexws-client = { workspace = true }
+latexws-contracts = { workspace = true }
+latexws-api = { workspace = true }
+latexws-worker = { workspace = true }
+
+[build-system]
+requires = ["hatchling"]
+build-backend = "hatchling.build"
+
+[tool.hatch.build.targets.wheel]
+packages = ["src/latex_cli"]
+
+[tool.ruff]
+extend = "../../pyproject.toml"
+
+[tool.ruff.lint.per-file-ignores]
+"tests/**" = ["S101", "S105", "S106", "S108", "S603", "S604", "S607"]
+
+[dependency-groups]
+# The CLI tests run a real API and a real worker in-process (see tests/conftest.py).
+dev = [
+  "latexws-api",
+  "latexws-worker",
+]
+
+[tool.pytest.ini_options]
+asyncio_default_fixture_loop_scope = "function"
+testpaths = ["tests"]
+addopts = "--import-mode=importlib"
+pythonpath = ["tests", "../api/tests"]
+markers = ["texlive: requires a real TeX Live toolchain (latexmk, synctex)"]
+filterwarnings = ["ignore:Using `httpx` with `starlette.testclient`"]
