@@ -1,0 +1,1324 @@
+{
+  "$schema": "https://json-schema.org/draft/2020-12/schema",
+  "$id": "urn:latexws:lsp-ws:v1",
+  "title": "LaTeX Web Workspace LSP WebSocket protocol",
+  "description": "WS /api/v1/projects/{projectId}/lsp. Client sends LspClientMessage; server sends LspServerMessage. Positions are UTF-16, zero-based, end-exclusive.",
+  "x-protocol-version": 1,
+  "x-limits": {
+    "maxClientMessageBytes": 6291456,
+    "maxDocumentBytes": 5242880
+  },
+  "$defs": {
+    "LspCancelParams": {
+      "additionalProperties": false,
+      "properties": {
+        "requestId": {
+          "description": "requestId of the request to cancel",
+          "maxLength": 64,
+          "minLength": 1,
+          "pattern": "^[A-Za-z0-9._:-]+$",
+          "title": "Requestid",
+          "type": "string"
+        }
+      },
+      "required": [
+        "requestId"
+      ],
+      "title": "LspCancelParams",
+      "type": "object"
+    },
+    "LspCancelRequest": {
+      "additionalProperties": false,
+      "properties": {
+        "requestId": {
+          "maxLength": 64,
+          "minLength": 1,
+          "pattern": "^[A-Za-z0-9._:-]+$",
+          "title": "Requestid",
+          "type": "string"
+        },
+        "method": {
+          "const": "cancel",
+          "title": "Method",
+          "type": "string"
+        },
+        "params": {
+          "$ref": "#/$defs/LspCancelParams"
+        }
+      },
+      "required": [
+        "requestId",
+        "method",
+        "params"
+      ],
+      "title": "LspCancelRequest",
+      "type": "object"
+    },
+    "LspCancelResult": {
+      "properties": {
+        "cancelled": {
+          "title": "Cancelled",
+          "type": "boolean"
+        }
+      },
+      "required": [
+        "cancelled"
+      ],
+      "title": "LspCancelResult",
+      "type": "object"
+    },
+    "LspChangeParams": {
+      "additionalProperties": false,
+      "properties": {
+        "text": {
+          "description": "Full buffer text after the change (full sync)",
+          "title": "Text",
+          "type": "string"
+        }
+      },
+      "required": [
+        "text"
+      ],
+      "title": "LspChangeParams",
+      "type": "object"
+    },
+    "LspChangeRequest": {
+      "additionalProperties": false,
+      "properties": {
+        "requestId": {
+          "maxLength": 64,
+          "minLength": 1,
+          "pattern": "^[A-Za-z0-9._:-]+$",
+          "title": "Requestid",
+          "type": "string"
+        },
+        "path": {
+          "maxLength": 1024,
+          "minLength": 1,
+          "title": "Path",
+          "type": "string"
+        },
+        "version": {
+          "$ref": "#/$defs/LspDocumentVersion"
+        },
+        "method": {
+          "const": "change",
+          "title": "Method",
+          "type": "string"
+        },
+        "params": {
+          "$ref": "#/$defs/LspChangeParams"
+        }
+      },
+      "required": [
+        "requestId",
+        "path",
+        "version",
+        "method",
+        "params"
+      ],
+      "title": "LspChangeRequest",
+      "type": "object"
+    },
+    "LspClientMessage": {
+      "discriminator": {
+        "mapping": {
+          "cancel": "#/$defs/LspCancelRequest",
+          "change": "#/$defs/LspChangeRequest",
+          "close": "#/$defs/LspCloseRequest",
+          "complete": "#/$defs/LspCompleteRequest",
+          "definition": "#/$defs/LspDefinitionRequest",
+          "hover": "#/$defs/LspHoverRequest",
+          "open": "#/$defs/LspOpenRequest",
+          "references": "#/$defs/LspReferencesRequest",
+          "save": "#/$defs/LspSaveRequest",
+          "symbols": "#/$defs/LspSymbolsRequest"
+        },
+        "propertyName": "method"
+      },
+      "oneOf": [
+        {
+          "$ref": "#/$defs/LspOpenRequest"
+        },
+        {
+          "$ref": "#/$defs/LspChangeRequest"
+        },
+        {
+          "$ref": "#/$defs/LspCloseRequest"
+        },
+        {
+          "$ref": "#/$defs/LspSaveRequest"
+        },
+        {
+          "$ref": "#/$defs/LspCompleteRequest"
+        },
+        {
+          "$ref": "#/$defs/LspHoverRequest"
+        },
+        {
+          "$ref": "#/$defs/LspDefinitionRequest"
+        },
+        {
+          "$ref": "#/$defs/LspReferencesRequest"
+        },
+        {
+          "$ref": "#/$defs/LspSymbolsRequest"
+        },
+        {
+          "$ref": "#/$defs/LspCancelRequest"
+        }
+      ]
+    },
+    "LspCloseRequest": {
+      "additionalProperties": false,
+      "properties": {
+        "requestId": {
+          "maxLength": 64,
+          "minLength": 1,
+          "pattern": "^[A-Za-z0-9._:-]+$",
+          "title": "Requestid",
+          "type": "string"
+        },
+        "method": {
+          "const": "close",
+          "title": "Method",
+          "type": "string"
+        },
+        "path": {
+          "maxLength": 1024,
+          "minLength": 1,
+          "title": "Path",
+          "type": "string"
+        },
+        "version": {
+          "anyOf": [
+            {
+              "$ref": "#/$defs/LspDocumentVersion"
+            },
+            {
+              "type": "null"
+            }
+          ],
+          "default": null
+        },
+        "params": {
+          "$ref": "#/$defs/LspEmptyParams"
+        }
+      },
+      "required": [
+        "requestId",
+        "method",
+        "path"
+      ],
+      "title": "LspCloseRequest",
+      "type": "object"
+    },
+    "LspCompleteParams": {
+      "additionalProperties": false,
+      "properties": {
+        "position": {
+          "$ref": "#/$defs/LspPosition"
+        },
+        "triggerCharacter": {
+          "anyOf": [
+            {
+              "maxLength": 1,
+              "minLength": 1,
+              "type": "string"
+            },
+            {
+              "type": "null"
+            }
+          ],
+          "default": null,
+          "title": "Triggercharacter"
+        }
+      },
+      "required": [
+        "position"
+      ],
+      "title": "LspCompleteParams",
+      "type": "object"
+    },
+    "LspCompleteRequest": {
+      "additionalProperties": false,
+      "properties": {
+        "requestId": {
+          "maxLength": 64,
+          "minLength": 1,
+          "pattern": "^[A-Za-z0-9._:-]+$",
+          "title": "Requestid",
+          "type": "string"
+        },
+        "path": {
+          "maxLength": 1024,
+          "minLength": 1,
+          "title": "Path",
+          "type": "string"
+        },
+        "version": {
+          "$ref": "#/$defs/LspDocumentVersion"
+        },
+        "method": {
+          "const": "complete",
+          "title": "Method",
+          "type": "string"
+        },
+        "params": {
+          "$ref": "#/$defs/LspCompleteParams"
+        }
+      },
+      "required": [
+        "requestId",
+        "path",
+        "version",
+        "method",
+        "params"
+      ],
+      "title": "LspCompleteRequest",
+      "type": "object"
+    },
+    "LspCompletionItem": {
+      "properties": {
+        "label": {
+          "title": "Label",
+          "type": "string"
+        },
+        "kind": {
+          "anyOf": [
+            {
+              "type": "integer"
+            },
+            {
+              "type": "null"
+            }
+          ],
+          "default": null,
+          "description": "LSP CompletionItemKind",
+          "title": "Kind"
+        },
+        "detail": {
+          "anyOf": [
+            {
+              "type": "string"
+            },
+            {
+              "type": "null"
+            }
+          ],
+          "default": null,
+          "title": "Detail"
+        },
+        "documentation": {
+          "anyOf": [
+            {
+              "type": "string"
+            },
+            {
+              "type": "null"
+            }
+          ],
+          "default": null,
+          "description": "Sanitized markdown/plain text; render as text",
+          "title": "Documentation"
+        },
+        "textEdit": {
+          "anyOf": [
+            {
+              "$ref": "#/$defs/LspTextEdit"
+            },
+            {
+              "type": "null"
+            }
+          ],
+          "default": null
+        },
+        "insertText": {
+          "anyOf": [
+            {
+              "type": "string"
+            },
+            {
+              "type": "null"
+            }
+          ],
+          "default": null,
+          "title": "Inserttext"
+        },
+        "sortText": {
+          "anyOf": [
+            {
+              "type": "string"
+            },
+            {
+              "type": "null"
+            }
+          ],
+          "default": null,
+          "title": "Sorttext"
+        },
+        "filterText": {
+          "anyOf": [
+            {
+              "type": "string"
+            },
+            {
+              "type": "null"
+            }
+          ],
+          "default": null,
+          "title": "Filtertext"
+        }
+      },
+      "required": [
+        "label"
+      ],
+      "title": "LspCompletionItem",
+      "type": "object"
+    },
+    "LspCompletionResult": {
+      "properties": {
+        "isIncomplete": {
+          "title": "Isincomplete",
+          "type": "boolean"
+        },
+        "items": {
+          "items": {
+            "$ref": "#/$defs/LspCompletionItem"
+          },
+          "title": "Items",
+          "type": "array"
+        }
+      },
+      "required": [
+        "isIncomplete",
+        "items"
+      ],
+      "title": "LspCompletionResult",
+      "type": "object"
+    },
+    "LspDefinitionRequest": {
+      "additionalProperties": false,
+      "properties": {
+        "requestId": {
+          "maxLength": 64,
+          "minLength": 1,
+          "pattern": "^[A-Za-z0-9._:-]+$",
+          "title": "Requestid",
+          "type": "string"
+        },
+        "path": {
+          "maxLength": 1024,
+          "minLength": 1,
+          "title": "Path",
+          "type": "string"
+        },
+        "version": {
+          "$ref": "#/$defs/LspDocumentVersion"
+        },
+        "method": {
+          "const": "definition",
+          "title": "Method",
+          "type": "string"
+        },
+        "params": {
+          "$ref": "#/$defs/LspPositionParams"
+        }
+      },
+      "required": [
+        "requestId",
+        "path",
+        "version",
+        "method",
+        "params"
+      ],
+      "title": "LspDefinitionRequest",
+      "type": "object"
+    },
+    "LspDiagnostic": {
+      "description": "Same shape as the REST ``Diagnostic`` DTO (BACKEND_SCHEMA §3), ``source='lsp'``.",
+      "properties": {
+        "source": {
+          "const": "lsp",
+          "default": "lsp",
+          "title": "Source",
+          "type": "string"
+        },
+        "message": {
+          "title": "Message",
+          "type": "string"
+        },
+        "severity": {
+          "enum": [
+            "error",
+            "warning",
+            "info",
+            "hint"
+          ],
+          "title": "Severity",
+          "type": "string"
+        },
+        "path": {
+          "title": "Path",
+          "type": "string"
+        },
+        "range": {
+          "$ref": "#/$defs/LspRange"
+        },
+        "version": {
+          "anyOf": [
+            {
+              "$ref": "#/$defs/LspDocumentVersion"
+            },
+            {
+              "type": "null"
+            }
+          ],
+          "default": null
+        },
+        "stale": {
+          "default": false,
+          "title": "Stale",
+          "type": "boolean"
+        },
+        "code": {
+          "anyOf": [
+            {
+              "type": "string"
+            },
+            {
+              "type": "null"
+            }
+          ],
+          "default": null,
+          "title": "Code"
+        },
+        "tags": {
+          "items": {
+            "enum": [
+              "unnecessary",
+              "deprecated"
+            ],
+            "type": "string"
+          },
+          "title": "Tags",
+          "type": "array"
+        }
+      },
+      "required": [
+        "message",
+        "severity",
+        "path",
+        "range"
+      ],
+      "title": "LspDiagnostic",
+      "type": "object"
+    },
+    "LspDiagnosticsCounts": {
+      "properties": {
+        "error": {
+          "default": 0,
+          "title": "Error",
+          "type": "integer"
+        },
+        "warning": {
+          "default": 0,
+          "title": "Warning",
+          "type": "integer"
+        },
+        "info": {
+          "default": 0,
+          "title": "Info",
+          "type": "integer"
+        },
+        "hint": {
+          "default": 0,
+          "title": "Hint",
+          "type": "integer"
+        }
+      },
+      "title": "LspDiagnosticsCounts",
+      "type": "object"
+    },
+    "LspDiagnosticsMessage": {
+      "properties": {
+        "type": {
+          "const": "diagnostics",
+          "default": "diagnostics",
+          "title": "Type",
+          "type": "string"
+        },
+        "path": {
+          "title": "Path",
+          "type": "string"
+        },
+        "version": {
+          "anyOf": [
+            {
+              "$ref": "#/$defs/LspDocumentVersion"
+            },
+            {
+              "type": "null"
+            }
+          ],
+          "default": null,
+          "description": "Latest version sent to the language server when the diagnostics arrived (TexLab does not report versions); null for documents not open in an editor"
+        },
+        "diagnostics": {
+          "items": {
+            "$ref": "#/$defs/LspDiagnostic"
+          },
+          "title": "Diagnostics",
+          "type": "array"
+        }
+      },
+      "required": [
+        "path",
+        "diagnostics"
+      ],
+      "title": "LspDiagnosticsMessage",
+      "type": "object"
+    },
+    "LspDiagnosticsUpdatedData": {
+      "description": "``data`` of ``diagnostics.updated`` when ``source == 'lsp'`` (fetch details via WS).",
+      "properties": {
+        "source": {
+          "const": "lsp",
+          "default": "lsp",
+          "title": "Source",
+          "type": "string"
+        },
+        "path": {
+          "title": "Path",
+          "type": "string"
+        },
+        "version": {
+          "anyOf": [
+            {
+              "$ref": "#/$defs/LspDocumentVersion"
+            },
+            {
+              "type": "null"
+            }
+          ],
+          "default": null
+        },
+        "counts": {
+          "$ref": "#/$defs/LspDiagnosticsCounts"
+        }
+      },
+      "required": [
+        "path",
+        "counts"
+      ],
+      "title": "LspDiagnosticsUpdatedData",
+      "type": "object"
+    },
+    "LspDocumentSymbol": {
+      "properties": {
+        "name": {
+          "title": "Name",
+          "type": "string"
+        },
+        "detail": {
+          "anyOf": [
+            {
+              "type": "string"
+            },
+            {
+              "type": "null"
+            }
+          ],
+          "default": null,
+          "title": "Detail"
+        },
+        "kind": {
+          "description": "LSP SymbolKind",
+          "title": "Kind",
+          "type": "integer"
+        },
+        "range": {
+          "$ref": "#/$defs/LspRange"
+        },
+        "selectionRange": {
+          "$ref": "#/$defs/LspRange"
+        },
+        "children": {
+          "items": {
+            "$ref": "#/$defs/LspDocumentSymbol"
+          },
+          "title": "Children",
+          "type": "array"
+        }
+      },
+      "required": [
+        "name",
+        "kind",
+        "range",
+        "selectionRange"
+      ],
+      "title": "LspDocumentSymbol",
+      "type": "object"
+    },
+    "LspDocumentVersion": {
+      "properties": {
+        "generation": {
+          "description": "Editor generation of the buffer (opaque; changes on reload/reopen)",
+          "maxLength": 64,
+          "minLength": 1,
+          "pattern": "^[A-Za-z0-9._:-]+$",
+          "title": "Generation",
+          "type": "string"
+        },
+        "version": {
+          "description": "Monotonic within a generation",
+          "maximum": 9007199254740991,
+          "minimum": 0,
+          "title": "Version",
+          "type": "integer"
+        }
+      },
+      "required": [
+        "generation",
+        "version"
+      ],
+      "title": "LspDocumentVersion",
+      "type": "object"
+    },
+    "LspEmptyParams": {
+      "additionalProperties": false,
+      "properties": {},
+      "title": "LspEmptyParams",
+      "type": "object"
+    },
+    "LspError": {
+      "properties": {
+        "code": {
+          "title": "Code",
+          "type": "string"
+        },
+        "message": {
+          "title": "Message",
+          "type": "string"
+        },
+        "retryable": {
+          "default": false,
+          "title": "Retryable",
+          "type": "boolean"
+        }
+      },
+      "required": [
+        "code",
+        "message"
+      ],
+      "title": "LspError",
+      "type": "object"
+    },
+    "LspHover": {
+      "properties": {
+        "contents": {
+          "description": "Sanitized markdown (no HTML, links/images flattened)",
+          "title": "Contents",
+          "type": "string"
+        },
+        "kind": {
+          "enum": [
+            "markdown",
+            "plaintext"
+          ],
+          "title": "Kind",
+          "type": "string"
+        },
+        "range": {
+          "anyOf": [
+            {
+              "$ref": "#/$defs/LspRange"
+            },
+            {
+              "type": "null"
+            }
+          ],
+          "default": null
+        }
+      },
+      "required": [
+        "contents",
+        "kind"
+      ],
+      "title": "LspHover",
+      "type": "object"
+    },
+    "LspHoverRequest": {
+      "additionalProperties": false,
+      "properties": {
+        "requestId": {
+          "maxLength": 64,
+          "minLength": 1,
+          "pattern": "^[A-Za-z0-9._:-]+$",
+          "title": "Requestid",
+          "type": "string"
+        },
+        "path": {
+          "maxLength": 1024,
+          "minLength": 1,
+          "title": "Path",
+          "type": "string"
+        },
+        "version": {
+          "$ref": "#/$defs/LspDocumentVersion"
+        },
+        "method": {
+          "const": "hover",
+          "title": "Method",
+          "type": "string"
+        },
+        "params": {
+          "$ref": "#/$defs/LspPositionParams"
+        }
+      },
+      "required": [
+        "requestId",
+        "path",
+        "version",
+        "method",
+        "params"
+      ],
+      "title": "LspHoverRequest",
+      "type": "object"
+    },
+    "LspLocation": {
+      "properties": {
+        "path": {
+          "description": "Project-relative path; external locations are dropped",
+          "title": "Path",
+          "type": "string"
+        },
+        "range": {
+          "$ref": "#/$defs/LspRange"
+        }
+      },
+      "required": [
+        "path",
+        "range"
+      ],
+      "title": "LspLocation",
+      "type": "object"
+    },
+    "LspOpenParams": {
+      "additionalProperties": false,
+      "properties": {
+        "text": {
+          "description": "Full buffer text (≤ 5242880 UTF-8 bytes)",
+          "title": "Text",
+          "type": "string"
+        }
+      },
+      "required": [
+        "text"
+      ],
+      "title": "LspOpenParams",
+      "type": "object"
+    },
+    "LspOpenRequest": {
+      "additionalProperties": false,
+      "properties": {
+        "requestId": {
+          "maxLength": 64,
+          "minLength": 1,
+          "pattern": "^[A-Za-z0-9._:-]+$",
+          "title": "Requestid",
+          "type": "string"
+        },
+        "path": {
+          "maxLength": 1024,
+          "minLength": 1,
+          "title": "Path",
+          "type": "string"
+        },
+        "version": {
+          "$ref": "#/$defs/LspDocumentVersion"
+        },
+        "method": {
+          "const": "open",
+          "title": "Method",
+          "type": "string"
+        },
+        "params": {
+          "$ref": "#/$defs/LspOpenParams"
+        }
+      },
+      "required": [
+        "requestId",
+        "path",
+        "version",
+        "method",
+        "params"
+      ],
+      "title": "LspOpenRequest",
+      "type": "object"
+    },
+    "LspPosition": {
+      "properties": {
+        "line": {
+          "description": "Zero-based line",
+          "maximum": 10000000,
+          "minimum": 0,
+          "title": "Line",
+          "type": "integer"
+        },
+        "character": {
+          "description": "Zero-based UTF-16 code unit",
+          "maximum": 10000000,
+          "minimum": 0,
+          "title": "Character",
+          "type": "integer"
+        }
+      },
+      "required": [
+        "line",
+        "character"
+      ],
+      "title": "LspPosition",
+      "type": "object"
+    },
+    "LspPositionParams": {
+      "additionalProperties": false,
+      "properties": {
+        "position": {
+          "$ref": "#/$defs/LspPosition"
+        }
+      },
+      "required": [
+        "position"
+      ],
+      "title": "LspPositionParams",
+      "type": "object"
+    },
+    "LspProtocolErrorMessage": {
+      "description": "Sent right before the server closes the socket (4400/4401/4403/4404).",
+      "properties": {
+        "type": {
+          "const": "error",
+          "default": "error",
+          "title": "Type",
+          "type": "string"
+        },
+        "code": {
+          "title": "Code",
+          "type": "string"
+        },
+        "detail": {
+          "title": "Detail",
+          "type": "string"
+        }
+      },
+      "required": [
+        "code",
+        "detail"
+      ],
+      "title": "LspProtocolErrorMessage",
+      "type": "object"
+    },
+    "LspRange": {
+      "properties": {
+        "start": {
+          "$ref": "#/$defs/LspPosition"
+        },
+        "end": {
+          "$ref": "#/$defs/LspPosition"
+        }
+      },
+      "required": [
+        "start",
+        "end"
+      ],
+      "title": "LspRange",
+      "type": "object"
+    },
+    "LspReferencesParams": {
+      "additionalProperties": false,
+      "properties": {
+        "position": {
+          "$ref": "#/$defs/LspPosition"
+        },
+        "includeDeclaration": {
+          "default": true,
+          "title": "Includedeclaration",
+          "type": "boolean"
+        }
+      },
+      "required": [
+        "position"
+      ],
+      "title": "LspReferencesParams",
+      "type": "object"
+    },
+    "LspReferencesRequest": {
+      "additionalProperties": false,
+      "properties": {
+        "requestId": {
+          "maxLength": 64,
+          "minLength": 1,
+          "pattern": "^[A-Za-z0-9._:-]+$",
+          "title": "Requestid",
+          "type": "string"
+        },
+        "path": {
+          "maxLength": 1024,
+          "minLength": 1,
+          "title": "Path",
+          "type": "string"
+        },
+        "version": {
+          "$ref": "#/$defs/LspDocumentVersion"
+        },
+        "method": {
+          "const": "references",
+          "title": "Method",
+          "type": "string"
+        },
+        "params": {
+          "$ref": "#/$defs/LspReferencesParams"
+        }
+      },
+      "required": [
+        "requestId",
+        "path",
+        "version",
+        "method",
+        "params"
+      ],
+      "title": "LspReferencesRequest",
+      "type": "object"
+    },
+    "LspResponse": {
+      "properties": {
+        "type": {
+          "const": "response",
+          "default": "response",
+          "title": "Type",
+          "type": "string"
+        },
+        "requestId": {
+          "title": "Requestid",
+          "type": "string"
+        },
+        "method": {
+          "anyOf": [
+            {
+              "enum": [
+                "open",
+                "change",
+                "close",
+                "save",
+                "complete",
+                "hover",
+                "definition",
+                "references",
+                "symbols",
+                "cancel"
+              ],
+              "type": "string"
+            },
+            {
+              "type": "null"
+            }
+          ],
+          "default": null,
+          "description": "Echo of the request method (null if it was not allowed)",
+          "title": "Method"
+        },
+        "version": {
+          "anyOf": [
+            {
+              "$ref": "#/$defs/LspDocumentVersion"
+            },
+            {
+              "type": "null"
+            }
+          ],
+          "default": null
+        },
+        "stale": {
+          "default": false,
+          "description": "Computed for an older document version; result omitted",
+          "title": "Stale",
+          "type": "boolean"
+        },
+        "result": {
+          "anyOf": [
+            {
+              "$ref": "#/$defs/LspCompletionResult"
+            },
+            {
+              "$ref": "#/$defs/LspHover"
+            },
+            {
+              "items": {
+                "$ref": "#/$defs/LspLocation"
+              },
+              "type": "array"
+            },
+            {
+              "items": {
+                "$ref": "#/$defs/LspDocumentSymbol"
+              },
+              "type": "array"
+            },
+            {
+              "$ref": "#/$defs/LspCancelResult"
+            },
+            {
+              "type": "null"
+            }
+          ],
+          "default": null,
+          "title": "Result"
+        },
+        "error": {
+          "anyOf": [
+            {
+              "$ref": "#/$defs/LspError"
+            },
+            {
+              "type": "null"
+            }
+          ],
+          "default": null
+        }
+      },
+      "required": [
+        "requestId"
+      ],
+      "title": "LspResponse",
+      "type": "object"
+    },
+    "LspSaveRequest": {
+      "additionalProperties": false,
+      "properties": {
+        "requestId": {
+          "maxLength": 64,
+          "minLength": 1,
+          "pattern": "^[A-Za-z0-9._:-]+$",
+          "title": "Requestid",
+          "type": "string"
+        },
+        "path": {
+          "maxLength": 1024,
+          "minLength": 1,
+          "title": "Path",
+          "type": "string"
+        },
+        "version": {
+          "$ref": "#/$defs/LspDocumentVersion"
+        },
+        "method": {
+          "const": "save",
+          "title": "Method",
+          "type": "string"
+        },
+        "params": {
+          "$ref": "#/$defs/LspEmptyParams"
+        }
+      },
+      "required": [
+        "requestId",
+        "path",
+        "version",
+        "method"
+      ],
+      "title": "LspSaveRequest",
+      "type": "object"
+    },
+    "LspServerMessage": {
+      "discriminator": {
+        "mapping": {
+          "diagnostics": "#/$defs/LspDiagnosticsMessage",
+          "error": "#/$defs/LspProtocolErrorMessage",
+          "response": "#/$defs/LspResponse",
+          "status": "#/$defs/LspStatusMessage"
+        },
+        "propertyName": "type"
+      },
+      "oneOf": [
+        {
+          "$ref": "#/$defs/LspResponse"
+        },
+        {
+          "$ref": "#/$defs/LspDiagnosticsMessage"
+        },
+        {
+          "$ref": "#/$defs/LspStatusMessage"
+        },
+        {
+          "$ref": "#/$defs/LspProtocolErrorMessage"
+        }
+      ]
+    },
+    "LspStatusEventData": {
+      "description": "``data`` of the ``lsp.status`` event.",
+      "properties": {
+        "state": {
+          "enum": [
+            "starting",
+            "ready",
+            "restarting",
+            "stopped",
+            "disabled"
+          ],
+          "title": "State",
+          "type": "string"
+        },
+        "detail": {
+          "anyOf": [
+            {
+              "type": "string"
+            },
+            {
+              "type": "null"
+            }
+          ],
+          "default": null,
+          "title": "Detail"
+        }
+      },
+      "required": [
+        "state"
+      ],
+      "title": "LspStatusEventData",
+      "type": "object"
+    },
+    "LspStatusMessage": {
+      "properties": {
+        "type": {
+          "const": "status",
+          "default": "status",
+          "title": "Type",
+          "type": "string"
+        },
+        "state": {
+          "enum": [
+            "starting",
+            "ready",
+            "restarting",
+            "stopped",
+            "disabled"
+          ],
+          "title": "State",
+          "type": "string"
+        },
+        "detail": {
+          "anyOf": [
+            {
+              "type": "string"
+            },
+            {
+              "type": "null"
+            }
+          ],
+          "default": null,
+          "title": "Detail"
+        },
+        "serverVersion": {
+          "anyOf": [
+            {
+              "type": "string"
+            },
+            {
+              "type": "null"
+            }
+          ],
+          "default": null,
+          "title": "Serverversion"
+        },
+        "methods": {
+          "description": "Methods available in the current state",
+          "items": {
+            "enum": [
+              "open",
+              "change",
+              "close",
+              "save",
+              "complete",
+              "hover",
+              "definition",
+              "references",
+              "symbols",
+              "cancel"
+            ],
+            "type": "string"
+          },
+          "title": "Methods",
+          "type": "array"
+        }
+      },
+      "required": [
+        "state"
+      ],
+      "title": "LspStatusMessage",
+      "type": "object"
+    },
+    "LspSymbolsRequest": {
+      "additionalProperties": false,
+      "properties": {
+        "requestId": {
+          "maxLength": 64,
+          "minLength": 1,
+          "pattern": "^[A-Za-z0-9._:-]+$",
+          "title": "Requestid",
+          "type": "string"
+        },
+        "path": {
+          "maxLength": 1024,
+          "minLength": 1,
+          "title": "Path",
+          "type": "string"
+        },
+        "version": {
+          "$ref": "#/$defs/LspDocumentVersion"
+        },
+        "method": {
+          "const": "symbols",
+          "title": "Method",
+          "type": "string"
+        },
+        "params": {
+          "$ref": "#/$defs/LspEmptyParams"
+        }
+      },
+      "required": [
+        "requestId",
+        "path",
+        "version",
+        "method"
+      ],
+      "title": "LspSymbolsRequest",
+      "type": "object"
+    },
+    "LspTextEdit": {
+      "properties": {
+        "range": {
+          "$ref": "#/$defs/LspRange"
+        },
+        "newText": {
+          "title": "Newtext",
+          "type": "string"
+        }
+      },
+      "required": [
+        "range",
+        "newText"
+      ],
+      "title": "LspTextEdit",
+      "type": "object"
+    }
+  },
+  "oneOf": [
+    {
+      "$ref": "#/$defs/LspClientMessage"
+    },
+    {
+      "$ref": "#/$defs/LspServerMessage"
+    }
+  ]
+}

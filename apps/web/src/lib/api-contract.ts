@@ -1,0 +1,153 @@
+import type { components } from '@latexws/api-client';
+
+/**
+ * Web-facing DTO types.
+ *
+ * - Routes already exported by apps/api (health, auth/session, projects,
+ *   workspace/directories) are aliases of the generated OpenAPI schema.
+ * - The rest are small hand-written domain constants (engines, statuses, ...)
+ *   next to aliases of the generated schema. After an API change regenerate the
+ *   types with `pnpm --filter @latexws/api-client generate`.
+ */
+
+type Schemas = components['schemas'];
+
+export type Health = Schemas['HealthResponse'];
+export type SessionInfo = Schemas['SessionResponse'];
+export type Project = Schemas['Project'];
+export type ProjectSettings = Schemas['ProjectSettings'];
+export type ProjectSettingsPatch = Schemas['ProjectSettingsPatch'];
+export type ProjectList = Schemas['ProjectList'];
+/** `template: 'minimal'` creates; omitting it registers an existing folder. */
+export type CreateProjectRequest = Schemas['ProjectCreateRequest'];
+export type WorkspaceDirectory = Schemas['WorkspaceDirectory'];
+export type WorkspaceDirectoryList = Schemas['WorkspaceDirectoryList'];
+
+export type Hash = string;
+
+/** UTF-16, zero-based (LSP convention). */
+export interface Position {
+  line: number;
+  character: number;
+}
+
+export interface Range {
+  start: Position;
+  end: Position;
+}
+
+export interface DocVersion {
+  generation: string;
+  version: number;
+}
+
+export const ENGINES = { PDFLATEX: 'pdflatex', XELATEX: 'xelatex', LUALATEX: 'lualatex' } as const;
+export type Engine = (typeof ENGINES)[keyof typeof ENGINES];
+
+export const EOLS = { LF: 'LF', CRLF: 'CRLF', MIXED: 'MIXED' } as const;
+export type Eol = (typeof EOLS)[keyof typeof EOLS];
+
+export interface DocumentSnapshot {
+  path: string;
+  text: string;
+  diskHash: Hash;
+  eol: Eol;
+  bom: boolean;
+}
+
+export const BUILD_STATUSES = {
+  QUEUED: 'queued',
+  PREPARING: 'preparing',
+  RUNNING: 'running',
+  CANCELING: 'canceling',
+  VALIDATING: 'validating',
+  SUCCEEDED: 'succeeded',
+  FAILED: 'failed',
+  CANCELED: 'canceled',
+  INTERRUPTED: 'interrupted',
+} as const;
+export type BuildStatus = (typeof BUILD_STATUSES)[keyof typeof BUILD_STATUSES];
+
+export const BUILD_TRIGGERS = { MANUAL: 'manual', AUTO: 'auto', CLI: 'cli', MCP: 'mcp' } as const;
+export type BuildTrigger = (typeof BUILD_TRIGGERS)[keyof typeof BUILD_TRIGGERS];
+
+/* ----- builds, logs, diagnostics, artifacts, SyncTeX (generated from openapi.json) ----- */
+export type Build = Schemas['Build'];
+export type BuildList = Schemas['BuildList'];
+export type BuildCreateRequest = Schemas['BuildCreateRequest'];
+export type WorkerStatus = Schemas['WorkerStatus'];
+export type LogChunk = Schemas['LogChunk'];
+/** Build diagnostic as returned by `GET P/diagnostics?source=build`. */
+export type BuildDiagnostic = Schemas['Diagnostic'];
+export type BuildDiagnosticList = Schemas['DiagnosticList'];
+export type Artifact = Schemas['Artifact'];
+export type LatestArtifact = Schemas['LatestArtifact'];
+export type ForwardSyncRequest = Schemas['ForwardSyncRequest'];
+export type InverseSyncRequest = Schemas['InverseSyncRequest'];
+export type SyncBoxesResult = Schemas['SyncBoxesResult'];
+export type SyncLocationsResult = Schemas['SyncLocationsResult'];
+
+export type DiagnosticSeverity = 'error' | 'warning' | 'info' | 'hint';
+
+export interface Diagnostic {
+  source: 'lsp' | 'build';
+  message: string;
+  severity: DiagnosticSeverity;
+  path?: string;
+  range?: Range;
+  version?: DocVersion;
+  buildId?: string;
+  stale: boolean;
+}
+
+/** PDF user space, 1-based page, bottom-left origin, points. */
+export type SyncBox = Schemas['SyncBox'];
+export type SyncLocation = Schemas['SyncLocation'];
+export type SyncRequest = ForwardSyncRequest | InverseSyncRequest;
+export type SyncResult = SyncBoxesResult | SyncLocationsResult;
+
+/* ---------- files, documents, recovery (generated) ---------- */
+
+export const FILE_KINDS = { FILE: 'file', DIR: 'dir', ASSET: 'asset' } as const;
+export type FileKind = (typeof FILE_KINDS)[keyof typeof FILE_KINDS];
+/** One entry of `GET P/files` (one level, directories first). */
+export type FileEntry = Schemas['FileEntry'];
+export type FileList = Schemas['FileList'];
+export type FileManifest = Schemas['FileManifest'];
+export type FileRenameRequest = Schemas['FileRenameRequest'];
+export type DocumentWriteRequest = Schemas['DocumentWriteRequest'];
+export type DocumentWriteResult = Schemas['DocumentWriteResult'];
+export type Draft = Schemas['Draft'];
+export type DraftList = Schemas['DraftList'];
+export type DraftWriteRequest = Schemas['DraftWriteRequest'];
+export type Lease = Schemas['Lease'];
+export type LeaseStatus = Schemas['LeaseStatus'];
+export type WorkspaceSessionState = Schemas['SessionState'];
+export type WorkspaceSessionTab = Schemas['SessionTab'];
+export type WorkspaceSessionUpdate = Schemas['SessionUpdateRequest'];
+
+/* ---------- git (generated) ---------- */
+export type GitStatus = Schemas['GitStatus'];
+export type GitFileChange = Schemas['GitFileChange'];
+export type GitConflict = Schemas['GitConflict'];
+export type GitDiff = Schemas['GitDiff'];
+export type GitLog = Schemas['GitLog'];
+export type GitCommitSummary = Schemas['GitCommitSummary'];
+export type GitCommitRequest = Schemas['GitCommitRequest'];
+export type GitCommitResult = Schemas['GitCommitResult'];
+export type GitIdentity = Schemas['GitIdentity'];
+
+
+/* ---------- agent patch proposals, audit activity, API tokens (generated) ---------- */
+export type Proposal = Schemas['Proposal'];
+export type ProposalSummary = Schemas['ProposalSummary'];
+export type ProposalList = Schemas['ProposalList'];
+export type ProposalApproveRequest = Schemas['ProposalApproveRequest'];
+export type ActivityEvent = Schemas['ActivityEvent'];
+export type ActivityList = Schemas['ActivityList'];
+export type PrincipalInfo = Schemas['PrincipalInfo'];
+export type TokenCreateRequest = Schemas['TokenCreateRequest'];
+export type TokenCreated = Schemas['TokenCreated'];
+export type TokenList = Schemas['TokenList'];
+export type TokenScope = PrincipalInfo['scopes'][number];
+export type PrincipalKind = PrincipalInfo['kind'];

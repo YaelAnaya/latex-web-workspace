@@ -1,0 +1,323 @@
+import {
+  autocompletion,
+  type Completion,
+  type CompletionContext,
+  type CompletionResult,
+  type CompletionSource,
+} from '@codemirror/autocomplete';
+import { setDiagnostics, type Diagnostic as CmDiagnostic } from '@codemirror/lint';
+import type { EditorState, Extension, TransactionSpec } from '@codemirror/state';
+import { EditorView, hoverTooltip, keymap, type Tooltip } from '@codemirror/view';
+import type { DocVersion, Diagnostic, Position, Range } from '@/lib/api-contract';
+import { renderHoverContent } from './hover-render';
+import { offsetToPosition, rangeToOffsets } from './positions';
+
+/**
+ * LSP features for CodeMirror (TRD §4), transport-agnostic: the concrete
+ * adapter (`createWsLspAdapter`) speaks the bounded RPC over
+ * `WS /api/v1/projects/{id}/lsp`. Positions are 0-based UTF-16.
+ */
+
+export interface LspDocumentRef {
+  path: string;
+  version: DocVersion;
+}
+
+export const COMPLETION_TYPES = {
+  COMMAND: 'command',
+  ENVIRONMENT: 'environment',
+  LABEL: 'label',
+  CITATION: 'citation',
+  PACKAGE: 'package',
+  FILE: 'file',
+  SNIPPET: 'snippet',
+  TEXT: 'text',
+  KEYWORD: 'keyword',
+  CLASS: 'class',
+  VARIABLE: 'variable',
+  CONSTANT: 'constant',
+} as const;
+export type CompletionType = (typeof COMPLETION_TYPES)[keyof typeof COMPLETION_TYPES];
+
+export interface LspCompletionItem {
+  label: string;
+  detail?: string;
+  /** Plain text documentation only (sanitised; no HTML). */
+  documentation?: string;
+  kind?: CompletionType;
+  /** Edit to apply (range in the requested version); else `insertText ?? label` replaces the word. */
+  textEdit?: { range: Range; newText: string };
+  insertText?: string;
+  sortText?: string;
+  filterText?: string;
+}
+
+export interface LspCompletionList {
+  items: LspCompletionItem[];
+  isIncomplete: boolean;
+  /** Version the response was computed for — stale responses are dropped. */
+  version: DocVersion;
+}
+
+export interface LspHover {
+  /** Sanitised markdown or plain text — rendered as text nodes only. */
+  contents: string;
+  kind?: 'markdown' | 'plaintext';
+  range?: Range;
+  version: DocVersion;
+}
+
+export interface LspLocation {
+  path: string;
+  range: Range;
+}
+
+export interface LspSymbol {
+  name: string;
+  detail?: string;
+  kind: number;
+  range: Range;
+  selectionRange: Range;
+  children: LspSymbol[];
+}
+
+export interface LspAdapter {
+  complete(doc: LspDocumentRef, position: Position, signal: AbortSignal, triggerCharacter?: string): Promise<LspCompletionList | null>;
+  hover(doc: LspDocumentRef, position: Position, signal: AbortSignal): Promise<LspHover | null>;
+  definition(doc: LspDocumentRef, position: Position, signal: AbortSignal): Promise<LspLocation[]>;
+  references(doc: LspDocumentRef, position: Position, signal: AbortSignal): Promise<LspLocation[]>;
+  symbols?(doc: LspDocumentRef, signal: AbortSignal): Promise<{ symbols: LspSymbol[]; version: DocVersion } | null>;
+}
+
+/** Adapter used while LSP is unavailable: never invents results. */
+export const nullLspAdapter: LspAdapter = {
+  complete: async () => null,
+  hover: async () => null,
+  definition: async () => [],
+  references: async () => [],
+  symbols: async () => null,
+};
+
+export interface LspBindingOptions {
+  adapter: () => LspAdapter;
+  /** Current document identity for the editor state (path + generation/version). */
+  documentRef: (state: EditorState) => LspDocumentRef | null;
+  /** Called with the definition locations and the origin of the jump. */
+  onDefinition?: (locations: LspLocation[], origin: LspLocation) => void;
+  onReferences?: (locations: LspLocation[], origin: LspLocation) => void;
+}
+
+/** Characters that open the completion list while typing (`\cmd`, `\cite{`, `\cite{a,`). */
+export const COMPLETION_TRIGGERS = ['\\', '{', ','] as const;
+
+export function sameVersion(a: DocVersion, b: DocVersion): boolean {
+  return a.generation === b.generation && a.version === b.version;
+}
+
+function abortOnCancel(context: CompletionContext): AbortSignal {
+  const controller = new AbortController();
+  context.addEventListener('abort', () => controller.abort());
+  return controller.signal;
+}
+
+/** LSP CompletionItemKind → CodeMirror completion type (icon class). */
+export function completionTypeForKind(kind: number | null | undefined, label = ''): CompletionType {
+  switch (kind) {
+    case 2: // Method
+    case 3: // Function
+      return COMPLETION_TYPES.COMMAND;
+    case 4: // Constructor
+    case 7: // Class
+      return label.startsWith('\\') ? COMPLETION_TYPES.COMMAND : COMPLETION_TYPES.ENVIRONMENT;
+    case 9: // Module
+      return COMPLETION_TYPES.PACKAGE;
+    case 10: // Property
+    case 12: // Value
+      return COMPLETION_TYPES.LABEL;
+    case 14: // Keyword
+      return COMPLETION_TYPES.KEYWORD;
+    case 15: // Snippet
+      return COMPLETION_TYPES.SNIPPET;
+    case 17: // File
+    case 19: // Folder
+      return COMPLETION_TYPES.FILE;
+    case 18: // Reference
+      return COMPLETION_TYPES.CITATION;
+    case 6: // Variable
+      return COMPLETION_TYPES.VARIABLE;
+    case 21: // Constant
+      return COMPLETION_TYPES.CONSTANT;
+    default:
+      return label.startsWith('\\') ? COMPLETION_TYPES.COMMAND : COMPLETION_TYPES.TEXT;
+  }
+}
+
+/** Boost in [-99, 99] that preserves the server's `sortText` order among equal matches. */
+function boostsBySortText(items: readonly LspCompletionItem[]): number[] {
+  const order = items.map((item, index) => ({ index, key: item.sortText ?? item.label })).sort((a, b) => (a.key < b.key ? -1 : a.key > b.key ? 1 : a.index - b.index));
+  const boosts = new Array<number>(items.length).fill(0);
+  const n = order.length;
+  order.forEach((entry, rank) => {
+    boosts[entry.index] = n <= 1 ? 0 : Math.round(99 - (198 * rank) / (n - 1));
+  });
+  return boosts;
+}
+
+/**
+ * Converts an LSP completion list to CodeMirror options. Text edits are
+ * resolved against `doc` (the version the response was computed for); the
+ * edit's end is extended to the live cursor at apply time so characters typed
+ * after the request are replaced too.
+ */
+export function mapCompletions(state: EditorState, list: LspCompletionList, fallbackFrom: number): { from: number; options: Completion[] } {
+  const doc = state.doc;
+  const boosts = boostsBySortText(list.items);
+  let from = fallbackFrom;
+  const firstEdit = list.items.find((item) => item.textEdit)?.textEdit;
+  if (firstEdit) from = rangeToOffsets(doc, firstEdit.range).from;
+  const options = list.items.map((item, index) => {
+    const display = item.label;
+    const completion: Completion = { label: item.filterText ?? item.label, type: item.kind ?? COMPLETION_TYPES.TEXT, boost: boosts[index] ?? 0 };
+    if (completion.label !== display) completion.displayLabel = display;
+    if (item.detail) completion.detail = item.detail;
+    if (item.documentation) completion.info = item.documentation; // string → rendered as text by CodeMirror
+    const editFrom = item.textEdit ? rangeToOffsets(doc, item.textEdit.range).from : null;
+    const newText = item.textEdit?.newText ?? item.insertText ?? item.label;
+    completion.apply = (view, _completion, applyFrom, applyTo) => {
+      const start = Math.min(editFrom ?? applyFrom, view.state.doc.length);
+      const editEnd = item.textEdit ? rangeToOffsets(view.state.doc, item.textEdit.range).to : applyTo;
+      const end = Math.max(applyTo, Math.min(editEnd, view.state.doc.length), start);
+      view.dispatch({
+        changes: { from: start, to: end, insert: newText },
+        selection: { anchor: start + newText.length },
+        userEvent: 'input.complete',
+        scrollIntoView: true,
+      });
+    };
+    return completion;
+  });
+  return { from: Math.min(from, doc.length), options };
+}
+
+export function lspCompletionSource(options: LspBindingOptions): CompletionSource {
+  return async (context): Promise<CompletionResult | null> => {
+    const ref = options.documentRef(context.state);
+    if (!ref) return null;
+    const word = context.matchBefore(/\\?[\w@:*-]*/);
+    const before = context.pos > 0 ? context.state.sliceDoc(context.pos - 1, context.pos) : '';
+    const trigger = (COMPLETION_TRIGGERS as readonly string[]).includes(before) ? before : undefined;
+    if (!context.explicit && !trigger && (!word || word.from === word.to)) return null;
+    const list = await options
+      .adapter()
+      .complete(ref, offsetToPosition(context.state.doc, context.pos), abortOnCancel(context), trigger);
+    // Drop stale responses (TRD §4): the buffer moved on while we waited.
+    const current = options.documentRef(context.state);
+    if (!list || context.aborted || !current || !sameVersion(list.version, current.version)) return null;
+    if (list.items.length === 0) return null;
+    const { from, options: completions } = mapCompletions(context.state, list, word?.from ?? context.pos);
+    return { from, options: completions, validFor: list.isIncomplete ? undefined : /^\\?[\w@:*-]*$/ };
+  };
+}
+
+export function lspHover(options: LspBindingOptions): Extension {
+  return hoverTooltip(async (view, pos): Promise<Tooltip | null> => {
+    const ref = options.documentRef(view.state);
+    if (!ref) return null;
+    const controller = new AbortController();
+    const hover = await options.adapter().hover(ref, offsetToPosition(view.state.doc, pos), controller.signal);
+    const current = options.documentRef(view.state);
+    if (!hover || !hover.contents.trim() || !current || !sameVersion(hover.version, current.version)) return null;
+    const range = hover.range ? rangeToOffsets(view.state.doc, hover.range) : { from: pos, to: pos };
+    return {
+      pos: range.from,
+      end: range.to,
+      above: true,
+      create: () => ({ dom: renderHoverContent(hover.contents, hover.kind ?? 'plaintext', view.dom.ownerDocument) }),
+    };
+  });
+}
+
+type NavigationKind = 'definition' | 'references';
+
+function navigate(options: LspBindingOptions, view: EditorView, kind: NavigationKind, offset: number): boolean {
+  const ref = options.documentRef(view.state);
+  if (!ref) return false;
+  const position = offsetToPosition(view.state.doc, offset);
+  const origin: LspLocation = { path: ref.path, range: { start: position, end: position } };
+  const controller = new AbortController();
+  const adapter = options.adapter();
+  void (kind === 'definition' ? adapter.definition : adapter.references)
+    .call(adapter, ref, position, controller.signal)
+    .then((locations) => (kind === 'definition' ? options.onDefinition : options.onReferences)?.(locations, origin))
+    .catch(() => undefined);
+  return true;
+}
+
+function navigationKeymap(options: LspBindingOptions): Extension {
+  const run = (kind: NavigationKind) => (view: EditorView) => navigate(options, view, kind, view.state.selection.main.head);
+  return keymap.of([
+    { key: 'F12', run: run('definition'), preventDefault: true },
+    { key: 'Shift-F12', run: run('references'), preventDefault: true },
+  ]);
+}
+
+/**
+ * Cmd/Ctrl+click → go to definition. (Alt+click is reserved for PDF inverse
+ * sync in the viewer, UX brief §5.) Handled on mousedown so CodeMirror does
+ * not add a secondary cursor.
+ */
+function definitionOnModClick(options: LspBindingOptions): Extension {
+  const isMac = typeof navigator !== 'undefined' && /Mac|iPhone|iPad/.test(navigator.platform || navigator.userAgent);
+  return EditorView.domEventHandlers({
+    mousedown(event, view) {
+      const mod = isMac ? event.metaKey : event.ctrlKey;
+      if (!mod || event.button !== 0 || event.altKey || event.shiftKey) return false;
+      const pos = view.posAtCoords({ x: event.clientX, y: event.clientY });
+      if (pos === null) return false;
+      event.preventDefault();
+      view.dispatch({ selection: { anchor: pos } });
+      return navigate(options, view, 'definition', pos);
+    },
+  });
+}
+
+/** All LSP-backed extensions for one editor. */
+export function lspExtensions(options: LspBindingOptions): Extension {
+  return [
+    autocompletion({ override: [lspCompletionSource(options)], activateOnTyping: true, icons: true }),
+    lspHover(options),
+    navigationKeymap(options),
+    definitionOnModClick(options),
+  ];
+}
+
+const SEVERITY: Record<Diagnostic['severity'], CmDiagnostic['severity']> = {
+  error: 'error',
+  warning: 'warning',
+  info: 'info',
+  hint: 'hint',
+};
+
+/** Diagnostics → CodeMirror lint entries, clamped to the current document. */
+export function toCmDiagnostics(state: EditorState, diagnostics: readonly Diagnostic[]): CmDiagnostic[] {
+  const doc = state.doc;
+  return diagnostics.map((d) => {
+    const { from, to } = d.range ? rangeToOffsets(doc, d.range) : { from: 0, to: Math.min(doc.line(1).to, doc.length) };
+    return {
+      from,
+      to: Math.max(from, to),
+      severity: SEVERITY[d.severity],
+      source: d.stale ? `${d.source} (stale)` : d.source,
+      message: d.message,
+    };
+  });
+}
+
+/**
+ * Converts pushed diagnostics (LSP or build) into a CodeMirror transaction.
+ * Diagnostics without a range are attached to the first line so they stay
+ * visible; positions are clamped to the current document.
+ */
+export function diagnosticsTransaction(state: EditorState, diagnostics: readonly Diagnostic[]): TransactionSpec {
+  return setDiagnostics(state, toCmDiagnostics(state, diagnostics));
+}

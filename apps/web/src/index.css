@@ -1,0 +1,206 @@
+@import "tailwindcss";
+@import "tw-animate-css";
+@import "./styles/shadcn-base.css";
+
+/* Theme is driven by a `.dark` class on <html> (see src/lib/theme.ts). */
+@custom-variant dark (&:is(.dark *));
+
+/*
+ * Design tokens — docs/UX_UI_DESIGN_BRIEF.md §3.
+ * Features must use semantic utilities (bg-surface, text-muted-foreground,
+ * border-border, text-error…) and never raw palette colours.
+ * Contrast (WCAG 2.x, approximate, to be re-measured per NFR-07):
+ *   foreground/background light 17.7:1, dark 16.1:1
+ *   muted-foreground/surface light 7.3:1, dark 6.9:1
+ *   primary/background light 5.2:1, dark 9.5:1
+ *   error/background light 6.5:1, warning 7.1:1, success 7.1:1
+ */
+:root {
+  --background: #ffffff;
+  --surface: #fafafa;
+  --muted: #f4f4f5;
+  --border: #e4e4e7;
+  --foreground: #18181b;
+  --muted-foreground: #52525b;
+  --primary: #2563eb;
+  --primary-foreground: #ffffff;
+  --error: #b91c1c;
+  --error-foreground: #ffffff;
+  --warning: #92400e;
+  --success: #166534;
+
+  /* shadcn aliases mapped onto the brief's palette */
+  --card: var(--background);
+  --card-foreground: var(--foreground);
+  --popover: var(--background);
+  --popover-foreground: var(--foreground);
+  --secondary: var(--muted);
+  --secondary-foreground: var(--foreground);
+  --accent: var(--muted);
+  --accent-foreground: var(--foreground);
+  --destructive: var(--error);
+  --input: #d4d4d8;
+  --ring: var(--primary);
+  --radius: 0.375rem; /* 6px controls; dialogs use rounded-xl ≈ 8px */
+
+  /* Editor syntax tokens (code-specific, §3) */
+  --code-command: #1d4ed8;
+  --code-comment: #64748b;
+  --code-math: #7e22ce;
+  --code-string: #15803d;
+  --code-delimiter: #52525b;
+  --code-citation: #b45309;
+  --code-keyword: #be185d;
+  --editor-selection: #dbeafe;
+  --editor-active-line: #f8fafc;
+  --editor-search-match: #fef08a;
+
+  /* PDF pages stay white even in dark mode (§2 PDF row). */
+  --pdf-page: #ffffff;
+  --pdf-canvas: #f4f4f5;
+  --sync-highlight: rgb(37 99 235 / 0.22);
+  --sync-highlight-border: #2563eb;
+
+  color-scheme: light;
+}
+
+.dark {
+  --background: #18181b;
+  --surface: #202024;
+  --muted: #27272a;
+  --border: #3f3f46;
+  --foreground: #fafafa;
+  --muted-foreground: #a1a1aa;
+  --primary: #93c5fd;
+  --primary-foreground: #172554;
+  --error: #fca5a5;
+  --error-foreground: #450a0a;
+  --warning: #fcd34d;
+  --success: #86efac;
+
+  --card: var(--surface);
+  --popover: var(--surface);
+  --input: #52525b;
+
+  --code-command: #93c5fd;
+  --code-comment: #a1a1aa;
+  --code-math: #d8b4fe;
+  --code-string: #86efac;
+  --code-delimiter: #d4d4d8;
+  --code-citation: #fcd34d;
+  --code-keyword: #f9a8d4;
+  --editor-selection: #1e3a8a;
+  --editor-active-line: #1f1f23;
+  --editor-search-match: #713f12;
+
+  --pdf-canvas: #111113;
+  --sync-highlight: rgb(147 197 253 / 0.3);
+  --sync-highlight-border: #93c5fd;
+
+  color-scheme: dark;
+}
+
+@theme inline {
+  --font-sans: ui-sans-serif, system-ui, -apple-system, "Segoe UI", Roboto, "Helvetica Neue", Arial, sans-serif;
+  --font-mono: ui-monospace, "SF Mono", SFMono-Regular, Menlo, Consolas, "Liberation Mono", monospace;
+  --font-heading: var(--font-sans);
+
+  --color-background: var(--background);
+  --color-surface: var(--surface);
+  --color-foreground: var(--foreground);
+  --color-muted: var(--muted);
+  --color-muted-foreground: var(--muted-foreground);
+  --color-border: var(--border);
+  --color-input: var(--input);
+  --color-ring: var(--ring);
+  --color-primary: var(--primary);
+  --color-primary-foreground: var(--primary-foreground);
+  --color-error: var(--error);
+  --color-error-foreground: var(--error-foreground);
+  --color-warning: var(--warning);
+  --color-success: var(--success);
+  --color-destructive: var(--destructive);
+  --color-card: var(--card);
+  --color-card-foreground: var(--card-foreground);
+  --color-popover: var(--popover);
+  --color-popover-foreground: var(--popover-foreground);
+  --color-secondary: var(--secondary);
+  --color-secondary-foreground: var(--secondary-foreground);
+  --color-accent: var(--accent);
+  --color-accent-foreground: var(--accent-foreground);
+  --color-pdf-page: var(--pdf-page);
+  --color-pdf-canvas: var(--pdf-canvas);
+
+  --radius-sm: calc(var(--radius) * 0.67);
+  --radius-md: var(--radius);
+  --radius-lg: var(--radius);
+  --radius-xl: calc(var(--radius) * 1.34);
+  --radius-2xl: calc(var(--radius) * 1.67);
+  --radius-3xl: calc(var(--radius) * 2);
+  --radius-4xl: calc(var(--radius) * 2.34);
+
+  --text-ui: 13px;
+  --text-ui--line-height: 1.45;
+}
+
+@layer base {
+  * {
+    @apply border-border outline-ring;
+  }
+  html,
+  body,
+  #root {
+    height: 100%;
+  }
+  body {
+    @apply bg-background text-foreground font-sans antialiased;
+    font-size: 13px;
+    line-height: 1.45;
+  }
+  /* Visible 2px focus ring for any keyboard-focusable element (NFR-07). */
+  :focus-visible {
+    outline: 2px solid var(--ring);
+    outline-offset: 1px;
+  }
+  @media (prefers-reduced-motion: reduce) {
+    *,
+    *::before,
+    *::after {
+      animation-duration: 0.01ms !important;
+      animation-iteration-count: 1 !important;
+      transition-duration: 0.01ms !important;
+    }
+  }
+}
+
+/* Resizer handles (react-resizable-panels) */
+[data-panel-resize-handle-id] {
+  position: relative;
+  flex: none;
+  background: var(--border);
+  transition: background-color 120ms;
+}
+[data-panel-resize-handle-id][data-panel-group-direction="horizontal"] {
+  width: 1px;
+}
+[data-panel-resize-handle-id][data-panel-group-direction="vertical"] {
+  height: 1px;
+}
+[data-panel-resize-handle-id]::after {
+  content: "";
+  position: absolute;
+  inset: 0;
+}
+[data-panel-resize-handle-id][data-panel-group-direction="horizontal"]::after {
+  left: -3px;
+  right: -3px;
+}
+[data-panel-resize-handle-id][data-panel-group-direction="vertical"]::after {
+  top: -3px;
+  bottom: -3px;
+}
+[data-panel-resize-handle-id][data-resize-handle-state="hover"],
+[data-panel-resize-handle-id][data-resize-handle-state="drag"],
+[data-panel-resize-handle-id]:focus-visible {
+  background: var(--primary);
+}

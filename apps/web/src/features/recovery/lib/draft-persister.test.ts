@@ -1,0 +1,176 @@
+import 'fake-indexeddb/auto';
+import { IDBFactory } from 'fake-indexeddb';
+import { ApiError } from '@latexws/api-client';
+import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
+import type { Draft, DraftWriteRequest } from '@/lib/api-contract';
+import { DRAFT_STORAGE, DraftPersister, type DraftSnapshot } from './draft-persister';
+import { createIndexedDbDraftStore, createMemoryDraftStore, type LocalDraftStore } from './local-drafts';
+
+const snap = (bufferVersion: number, text = `v${bufferVersion}`): DraftSnapshot => ({
+  path: 'main.tex',
+  text,
+  baseHash: 'a'.repeat(64),
+  eol: 'LF',
+  bom: false,
+  bufferVersion,
+});
+
+const networkError = () => new ApiError({ status: 0, code: 'NETWORK_ERROR', detail: 'offline', requestId: null, retryable: true });
+const conflict = (code: string) => new ApiError({ status: 409, code, detail: code, requestId: null, retryable: false });
+
+describe('DraftPersister', () => {
+  let puts: DraftWriteRequest[];
+  let put: (body: DraftWriteRequest) => Promise<Draft>;
+  let local: LocalDraftStore;
+  let generation: string | null;
+
+  const make = (overrides: Partial<ConstructorParameters<typeof DraftPersister>[0]> = {}) =>
+    new DraftPersister({
+      projectId: 'p1',
+      put: (body) => put(body),
+      remove: async () => undefined,
+      local,
+      getGeneration: () => generation,
+      debounceMs: 1000,
+      ...overrides,
+    });
+
+  beforeEach(() => {
+    puts = [];
+    generation = 'lease-1';
+    local = createMemoryDraftStore();
+    put = async (body) => {
+      puts.push(body);
+      return { ...body, updatedAt: 'now', sizeBytes: body.text.length, diskHash: null } as Draft;
+    };
+  });
+
+  afterEach(() => vi.useRealTimers());
+
+  it('debounces ~1 s and sends only the latest snapshot', async () => {
+    vi.useFakeTimers();
+    const persister = make();
+    let current = snap(1);
+    persister.schedule('main.tex', () => current);
+    vi.advanceTimersByTime(600);
+    current = snap(2);
+    persister.schedule('main.tex', () => current);
+    vi.advanceTimersByTime(999);
+    expect(puts).toHaveLength(0);
+    current = snap(3);
+    await vi.advanceTimersByTimeAsync(1);
+    expect(puts).toHaveLength(1);
+    expect(puts[0]).toMatchObject({ path: 'main.tex', text: 'v3', bufferVersion: 3, generation: 'lease-1', baseHash: 'a'.repeat(64) });
+  });
+
+  it('never sends a version that is not newer than the last accepted one', async () => {
+    const persister = make();
+    expect(await persister.write(snap(5))).toBe(DRAFT_STORAGE.SERVER);
+    expect(await persister.write(snap(5))).toBe(DRAFT_STORAGE.SKIPPED);
+    expect(await persister.write(snap(4))).toBe(DRAFT_STORAGE.SKIPPED);
+    expect(await persister.write(snap(6))).toBe(DRAFT_STORAGE.SERVER);
+    expect(puts.map((p) => p.bufferVersion)).toEqual([5, 6]);
+  });
+
+  it('treats DRAFT_VERSION_STALE as "server already has newer" without a local copy', async () => {
+    put = async () => {
+      throw conflict('DRAFT_VERSION_STALE');
+    };
+    const persister = make();
+    expect(await persister.write(snap(3))).toBe(DRAFT_STORAGE.SKIPPED);
+    expect(await local.list('p1')).toEqual([]);
+    expect(await persister.write(snap(2))).toBe(DRAFT_STORAGE.SKIPPED);
+  });
+
+  it('serialises writes per path so versions reach the server in order', async () => {
+    const order: number[] = [];
+    put = async (body) => {
+      await new Promise((r) => setTimeout(r, body.bufferVersion === 1 ? 20 : 0));
+      order.push(body.bufferVersion);
+      return body as unknown as Draft;
+    };
+    const persister = make({ debounceMs: 0 });
+    persister.schedule('main.tex', () => snap(1));
+    const first = persister.flush('main.tex');
+    persister.schedule('main.tex', () => snap(2));
+    const second = persister.flush('main.tex');
+    await Promise.all([first, second]);
+    expect(order).toEqual([1, 2]);
+  });
+
+  it('falls back to the local store when offline or without a lease, then flushes on reconnect', async () => {
+    const onError = vi.fn();
+    put = async () => {
+      throw networkError();
+    };
+    const persister = make({ onError });
+    expect(await persister.write(snap(1, 'offline edit'))).toBe(DRAFT_STORAGE.LOCAL);
+    expect(onError).not.toHaveBeenCalled(); // transport errors are expected, not reported
+    expect((await local.get('p1', 'main.tex'))?.text).toBe('offline edit');
+
+    generation = null; // lease lost/unknown: local only, no server call
+    const before = puts.length;
+    expect(await persister.write(snap(2, 'no lease'))).toBe(DRAFT_STORAGE.LOCAL);
+    expect(puts.length).toBe(before);
+
+    // Back online with a lease: local drafts of this session go to the server and are removed locally.
+    generation = 'lease-2';
+    put = async (body) => {
+      puts.push(body);
+      return body as unknown as Draft;
+    };
+    expect(await persister.flushLocal()).toBe(1);
+    expect(puts.at(-1)).toMatchObject({ text: 'no lease', bufferVersion: 2, generation: 'lease-2' });
+    expect(await local.list('p1')).toEqual([]);
+  });
+
+  it('does not push local drafts left by earlier sessions (they go through recovery)', async () => {
+    await local.put({ projectId: 'p1', path: 'old.tex', text: 'old', baseHash: null, eol: 'LF', bom: false, generation: 'old', bufferVersion: 9, updatedAt: 'x' });
+    expect(await make().flushLocal()).toBe(0);
+    expect(puts).toHaveLength(0);
+    expect(await local.list('p1')).toHaveLength(1);
+  });
+
+  it('settles after a save: cancels pending writes and drops local copies up to that version', async () => {
+    vi.useFakeTimers();
+    const remove = vi.fn(async () => undefined);
+    const persister = make({ remove });
+    await local.put({ projectId: 'p1', path: 'main.tex', text: 'x', baseHash: null, eol: 'LF', bom: false, generation: 'g', bufferVersion: 4, updatedAt: 'x' });
+    persister.schedule('main.tex', () => snap(5));
+    await persister.settled('main.tex', 5);
+    await vi.advanceTimersByTimeAsync(2000);
+    expect(puts).toHaveLength(0);
+    expect(await local.get('p1', 'main.tex')).toBeNull();
+    expect(remove).not.toHaveBeenCalled();
+    await persister.settled('main.tex', 6, { deleteServer: true });
+    expect(remove).toHaveBeenCalledWith({ path: 'main.tex', generation: 'lease-1', bufferVersion: 6 });
+  });
+});
+
+describe('IndexedDB draft store', () => {
+  it('stores, lists per project and removes only up to a version', async () => {
+    const store = createIndexedDbDraftStore(() => new IDBFactory());
+    const draft = { projectId: 'p1', path: 'a.tex', text: 'hola', baseHash: null, eol: 'LF' as const, bom: false, generation: 'g', bufferVersion: 3, updatedAt: '2026-01-01T00:00:00Z' };
+    expect(await store.put(draft)).toBe(true);
+    expect(await store.put({ ...draft, projectId: 'p2' })).toBe(true);
+    // An older version of the same generation never replaces a newer one.
+    expect(await store.put({ ...draft, text: 'older', bufferVersion: 2 })).toBe(false);
+    expect((await store.get('p1', 'a.tex'))?.text).toBe('hola');
+    expect(await store.list('p1')).toHaveLength(1);
+    await store.remove('p1', 'a.tex', 2); // stored version 3 > 2: kept
+    expect(await store.get('p1', 'a.tex')).not.toBeNull();
+    await store.remove('p1', 'a.tex', 3);
+    expect(await store.get('p1', 'a.tex')).toBeNull();
+  });
+
+  it('degrades to a no-op when IndexedDB is unavailable or throws', async () => {
+    const missing = createIndexedDbDraftStore(() => undefined);
+    expect(await missing.put({ projectId: 'p', path: 'a', text: '', baseHash: null, eol: 'LF', bom: false, generation: 'g', bufferVersion: 1, updatedAt: '' })).toBe(false);
+    expect(await missing.list('p')).toEqual([]);
+    const throwing = createIndexedDbDraftStore(() => {
+      throw new Error('SecurityError');
+    });
+    expect(await throwing.get('p', 'a')).toBeNull();
+    await expect(throwing.remove('p', 'a')).resolves.toBeUndefined();
+  });
+});
