@@ -148,6 +148,26 @@ def test_map_completion_minimal_dto_and_snippets() -> None:
     assert dumped["items"][1]["insertText"] == "\\begin{name}"
 
 
+def test_map_completion_drops_items_that_reference_files_outside_the_project(tmp_path) -> None:
+    root = tmp_path / "proj"
+    root.mkdir()
+    (root / "a.tex").write_text("x")
+    uris = UriMapper(root)
+    inside = (root / "a.tex").as_uri()
+    raw = [
+        {"label": "ok-inside", "data": {"label": {"uri": inside}}},
+        {"label": "ok-plain", "data": {"index": 3}, "detail": "Section 1"},
+        {"label": "outside-data", "data": {"a": [{"uri": "file:///etc/passwd"}]}},
+        {"label": "outside-parent", "data": {"uri": (tmp_path / "x.tex").as_uri()}},
+        {"label": "outside-detail", "detail": "file:///home/u/secret.bib"},
+        {"label": "remote", "data": "file://evil.example/share/x.tex"},
+    ]
+    kept = [i.label for i in map_completion(raw, uris).items]
+    assert kept == ["ok-inside", "ok-plain"]
+    # without a mapper nothing is filtered (the DTO never carries `data` anyway)
+    assert len(map_completion(raw).items) == 6
+
+
 def test_map_completion_caps_items() -> None:
     result = map_completion([{"label": f"c{i}"} for i in range(700)])
     assert len(result.items) == 500 and result.is_incomplete

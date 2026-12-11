@@ -65,6 +65,13 @@ def _compose(st: State, name: str, dev: bool = False) -> tuple[InstanceConfig, C
     return cfg, Compose(cfg, dev=dev)
 
 
+def _remembered_install_dir(name: str) -> Path | None:
+    try:
+        return load_instance(name).install_dir
+    except CliError:
+        return None
+
+
 def _check_workspace(cfg: InstanceConfig) -> None:
     if not cfg.workspace_dir.is_dir():
         raise CliError(
@@ -91,7 +98,10 @@ def init(
     install_dir: Annotated[
         Path | None,
         typer.Option(
-            "--install-dir", help="Directory containing compose.yaml (default: autodetect)."
+            "--install-dir",
+            help="Directory containing compose.yaml (stored as an absolute path). Defaults to "
+            "$LATEXWS_INSTALL_DIR or the path this instance already remembers; the working "
+            "directory is never searched.",
         ),
     ] = None,
     web_port: Annotated[int, typer.Option("--web-port", min=1024, max=65535)] = 8080,
@@ -116,7 +126,7 @@ def init(
         st.warn(
             f"{workspace} is not readable and writable by you; the API may not be able to use it"
         )
-    install = find_install_dir(install_dir)
+    install = find_install_dir(install_dir, _remembered_install_dir(instance))
     docker_version = None if skip_docker_check else check_docker_compose()
 
     directory = ensure_private_dir(instance_dir(instance))

@@ -7,10 +7,11 @@
 # Build from the repository root (the build context must contain uv.lock and the workspace):
 #   docker build -f infra/docker/worker.Dockerfile -t latexws-worker .
 #
-# Pin the base image by digest for releases (docs/DOCKER_DEPLOYMENT.md section 3):
-#   --build-arg PYTHON_IMAGE=python:3.13-slim-trixie@sha256:<digest>
-ARG PYTHON_IMAGE=python:3.13-slim-trixie
-ARG UV_IMAGE=ghcr.io/astral-sh/uv:0.12.19
+# The base images are pinned by digest (multi-arch indexes, same digests as api.Dockerfile).
+# Refresh with: docker buildx imagetools inspect python:3.13-slim-trixie
+# Override with: --build-arg PYTHON_IMAGE=python:3.13-slim-trixie@sha256:<digest>
+ARG PYTHON_IMAGE=python:3.13-slim-trixie@sha256:168d3a5d10f2152f8e8d77b6843ac82c22a846cfefeef7afdf9aa630404e82a7
+ARG UV_IMAGE=ghcr.io/astral-sh/uv:0.12.19@sha256:04d046b13e60d6bcec73cbc5e1cad25d680dea90c8573340950a0ac2d1aef424
 
 FROM ${UV_IMAGE} AS uv
 

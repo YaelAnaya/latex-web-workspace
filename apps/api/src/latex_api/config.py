@@ -77,6 +77,8 @@ class Settings(BaseSettings):
     session_ttl_seconds: int = Field(default=7 * 24 * 3600, ge=300)
     bootstrap_token_ttl_seconds: int = Field(default=90 * 24 * 3600, ge=300)
     ws_heartbeat_seconds: float = Field(default=20.0, gt=0)
+    # concurrent event WebSockets and, separately, LSP WebSockets per principal (TRD §8)
+    ws_max_connections_per_principal: int = Field(default=8, ge=1, le=256)
     max_body_bytes: int = Field(default=1024 * 1024, ge=1024)
     # builds (M4/M5)
     build_poll_interval: float = Field(default=0.5, gt=0, le=10)

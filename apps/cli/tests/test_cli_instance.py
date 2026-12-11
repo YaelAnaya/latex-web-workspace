@@ -161,6 +161,101 @@ def test_init_without_docker_on_path(
     assert result.exit_code == 8 and "docker not found" in result.stderr
 
 
+def _init_without_install_dir(cli: Cli, workspace: Path, *extra: str, env=None):  # noqa: ANN001, ANN201
+    return cli.run(
+        "instance",
+        "init",
+        "--workspace-dir",
+        str(workspace),
+        "--skip-docker-check",
+        *extra,
+        env=env,
+    )
+
+
+def test_init_never_autodetects_install_dir_from_the_working_directory(
+    cli: Cli,
+    install_dir: Path,
+    workspace: Path,
+    monkeypatch: pytest.MonkeyPatch,
+    tmp_path: Path,
+) -> None:
+    untrusted = tmp_path / "untrusted checkout"
+    untrusted.mkdir()
+    (untrusted / "compose.yaml").write_text("services: {evil: {image: x}}\n")
+    (untrusted / "sub").mkdir()
+    for cwd in (untrusted, untrusted / "sub"):
+        monkeypatch.chdir(cwd)
+        monkeypatch.delenv("LATEXWS_INSTALL_DIR", raising=False)
+        result = _init_without_install_dir(cli, workspace)
+        assert result.exit_code == 2 and "--install-dir" in result.stderr, result.stderr
+        assert not (cli.config / "instances").exists()  # nothing was written
+
+
+def test_init_install_dir_sources_and_absolute_storage(
+    cli: Cli,
+    docker: Docker,
+    install_dir: Path,
+    workspace: Path,
+    monkeypatch: pytest.MonkeyPatch,
+    tmp_path: Path,
+) -> None:
+    monkeypatch.delenv("LATEXWS_INSTALL_DIR", raising=False)
+    # explicit "." means the working directory, stored as an absolute path
+    monkeypatch.chdir(install_dir)
+    out = json.loads(
+        _init_without_install_dir(cli, workspace, "--install-dir", ".", "--json").stdout
+    )
+    assert out["installDir"] == str(install_dir.resolve())
+    env_text = (cli.config / "instances" / "default" / "instance.env").read_text()
+    assert f"LATEXWS_INSTALL_DIR='{install_dir.resolve()}'" in env_text
+
+    # a later init from elsewhere without the flag reuses the remembered path
+    elsewhere = tmp_path / "elsewhere"
+    elsewhere.mkdir()
+    monkeypatch.chdir(elsewhere)
+    again = json.loads(_init_without_install_dir(cli, workspace, "--json").stdout)
+    assert again["installDir"] == str(install_dir.resolve())
+
+    # the environment variable is honoured for a fresh instance
+    other = _init_without_install_dir(
+        cli,
+        workspace,
+        "--instance",
+        "second",
+        "--json",
+        env={"LATEXWS_INSTALL_DIR": str(install_dir)},
+    )
+    assert json.loads(other.stdout)["installDir"] == str(install_dir.resolve())
+
+    # relative explicit paths are resolved before being stored
+    monkeypatch.chdir(tmp_path)
+    rel = _init_without_install_dir(
+        cli, workspace, "--instance", "third", "--install-dir", install_dir.name, "--json"
+    )
+    assert json.loads(rel.stdout)["installDir"] == str(install_dir.resolve())
+
+
+def test_up_uses_the_remembered_dir_not_the_working_directory(
+    cli: Cli,
+    docker: Docker,
+    install_dir: Path,
+    workspace: Path,
+    live_api: LiveApi,
+    monkeypatch: pytest.MonkeyPatch,
+    tmp_path: Path,
+) -> None:
+    init(cli, workspace, install_dir, "--web-port", str(live_api.port))
+    hostile = tmp_path / "hostile"
+    hostile.mkdir()
+    (hostile / "compose.yaml").write_text("services: {evil: {image: x}}\n")
+    monkeypatch.chdir(hostile)
+    assert cli.run("instance", "up", "--json", "--no-color").exit_code == 0
+    (call,) = docker.compose_calls("up")
+    assert call["cwd"] == str(install_dir.resolve())
+    assert str(hostile) not in " ".join(call["argv"])
+
+
 def test_up_runs_a_fixed_argv_with_explicit_cwd_and_project_name(
     cli: Cli, docker: Docker, install_dir: Path, workspace: Path, live_api: LiveApi
 ) -> None:

@@ -45,7 +45,8 @@ simplest secure option. Anything here can be revisited by a later ADR.
 | Credential transport | A bearer token is accepted only for kinds `cli`/`mcp`. The cookie is accepted only for kind `browser`. If both are present, `Authorization` wins. Tokens are never accepted in a query string, for HTTP or WS. |
 | Human / admin | `human` = kind `browser` or `cli`. `admin` = human **and** the `admin` scope. MCP is never human, so human-only endpoints return 403 `HUMAN_REQUIRED` even when the MCP token has the matching scope. |
 | MCP tokens | The DDL already requires a project binding. The `admin` scope is also rejected (`INVALID_SCOPE`). |
-| Bootstrap | `POST /auth/bootstrap` compares the request against the secret in `BOOTSTRAP_FILE` with `hmac.compare_digest`. The file is re-read on every call, so rotation needs no restart. A secret shorter than 32 characters, or a missing file, gives 503 `BOOTSTRAP_UNAVAILABLE`. Bootstrap is **repeatable** while the secret file exists, so a host admin can re-login. Failures are rate-limited in process (10 per 60 s, global) and audited. The result is a `cli` token with all scopes, unbound, TTL 90 days. |
+| Token creation | Final review hardening: token administration (`POST/GET /tokens`, `DELETE /tokens/{id}`), browser login codes and `GET /doctor` need an **unbound** admin human; a project-bound token that holds `admin` gets 403 `PROJECT_OUT_OF_SCOPE` and the denial is audited. `POST /tokens` also refuses to grant scopes the caller lacks (403 `SCOPE_ESCALATION`), never lets a bound caller mint outside its project, and rejects `admin` on any project-bound token (422 `INVALID_SCOPE`, as for MCP). |
+| Bootstrap | `POST /auth/bootstrap` compares the request against the secret in `BOOTSTRAP_FILE` with `hmac.compare_digest`. The file is re-read on every call, so rotation needs no restart. A secret shorter than 32 characters, or a missing file, gives 503 `BOOTSTRAP_UNAVAILABLE`. Bootstrap is **repeatable** while the secret file exists, so a host admin can re-login. Failures are rate-limited in process, per client (10 per 60 s per `peer address + hash(User-Agent)`) with a higher global ceiling (100 per 60 s), and audited. On loopback, or behind the reverse proxy, every client shares one peer address, so the User-Agent is the only discriminator and the global ceiling is the real protection; it is a convenience boundary, not a defence against a hostile local process. The result is a `cli` token with all scopes, unbound, TTL 90 days. |
 | Browser login | `POST /auth/browser-codes` (admin human) issues a 160-bit code with TTL 5–60 s (default 60), stored hashed. `POST /auth/session` consumes it with a conditional `UPDATE … WHERE consumed_at IS NULL AND expires_at > now` inside `BEGIN IMMEDIATE`. It requires an allowed `Origin` (login CSRF) and is rate-limited like bootstrap. |
 | Session | `principal(kind=browser)` with all scopes and TTL 7 days. No sliding renewal. Cookie `latexws_session`: `HttpOnly; SameSite=Strict; Path=/api`, plus `Secure` when the request scheme is https. Plain HTTP on loopback is the documented local exception. |
 | CSRF | `X-CSRF-Token` = base64url(HMAC-SHA256(key = session token, msg = `latexws-csrf-v1`)). It is stateless, recomputed from the HttpOnly cookie and compared in constant time. Every cookie-authenticated mutation also needs an `Origin` header that matches the allowlist exactly. `GET /auth/session` (an addition to the spec table) returns the CSRF token again after a page reload and doubles as "who am I". |
@@ -60,8 +61,8 @@ Endpoint permissions. Where the spec says "human write", we chose the following:
 | Endpoint | Requirement |
 |---|---|
 | `GET /health` | public (status, version, ready). Returns 503 when the DB is unavailable. |
-| `GET /doctor` | admin human |
-| `POST /auth/browser-codes`, `POST/GET /tokens`, `DELETE /tokens/{id}` | admin human |
+| `GET /doctor` | admin human + unbound |
+| `POST /auth/browser-codes`, `POST/GET /tokens`, `DELETE /tokens/{id}` | admin human + unbound |
 | `GET /workspace/directories` | human + `project:read` + unbound |
 | `GET /projects`, `GET /projects/{id}`, `WS …/events` | `project:read` (+ binding) |
 | `POST /projects` | human + `files:write` + unbound |
@@ -97,7 +98,12 @@ are audited.
   `/`-separated. It rejects `..`, `.`, empty components, absolute paths and drive letters,
   backslashes, NUL and control characters, and over-long paths (1024 bytes) or components
   (255 bytes). It also rejects the reserved components `.git` and `.latexws`. These are compared
-  after NFC + casefold, with trailing dots and spaces stripped. Other dot-names are allowed.
+  after NFC + casefold, with trailing dots and spaces and Unicode default-ignorable code points
+  removed, any `:stream` suffix dropped, and NTFS 8.3 short names (`GIT~1`, `LATEXW~1`) treated as
+  reserved (as Git's `is_hfs_dotgit`/`is_ntfs_dotgit` do). Any component that contains a
+  default-ignorable code point (zero-width, bidi controls, BOM, variation selectors, soft hyphen,
+  tag characters, ...) is rejected outright (`PATH_INVALID_CHARACTER`); this also refuses
+  ZWJ/ZWNJ in legitimate names. Other dot-names are allowed.
 - Traversal opens each component relative to the parent directory fd with
   `O_DIRECTORY|O_NOFOLLOW`, so a symlink is never followed, even one swapped in after
   validation. A `realpath` containment check is added on top. New files are created with
@@ -166,6 +172,16 @@ are audited.
 
 ## Consequences / follow-ups
 
+- WebSockets: each principal may hold at most 8 event sockets and 8 LSP sockets
+  (`LATEXWS_WS_MAX_CONNECTIONS_PER_PRINCIPAL`); the next one is closed with 4429
+  `TOO_MANY_CONNECTIONS` (TRD §8 "limit connections").
+- TexLab can read files outside the project that a document includes (`\input{../x}`,
+  `\bibliography{/abs}`), and completion may show labels or keys taken from them. The mapping layer
+  never returns their locations or contents (locations outside the root are dropped) and drops
+  completion items whose `data`/`detail` name a `file:` URI outside the project, but items that
+  carry no location cannot be attributed to a file, so their *labels* may still appear. Closing
+  this fully needs TexLab to be sandboxed (read-only mount of the project only), which is out of
+  scope.
 - The rate limiter and event ring live in memory and reset on restart. That is acceptable
   because the API runs as a single process (TRD ADR-02).
 - `Secure` cookies behind a TLS proxy depend on uvicorn trusting `X-Forwarded-Proto` from that

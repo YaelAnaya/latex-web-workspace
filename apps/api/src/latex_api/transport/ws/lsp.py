@@ -6,8 +6,9 @@ bearer (CLI/MCP) tokens get ``BROWSER_REQUIRED`` (4403). Messages follow
 ``latexws_contracts.lsp``; anything else is rejected — there is no JSON-RPC passthrough.
 
 Close codes: 4400 protocol error, 4401 unauthenticated, 4403 forbidden (also when the
-project stops being trusted), 4404 unknown project, 1009 message too big, 1013 overloaded
-(client too slow to read pushes; reconnect and re-open documents).
+project stops being trusted), 4404 unknown project, 4429 too many open LSP sockets for the
+principal, 1009 message too big, 1013 overloaded (client too slow to read pushes; reconnect
+and re-open documents).
 """
 
 from __future__ import annotations
@@ -57,6 +58,7 @@ CLOSE_PROTOCOL = 4400
 CLOSE_UNAUTHENTICATED = 4401
 CLOSE_FORBIDDEN = 4403
 CLOSE_NOT_FOUND = 4404
+CLOSE_TOO_MANY = 4429
 CLOSE_TOO_BIG = 1009
 CLOSE_OVERLOADED = 1013
 MAX_INVALID_MESSAGES = 32
@@ -93,10 +95,11 @@ def _authenticate(websocket: WebSocket, container: Container) -> Principal:
 
 def _authorize(
     websocket: WebSocket, container: Container, project_id: str
-) -> tuple[LspTarget, str]:
+) -> tuple[Principal, LspTarget, str]:
     principal = _authenticate(websocket, container)
     rid = websocket.scope.get("state", {}).get("request_id", "unknown")
-    return container.lsp.authorize(CallContext(principal, rid), project_id)
+    target, root_rel = container.lsp.authorize(CallContext(principal, rid), project_id)
+    return principal, target, root_rel
 
 
 def _close_code(exc: DomainError) -> int:
@@ -125,7 +128,9 @@ async def project_lsp(websocket: WebSocket, projectId: str) -> None:  # noqa: N8
 
     await websocket.accept()
     try:
-        target, root_rel = await run_in_threadpool(_authorize, websocket, container, project_id)
+        principal, target, root_rel = await run_in_threadpool(
+            _authorize, websocket, container, project_id
+        )
     except ServiceUnavailable as exc:
         await _close_with_error(websocket, CLOSE_OVERLOADED, exc)
         return
@@ -133,6 +138,27 @@ async def project_lsp(websocket: WebSocket, projectId: str) -> None:  # noqa: N8
         await _close_with_error(websocket, _close_code(exc), exc)
         return
 
+    limiter = container.ws_connections
+    slot = f"lsp:{principal.id}"
+    if not limiter.acquire(slot):
+        await _close_with_error(
+            websocket,
+            CLOSE_TOO_MANY,
+            DomainError(
+                "Too many open language-server connections for this principal",
+                code="TOO_MANY_CONNECTIONS",
+            ),
+        )
+        return
+    try:
+        await _serve(websocket, container, project_id, target, root_rel)
+    finally:
+        limiter.release(slot)
+
+
+async def _serve(
+    websocket: WebSocket, container: Container, project_id: str, target: LspTarget, root_rel: str
+) -> None:
     service = container.lsp
     session = service.open_session(target, root_rel)
     warm = asyncio.create_task(service.warm_up(session))

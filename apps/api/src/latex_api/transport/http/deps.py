@@ -10,6 +10,7 @@ from fastapi.security import APIKeyCookie, HTTPAuthorizationCredentials, HTTPBea
 from latex_api.application.context import CallContext
 from latex_api.domain.auth import Principal, PrincipalKind
 from latex_api.domain.errors import Forbidden, Unauthenticated
+from latex_api.infrastructure.security.rate_limit import client_key
 
 from .middleware import normalize_origin
 from .problems import current_request_id
@@ -80,7 +81,12 @@ def call_context(
 
 
 def anonymous_context(request: Request) -> CallContext:
-    return CallContext(principal=None, request_id=current_request_id(request))
+    peer = request.client.host if request.client else None
+    return CallContext(
+        principal=None,
+        request_id=current_request_id(request),
+        client_key=client_key(peer, request.headers.get("user-agent")),
+    )
 
 
 Ctx = Annotated[CallContext, Depends(call_context)]

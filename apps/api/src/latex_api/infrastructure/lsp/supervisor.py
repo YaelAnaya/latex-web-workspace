@@ -431,6 +431,7 @@ class TexLabSupervisor:
         context: dict[str, Any] = {"triggerKind": 1}
         if trigger_character is not None:
             context = {"triggerKind": 2, "triggerCharacter": trigger_character}
+        server_box: list[TexLabServer] = []
         raw = await self._request(
             target,
             path,
@@ -441,8 +442,9 @@ class TexLabSupervisor:
                 "position": position.model_dump(),
                 "context": context,
             },
+            server_box,
         )
-        return map_completion(raw)
+        return map_completion(raw, server_box[0].uris)
 
     async def hover(self, target: LspTarget, path: str, position: LspPosition) -> LspHover | None:
         raw = await self._request(

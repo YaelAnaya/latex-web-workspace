@@ -5,7 +5,10 @@ Reusable by later milestones (files, documents, snapshots). Rules:
 * Client paths are *relative*, ``/``-separated, UTF-8 strings. Rejected: empty components,
   ``.``/``..``, absolute paths, drive letters, backslashes, NUL and other control characters,
   reserved components (``.git``, ``.latexws``, compared case-insensitively and ignoring
-  trailing dots/spaces), over-long paths/components.
+  trailing dots/spaces, NTFS 8.3 short names such as ``GIT~1`` and ``:stream`` suffixes),
+  Unicode default-ignorable code points (zero-width, bidi controls, BOM, variation selectors,
+  ...) that HFS+/APFS-style lookups ignore and that make ``.git`` + U+200C look different from
+  ``.git`` (compare Git's ``is_hfs_dotgit``/``is_ntfs_dotgit``), over-long paths/components.
 * Resolution never follows symbolic links: each component is opened relative to its parent
   directory descriptor with ``O_NOFOLLOW`` (``openat``-style traversal), so a symlink swapped
   in after validation cannot redirect the walk outside the root (TOCTOU). As defense in depth
@@ -35,6 +38,18 @@ MAX_PATH_BYTES = 1024
 MAX_COMPONENT_BYTES = 255
 
 _CONTROL_RE = re.compile(r"[\x00-\x1f\x7f]")
+# Unicode default-ignorable code points that some filesystems skip when comparing names.
+_IGNORABLE_RE = re.compile(
+    "["
+    "\u00ad\u034f\u061c\u115f\u1160\u17b4\u17b5\u180b-\u180f"
+    "\u200b-\u200f\u202a-\u202e\u2060-\u206f"
+    "\u3164\ufe00-\ufe0f\ufeff\uffa0\ufff0-\ufff8"
+    "\U0001bca0-\U0001bca3\U0001d173-\U0001d17a"
+    "\U000e0000-\U000e0fff"
+    "]"
+)
+# NTFS 8.3 short names of the reserved entries (``GIT~1``, ``LATEXW~1``, ...).
+_SHORT_NAME_RE = re.compile(r"^(?:git|latexws?)~\d+$")
 _DRIVE_RE = re.compile(r"^[A-Za-z]:")
 
 _DIR_FLAGS = os.O_RDONLY | getattr(os, "O_DIRECTORY", 0) | getattr(os, "O_NOFOLLOW", 0)
@@ -51,9 +66,15 @@ def _reject(code: str, detail: str) -> UnsafePath:
 
 
 def is_reserved_component(name: str) -> bool:
-    """``.git``/``.latexws`` in any case, NFC/NFD form or with trailing dots/spaces."""
-    folded = unicodedata.normalize("NFC", name).rstrip(" .").casefold()
-    return folded in RESERVED_COMPONENTS
+    """``.git``/``.latexws`` however a filesystem might spell them.
+
+    Covers any case, NFC/NFD form, trailing dots/spaces (stripped by Windows), ignorable code
+    points, NTFS alternate-data-stream suffixes (``.git::$INDEX_ALLOCATION``) and NTFS 8.3 short
+    names (``GIT~1``).
+    """
+    stem = _IGNORABLE_RE.sub("", unicodedata.normalize("NFC", name)).split(":", 1)[0]
+    folded = stem.rstrip(" .").casefold()
+    return folded in RESERVED_COMPONENTS or _SHORT_NAME_RE.match(folded) is not None
 
 
 def validate_component(name: str) -> str:
@@ -65,6 +86,8 @@ def validate_component(name: str) -> str:
         raise _reject("PATH_INVALID_CHARACTER", "Path contains NUL or control characters")
     if "\\" in name or "/" in name:
         raise _reject("PATH_INVALID_CHARACTER", "Path components must not contain separators")
+    if _IGNORABLE_RE.search(name):
+        raise _reject("PATH_INVALID_CHARACTER", "Path contains invisible or formatting characters")
     if len(name.encode("utf-8", "surrogatepass")) > MAX_COMPONENT_BYTES:
         raise _reject("PATH_TOO_LONG", "Path component is too long")
     if is_reserved_component(name):

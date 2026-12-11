@@ -3,6 +3,7 @@
 from __future__ import annotations
 
 import asyncio
+import hashlib
 import re
 from pathlib import Path
 
@@ -43,7 +44,17 @@ def latexmk_argv(engine: Engine, root_tex: str, outdir: Path) -> list[str]:
     ]
 
 
-def build_env(config: WorkerConfig, scratch: Path) -> dict[str, str]:
+def texmf_var_for(config: WorkerConfig, project_id: str | None) -> Path:
+    """Per-project TEXMFVAR cache directory (keyed by a hash of the opaque project id).
+
+    The cache (luaotfload font database, format files) is kept across builds for speed, but a
+    project can write arbitrary content into it, so it is never shared between projects.
+    """
+    key = hashlib.sha256((project_id or "").encode("utf-8", "surrogatepass")).hexdigest()[:32]
+    return config.texmf_var / (key if project_id else "_toolchain-probe")
+
+
+def build_env(config: WorkerConfig, scratch: Path, project_id: str | None = None) -> dict[str, str]:
     """Allowlisted environment: nothing is inherited from the worker process."""
     home = scratch / "home"
     path = [*config.tool_path_prefix(), *SYSTEM_PATH]
@@ -51,8 +62,9 @@ def build_env(config: WorkerConfig, scratch: Path) -> dict[str, str]:
         "PATH": ":".join(dict.fromkeys(path)),
         "HOME": str(home),
         "TMPDIR": str(scratch / "tmp"),
-        # luaotfload keeps its font database here; shared so lualatex is not 10 s slower per job.
-        "TEXMFVAR": str(config.texmf_var),
+        # luaotfload keeps its font database here; cached per project so lualatex is not 10 s
+        # slower per job, without letting one project poison another's cache.
+        "TEXMFVAR": str(texmf_var_for(config, project_id)),
         "TEXMFCONFIG": str(scratch / "texmf-config"),
         "LC_ALL": "C",
         "USER": "latexws",  # latexmk on macOS interpolates $ENV{USER}; keep it quiet
@@ -66,10 +78,12 @@ def build_env(config: WorkerConfig, scratch: Path) -> dict[str, str]:
     }
 
 
-def prepare_scratch_dirs(config: WorkerConfig, scratch: Path) -> None:
+def prepare_scratch_dirs(
+    config: WorkerConfig, scratch: Path, project_id: str | None = None
+) -> None:
     for sub in ("home", "tmp", "texmf-config", "out"):
         (scratch / sub).mkdir(parents=True, exist_ok=True)
-    config.texmf_var.mkdir(parents=True, exist_ok=True)
+    texmf_var_for(config, project_id).mkdir(mode=0o700, parents=True, exist_ok=True)
 
 
 _PROBES: dict[str, list[str]] = {

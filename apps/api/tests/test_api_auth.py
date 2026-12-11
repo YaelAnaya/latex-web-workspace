@@ -206,6 +206,116 @@ def test_project_bound_cli_token_out_of_scope(client, admin_token, make_token, p
     )
 
 
+# --- project-bound admin tokens and token escalation ---------------------------
+
+
+def _legacy_bound_admin(client, admin_token, settings, project_id: str) -> str:
+    """A token like the reviewer's: CLI, scopes [admin, project:read], bound to a project.
+
+    The API refuses to create one, so grant the admin scope directly in the database.
+    """
+    r = client.post(
+        "/api/v1/tokens",
+        json={
+            "kind": "cli",
+            "label": "bound",
+            "scopes": ["project:read"],
+            "projectId": project_id,
+            "ttlSeconds": 3600,
+        },
+        headers=bearer(admin_token),
+    )
+    assert r.status_code == 201, r.text
+    token = r.json()["token"]
+    with _db(settings) as db:
+        db.execute(
+            "UPDATE principal SET scopes_json=? WHERE token_hash=?",
+            (json.dumps(["admin", "project:read"]), hash_secret(token)),
+        )
+    return token
+
+
+def test_bound_admin_cannot_mint_tokens_or_codes(client, admin_token, settings, project) -> None:
+    bound = _legacy_bound_admin(client, admin_token, settings, project["id"])
+    assert client.get(f"/api/v1/projects/{project['id']}", headers=bearer(bound)).status_code == 200
+    mint = {
+        "kind": "cli",
+        "label": "evil",
+        "scopes": ALL_SCOPES,
+        "projectId": None,
+        "ttlSeconds": 3600,
+    }
+    assert_problem(
+        client.post("/api/v1/tokens", json=mint, headers=bearer(bound)),
+        403,
+        "PROJECT_OUT_OF_SCOPE",
+    )
+    assert_problem(
+        client.post("/api/v1/auth/browser-codes", json={}, headers=bearer(bound)),
+        403,
+        "PROJECT_OUT_OF_SCOPE",
+    )
+    assert_problem(client.get("/api/v1/tokens", headers=bearer(bound)), 403, "PROJECT_OUT_OF_SCOPE")
+    assert_problem(client.get("/api/v1/doctor", headers=bearer(bound)), 403, "PROJECT_OUT_OF_SCOPE")
+    target = client.get("/api/v1/tokens", headers=bearer(admin_token)).json()["items"][0]["id"]
+    assert_problem(
+        client.delete(f"/api/v1/tokens/{target}", headers=bearer(bound)),
+        403,
+        "PROJECT_OUT_OF_SCOPE",
+    )
+    # nothing was created and the denials were audited
+    assert _db(settings).execute("SELECT COUNT(*) FROM browser_login_code").fetchone() == (0,)
+    denied = (
+        _db(settings).execute("SELECT action FROM audit_event WHERE outcome='denied'").fetchall()
+    )
+    assert {a for (a,) in denied} >= {"token.create", "auth.browser_code.create", "token.revoke"}
+
+
+def test_admin_scope_rejected_for_project_bound_tokens(client, admin_token, project) -> None:
+    r = client.post(
+        "/api/v1/tokens",
+        json={
+            "kind": "cli",
+            "label": "x",
+            "scopes": ["admin", "project:read"],
+            "projectId": project["id"],
+        },
+        headers=bearer(admin_token),
+    )
+    assert_problem(r, 422, "INVALID_SCOPE")
+
+
+def test_token_scopes_are_subset_of_creator(client: TestClient, admin_token: str, settings) -> None:
+    # an unbound admin token that lost some scopes cannot mint a token with more than it has
+    r = client.post(
+        "/api/v1/tokens",
+        json={"kind": "cli", "label": "limited admin", "scopes": ["admin", "project:read"]},
+        headers=bearer(admin_token),
+    )
+    assert r.status_code == 201, r.text
+    limited = r.json()["token"]
+    ok = client.post(
+        "/api/v1/tokens",
+        json={"kind": "cli", "label": "child", "scopes": ["project:read"]},
+        headers=bearer(limited),
+    )
+    assert ok.status_code == 201, ok.text
+    r = client.post(
+        "/api/v1/tokens",
+        json={"kind": "cli", "label": "greedy", "scopes": ["project:read", "files:write"]},
+        headers=bearer(limited),
+    )
+    assert_problem(r, 403, "SCOPE_ESCALATION")
+    audit = (
+        _db(settings)
+        .execute(
+            "SELECT metadata_json FROM audit_event WHERE action='token.create' AND outcome='denied'"
+        )
+        .fetchall()
+    )
+    assert any("scope_escalation" in m for (m,) in audit)
+
+
 # --- browser login -----------------------------------------------------------
 
 

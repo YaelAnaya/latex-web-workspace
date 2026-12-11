@@ -191,7 +191,7 @@ async def run_build(
 
     try:
         scratch.mkdir(parents=True, mode=0o700)
-        prepare_scratch_dirs(config, scratch)
+        prepare_scratch_dirs(config, scratch, ready.project_id)
         if canceled():
             return canceled_result(job_id, kind, started)
 
@@ -208,7 +208,7 @@ async def run_build(
             return canceled_result(job_id, kind, started)
 
         argv = latexmk_argv(ready.engine, ready.root_tex, scratch / "out")
-        env = build_env(config, scratch)
+        env = build_env(config, scratch, ready.project_id)
         build_log = CappedLog(result_dir / spool.LOG_FILE, config.max_log_bytes)
         try:
             outcome = await run_streaming(

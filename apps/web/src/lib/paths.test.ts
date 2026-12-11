@@ -7,6 +7,10 @@ describe('relative path pre-validation', () => {
   it.each(['', '/abs', '../up', 'a/../b', 'a//b', '.git', 'a/.latexws', 'C:/x', 'a\\b', 'nul\0'])('rejects %j', (p) =>
     expect(isValidRelativePath(p)).toBe(false),
   );
+  it.each(['a/b\u200cc', '\u202e.git', '.git\ufeff', 'x\u{e0001}y', 'a\u00adb'])(
+    'rejects invisible characters %j',
+    (p) => expect(isValidRelativePath(p)).toBe(false),
+  );
   it('slugifies names', () => expect(slugify('Mi Artículo: Versión 2')).toBe('mi-articulo-version-2'));
 });
 

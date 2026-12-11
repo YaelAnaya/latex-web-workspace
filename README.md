@@ -92,7 +92,7 @@ git clone <this repository> && cd latex-web-workspace
 uv sync --all-packages
 
 mkdir -p ~/latex-projects                      # latexws never creates your workspace for you
-uv run latexws instance init --workspace-dir ~/latex-projects
+uv run latexws instance init --workspace-dir ~/latex-projects --install-dir .
 uv run latexws instance up                     # builds the images, waits until healthy
 uv run latexws doctor                          # API, worker, toolchain, auth
 
@@ -110,7 +110,10 @@ uv run latexws build start --project paper --wait
 uv run latexws pdf download --project paper -o paper.pdf
 ```
 
-`instance init` writes `instance.env` and `bootstrap.secret` (mode 0600) under
+`instance init` needs `--install-dir` (or `LATEXWS_INSTALL_DIR`) the first time: the directory with
+`compose.yaml` is never guessed from the working directory, so running `latexws` inside an
+untrusted checkout cannot start that checkout's Compose file. The absolute path is remembered, and
+`instance up` uses only that. It writes `instance.env` and `bootstrap.secret` (mode 0600) under
 `~/.config/latexws/instances/default/`, outside the repository. `latexws instance status` and
 `latexws instance down` stop and inspect the stack; volumes are never deleted by default. To drive
 Compose by hand instead, copy the block in [docs/env.example.md](docs/env.example.md) to `.env` at
@@ -202,12 +205,28 @@ configuration. The design assumes a **personal installation with trusted project
   refused there; use `--workspace` outside a repository. Repositories with hooks paths, filters,
   credential helpers, includes, worktrees or submodules are refused rather than partly supported.
 - **LSP.** No `completionItem/resolve`: completion items carry only what TexLab sends up front.
+- **LSP reads outside the project.** TexLab follows `\input{../x}` or `\bibliography{/abs}` and may
+  offer completion labels or citation keys taken from those files. Locations and contents outside
+  the project are never returned, and completion items that name an outside file are dropped, but
+  items without a location cannot be attributed, so their labels can leak. Treat a trusted project
+  as able to read what the API user can read.
 - **Equation builder.** MathLive behavior (virtual keyboard, IME) has unit tests in jsdom only and
   needs a manual check per browser; a screen-reader pass with measured contrast is still open.
 - **`.env.example` is missing.** It could not be written in the environment this was built in; the
   content is in [docs/env.example.md](docs/env.example.md).
 - **Single process, single writer.** Rate limiter and event ring are in memory and reset on restart;
   one writer session per project; SQLite on a local volume. Remote or TLS deployment is out of scope.
+- **Auth lockout and local processes.** Failed bootstrap and login attempts are limited per client
+  (peer address plus User-Agent hash) with a higher global ceiling. On loopback, and behind the
+  Compose proxy, all clients share one address, so any local process can still trip the global
+  ceiling for a minute or change its User-Agent: this protects the secret, not availability against
+  a hostile local user. Each principal may hold at most 8 event and 8 LSP WebSockets.
+- **File names.** Names containing invisible or formatting characters (including ZWJ/ZWNJ) are
+  rejected, so some legitimate names in Persian, Indic or emoji-sequence scripts cannot be created
+  through latexws.
+- **Admin tokens are workspace-wide.** Project-bound tokens never carry `admin`; token and
+  browser-code administration needs an unbound admin token. Tokens issued before this rule keep
+  working for their project but lose admin-only endpoints that are workspace-wide.
 - **Limits.** The API body limit is 1 MiB by default (asset upload needs a per-route override);
   `WEB_PORT` cannot be 80 or 443; the Compose `requests` directory assumes API and worker share one UID.
 

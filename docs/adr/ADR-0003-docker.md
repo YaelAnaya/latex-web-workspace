@@ -25,9 +25,8 @@ a real run (OrbStack 29.8 on macOS arm64, Docker Compose v5.5.0, project name `l
 - Base `python:3.13-slim-trixie` is pinned by digest in `api.Dockerfile`
   (`sha256:168d3a5d10f2152f8e8d77b6843ac82c22a846cfefeef7afdf9aa630404e82a7`, the multi-arch index, so
   the same Dockerfile builds on arm64 and amd64). The uv image (`0.12.19`), `node:24-trixie-slim` and
-  `nginxinc/nginx-unprivileged:1.30-alpine` are pinned by digest too. The worker Dockerfile keeps
-  the tag as its default (it documents a `--build-arg` override); pinning it by digest is the same
-  one-line change and is recommended before a release.
+  `nginxinc/nginx-unprivileged:1.30-alpine` are pinned by digest too. The worker Dockerfile pins the
+  same Python and uv digests (final review, 2026-12-10); `--build-arg PYTHON_IMAGE=` still overrides it.
 - Python dependencies: `uv sync --package latexws-api --frozen --no-dev --no-editable` into
   `/opt/venv`, then copied to the runtime stage. Only the API and contracts packages are copied into
   the builder, so a change in the worker or the web app does not invalidate the API layers. No
@@ -115,9 +114,9 @@ worker isolation and mounts no source or socket.
 ## 3. Review of `worker.Dockerfile`
 
 Consistent with the API image (same base family, UID/GID 10001, uv `--frozen --no-dev
---no-editable`, no compiler, toolchain check, `HEALTHCHECK`), so no change was made. Observations
-for later: the base is not digest-pinned by default, and the apt layer installs `texlive-latex-extra`
-and `texlive-luatex`, which dominate the size (see below).
+--no-editable`, no compiler, toolchain check, `HEALTHCHECK`). The final review pinned its base and
+uv images by digest, like the API image (`docker build --check` passes). Observation for later: the
+apt layer installs `texlive-latex-extra` and `texlive-luatex`, which dominate the size (see below).
 
 ## 4. Verification (executed, project `latexws-smoke`)
 

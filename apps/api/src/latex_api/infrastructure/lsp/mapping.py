@@ -92,7 +92,29 @@ def _strip_snippet(text: str) -> str:
 # --- completion -------------------------------------------------------------------------
 
 
-def map_completion(raw: Any) -> LspCompletionResult:
+def _refs_outside_project(value: Any, uris: UriMapper, *, depth: int = 0) -> bool:
+    """True if ``value`` (a completion item's ``data``/``detail``) names a ``file:`` URI that is
+    not a valid location inside the project. Bounded walk; non-URI strings are ignored."""
+    if depth > 6:
+        return False
+    if isinstance(value, str):
+        return value[:5].lower() == "file:" and uris.to_relative(value) is None
+    if isinstance(value, dict):
+        return any(
+            _refs_outside_project(v, uris, depth=depth + 1) for v in list(value.values())[:64]
+        )
+    if isinstance(value, list):
+        return any(_refs_outside_project(v, uris, depth=depth + 1) for v in value[:64])
+    return False
+
+
+def map_completion(raw: Any, uris: UriMapper | None = None) -> LspCompletionResult:
+    """Completion items. With ``uris``, items whose ``data``/``detail`` point at a file outside
+    the project are dropped (TexLab follows ``\\input{../x}``; we never surface those files).
+
+    Best effort: TexLab's own item data does not normally carry locations, so items sourced
+    from files outside the project can still appear with only their label. We never return the
+    location or contents of such files (see README "Known limitations")."""
     if isinstance(raw, list):
         items_raw, incomplete = raw, False
     elif isinstance(raw, dict) and isinstance(raw.get("items"), list):
@@ -104,6 +126,11 @@ def map_completion(raw: Any) -> LspCompletionResult:
         if len(items) >= MAX_COMPLETION_ITEMS:
             incomplete = True
             break
+        if uris is not None and isinstance(entry, dict):
+            if _refs_outside_project(entry.get("data"), uris) or _refs_outside_project(
+                entry.get("detail"), uris
+            ):
+                continue
         item = _completion_item(entry)
         if item is not None:
             items.append(item)

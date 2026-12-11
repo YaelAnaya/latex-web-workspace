@@ -2,7 +2,8 @@
 
 Authentication: ``Authorization: Bearer`` (CLI/MCP) or the session cookie plus an allowed
 ``Origin`` header (browser). Tokens are never accepted in the query string. Host/Origin
-allowlists are enforced by middleware before the handshake is accepted.
+allowlists are enforced by middleware before the handshake is accepted. Each principal may hold
+at most ``ws_max_connections_per_principal`` open event sockets (close code 4429 beyond that).
 """
 
 from __future__ import annotations
@@ -47,6 +48,7 @@ CLOSE_UNAUTHENTICATED = 4401
 CLOSE_FORBIDDEN = 4403
 CLOSE_NOT_FOUND = 4404
 CLOSE_PROTOCOL = 4400
+CLOSE_TOO_MANY = 4429
 
 _client_adapter: TypeAdapter[Any] = TypeAdapter(ClientMessage)
 
@@ -114,7 +116,7 @@ async def project_events(websocket: WebSocket, projectId: str) -> None:  # noqa:
 
     await websocket.accept()
     try:
-        await run_in_threadpool(_authorize, websocket, container, project_id)
+        principal = await run_in_threadpool(_authorize, websocket, container, project_id)
     except Unauthenticated as exc:
         await _close_with_error(websocket, CLOSE_UNAUTHENTICATED, exc)
         return
@@ -125,6 +127,24 @@ async def project_events(websocket: WebSocket, projectId: str) -> None:  # noqa:
         await _close_with_error(websocket, CLOSE_NOT_FOUND, exc)
         return
 
+    limiter = container.ws_connections
+    slot = f"events:{principal.id}"
+    if not limiter.acquire(slot):
+        await _close_with_error(
+            websocket,
+            CLOSE_TOO_MANY,
+            DomainError(
+                "Too many open event connections for this principal", code="TOO_MANY_CONNECTIONS"
+            ),
+        )
+        return
+    try:
+        await _serve(websocket, container, project_id)
+    finally:
+        limiter.release(slot)
+
+
+async def _serve(websocket: WebSocket, container: Container, project_id: str) -> None:
     bus = container.bus
     try:
         first = await asyncio.wait_for(_receive_message(websocket), FIRST_MESSAGE_TIMEOUT_S)

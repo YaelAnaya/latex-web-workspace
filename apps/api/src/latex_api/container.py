@@ -40,7 +40,7 @@ from .infrastructure.git.cli import GitCli
 from .infrastructure.lsp.paths import LspProjectPaths
 from .infrastructure.lsp.supervisor import TexLabSupervisor
 from .infrastructure.security.bootstrap import FileBootstrapSecret, ensure_dev_bootstrap_secret
-from .infrastructure.security.rate_limit import FailureLimiter
+from .infrastructure.security.rate_limit import ConnectionLimiter, FailureLimiter
 from .infrastructure.spool import FileSpoolGateway
 from .infrastructure.spool_snapshot import ProjectScanner
 
@@ -56,6 +56,7 @@ class Container:
     projects: ProjectService
     health: HealthService
     bootstrap_secret: FileBootstrapSecret
+    ws_connections: ConnectionLimiter = field(init=False)
     builds: BuildService = field(init=False)
     build_scheduler: BuildScheduler = field(init=False)
     lsp: LspService = field(init=False)
@@ -93,7 +94,8 @@ def build_container(settings: Settings) -> Container:
         clock=clock,
         guard=guard,
         bootstrap_secret=secret,
-        limiter=FailureLimiter(max_failures=10, window_seconds=60),
+        limiter=FailureLimiter(max_failures=10, window_seconds=60),  # per client
+        global_limiter=FailureLimiter(max_failures=100, window_seconds=60),  # ceiling for all
         policy=AuthPolicy(
             bootstrap_token_ttl=timedelta(seconds=settings.bootstrap_token_ttl_seconds),
             session_ttl=timedelta(seconds=settings.session_ttl_seconds),
@@ -108,6 +110,7 @@ def build_container(settings: Settings) -> Container:
     )
     health = HealthService(guard=guard, ready_probe=probe.database_ready, doctor_probe=probe.run)
     container = Container(settings, engine, bus, auth, projects, health, secret)
+    container.ws_connections = ConnectionLimiter(settings.ws_max_connections_per_principal)
     _wire_files(container, uow, clock, guard)
     _wire_proposals(container, uow, clock, guard)
     _wire_builds(container, uow, clock, guard)

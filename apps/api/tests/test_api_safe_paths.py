@@ -7,7 +7,11 @@ import pytest
 
 from latex_api.domain.errors import InvalidInput, NotFound, ServiceUnavailable
 from latex_api.domain.projects import root_key_for, roots_overlap
-from latex_api.infrastructure.fs.safe_paths import SafeRoot, validate_relative_path
+from latex_api.infrastructure.fs.safe_paths import (
+    SafeRoot,
+    is_reserved_component,
+    validate_relative_path,
+)
 
 
 @pytest.mark.parametrize(
@@ -36,6 +40,57 @@ def test_rejects_unsafe_paths(raw: str, code: str) -> None:
     with pytest.raises(InvalidInput) as exc:
         validate_relative_path(raw)
     assert exc.value.code == code
+
+
+@pytest.mark.parametrize(
+    "raw",
+    [
+        ".git\u200c/config",  # ZWNJ
+        ".gi\u200bt",  # ZWSP
+        "\u202e.git",  # RLO bidi override
+        "\ufeff.git",  # BOM
+        ".git\ufe0f",  # variation selector
+        ".g\u00adit",  # soft hyphen
+        ".\u034fgit",
+        "a/.latexws\u2060",
+        "\U000e0001.git",  # tag character
+        "ok\u200dname",  # any ignorable code point is refused, not only reserved lookalikes
+    ],
+)
+def test_rejects_ignorable_codepoints(raw: str) -> None:
+    with pytest.raises(InvalidInput) as exc:
+        validate_relative_path(raw)
+    assert exc.value.code in {"PATH_INVALID_CHARACTER", "PATH_RESERVED"}
+
+
+@pytest.mark.parametrize(
+    "raw",
+    [
+        "GIT~1/config",
+        "git~1",
+        "a/Git~2",
+        "LATEXW~1",
+        "latexws~1",
+        "git~1 ",
+        "git~1.",
+        ".git ",
+        ".git. .",
+        ".git::$INDEX_ALLOCATION",
+        ".latexws:stream",
+    ],
+)
+def test_rejects_ntfs_aliases_of_reserved_names(raw: str) -> None:
+    with pytest.raises(InvalidInput) as exc:
+        validate_relative_path(raw)
+    assert exc.value.code == "PATH_RESERVED"
+
+
+def test_is_reserved_component_matches_aliases() -> None:
+    assert is_reserved_component(".g\u200cit")
+    assert is_reserved_component("GIT~1")
+    assert not is_reserved_component("gitignore")
+    assert not is_reserved_component("git~x")
+    assert not is_reserved_component("digit~1")
 
 
 @pytest.mark.parametrize("raw", ["paper", "a/b c/ü", "thèse/chap", ".hidden", "x.git"])

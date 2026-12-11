@@ -18,28 +18,36 @@ _SCRUBBED_ENV = ("LATEXWS_TOKEN",)
 
 
 def find_install_dir(explicit: Path | None, remembered: Path | None = None) -> Path:
-    """The checkout (or release directory) that contains ``compose.yaml``."""
-    candidates: list[Path] = []
+    """The directory that contains ``compose.yaml``, from trusted sources only.
+
+    Order: ``--install-dir``, ``LATEXWS_INSTALL_DIR``, the path remembered by ``instance init``.
+    The working directory and its parents are deliberately **not** searched: running
+    ``latexws instance up`` inside an untrusted checkout must never execute that checkout's
+    compose file. With no configured source this exits 2 and asks for ``--install-dir``.
+    """
     if explicit is not None:
-        candidates.append(explicit)
+        candidate = explicit
     elif os.environ.get("LATEXWS_INSTALL_DIR"):
-        candidates.append(Path(os.environ["LATEXWS_INSTALL_DIR"]))
+        candidate = Path(os.environ["LATEXWS_INSTALL_DIR"])
     elif remembered is not None:
-        candidates.append(remembered)
+        candidate = remembered
     else:
-        cwd = Path.cwd().resolve()
-        candidates.extend([cwd, *cwd.parents])
-        candidates.append(Path(__file__).resolve().parents[4])  # source checkout
-    for candidate in candidates:
-        if (candidate / "compose.yaml").is_file():
-            return candidate.expanduser().resolve()
-    where = f" in {candidates[0]}" if explicit is not None and len(candidates) == 1 else ""
-    raise CliError(
-        f"compose.yaml not found{where}",
-        ExitCode.NOT_FOUND,
-        code="INSTALL_DIR_NOT_FOUND",
-        hint="pass --install-dir DIR (the repository or release directory with compose.yaml)",
-    )
+        raise CliError(
+            "no install directory configured",
+            ExitCode.USAGE,
+            code="INSTALL_DIR_REQUIRED",
+            hint="pass --install-dir DIR (the repository or release directory with "
+            "compose.yaml); `--install-dir .` is accepted when you are inside it on purpose",
+        )
+    candidate = candidate.expanduser().resolve()
+    if not (candidate / "compose.yaml").is_file():
+        raise CliError(
+            f"compose.yaml not found in {candidate}",
+            ExitCode.NOT_FOUND,
+            code="INSTALL_DIR_NOT_FOUND",
+            hint="pass --install-dir DIR (the repository or release directory with compose.yaml)",
+        )
+    return candidate
 
 
 def docker_binary() -> str:

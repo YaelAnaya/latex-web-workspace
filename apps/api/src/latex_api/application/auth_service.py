@@ -15,6 +15,7 @@ from latex_api.domain.auth import (
     Scope,
 )
 from latex_api.domain.errors import (
+    Forbidden,
     InvalidInput,
     NotFound,
     RateLimited,
@@ -40,7 +41,9 @@ from latex_api.domain.security import (
 from .context import CallContext
 from .guard import Guard
 
-ADMIN_HUMAN = Requirement(admin=True)
+# Workspace-wide administration (tokens, browser login codes) needs an admin human that is NOT
+# bound to a single project; a project-bound token must never mint credentials (TRD §8).
+ADMIN_HUMAN = Requirement(admin=True, unbound=True)
 
 
 @dataclass(frozen=True, slots=True)
@@ -72,13 +75,15 @@ class AuthService:
         guard: Guard,
         bootstrap_secret: BootstrapSecretSource,
         limiter: FailureLimiter,
+        global_limiter: FailureLimiter | None = None,
         policy: AuthPolicy | None = None,
     ) -> None:
         self._uow = uow_factory
         self._clock = clock
         self._guard = guard
         self._secret = bootstrap_secret
-        self._limiter = limiter
+        self._limiter = limiter  # per client (peer address + User-Agent digest)
+        self._global_limiter = global_limiter  # higher ceiling shared by every client
         self._policy = policy or AuthPolicy()
 
     # -- authentication ----------------------------------------------------------
@@ -104,10 +109,33 @@ class AuthService:
             derive_csrf_token(session_token), presented or ""
         )
 
+    # -- failure limiting ------------------------------------------------------------
+
+    def _blocked(self, ctx: CallContext, scope: str) -> bool:
+        """Locked out for this client, or past the global ceiling (``scope``: what is guessed).
+
+        Per-client lockout keeps one misbehaving local process from locking everyone out; the
+        global ceiling still bounds total guessing when clients rotate identities.
+        """
+        if ctx.client_key is not None and self._limiter.blocked(f"{scope}:{ctx.client_key}"):
+            return True
+        if self._global_limiter is not None:
+            return self._global_limiter.blocked(scope)
+        # No separate global limiter configured: fall back to a single shared key.
+        return ctx.client_key is None and self._limiter.blocked(scope)
+
+    def _record_failure(self, ctx: CallContext, scope: str) -> None:
+        if ctx.client_key is not None:
+            self._limiter.record_failure(f"{scope}:{ctx.client_key}")
+        elif self._global_limiter is None:
+            self._limiter.record_failure(scope)
+        if self._global_limiter is not None:
+            self._global_limiter.record_failure(scope)
+
     # -- bootstrap ---------------------------------------------------------------
 
     def bootstrap(self, ctx: CallContext, *, secret: str, label: str) -> IssuedToken:
-        if self._limiter.blocked("bootstrap"):
+        if self._blocked(ctx, "bootstrap"):
             raise RateLimited("Too many failed bootstrap attempts; retry later")
         expected = self._secret.read()
         if expected is None:
@@ -116,7 +144,7 @@ class AuthService:
                 "Bootstrap secret is not configured", code="BOOTSTRAP_UNAVAILABLE"
             )
         if not constant_time_equals(secret, expected):
-            self._limiter.record_failure("bootstrap")
+            self._record_failure(ctx, "bootstrap")
             self._guard.record_separately(ctx, action="auth.bootstrap", outcome="failure")
             raise Unauthenticated("Invalid installation secret", code="BOOTSTRAP_SECRET_INVALID")
         now = self._clock.now()
@@ -165,7 +193,7 @@ class AuthService:
         return code, expires
 
     def create_session(self, ctx: CallContext, *, code: str) -> IssuedSession:
-        if self._limiter.blocked("login_code"):
+        if self._blocked(ctx, "login_code"):
             raise RateLimited("Too many failed login attempts; retry later")
         now = self._clock.now()
         principal = Principal(
@@ -189,7 +217,7 @@ class AuthService:
                 )
                 uow.commit()
         if not consumed:
-            self._limiter.record_failure("login_code")
+            self._record_failure(ctx, "login_code")
             self._guard.record_separately(ctx, action="auth.session.create", outcome="failure")
             raise Unauthenticated(
                 "Login code is invalid, expired or already used", code="LOGIN_CODE_INVALID"
@@ -222,7 +250,7 @@ class AuthService:
         project_id: str | None,
         ttl_seconds: int,
     ) -> IssuedToken:
-        self._guard.require(ctx, ADMIN_HUMAN, action="token.create")
+        caller = self._guard.require(ctx, ADMIN_HUMAN, action="token.create")
         try:
             principal_kind = PrincipalKind(kind)
             scope_set = frozenset(Scope(s) for s in scopes)
@@ -235,6 +263,13 @@ class AuthService:
                 raise InvalidInput("MCP tokens must be bound to a project", code="PROJECT_REQUIRED")
             if Scope.ADMIN in scope_set:
                 raise InvalidInput("MCP tokens cannot have the admin scope", code="INVALID_SCOPE")
+        if project_id is not None and Scope.ADMIN in scope_set:
+            raise InvalidInput(
+                "Project-bound tokens cannot have the admin scope", code="INVALID_SCOPE"
+            )
+        self._require_no_escalation(
+            ctx, caller, scope_set=scope_set, project_id=project_id, kind=principal_kind
+        )
         now = self._clock.now()
         principal = Principal(
             id=str(uuid.uuid4()),
@@ -264,6 +299,44 @@ class AuthService:
             )
             uow.commit()
         return IssuedToken(token, principal)
+
+    def _require_no_escalation(
+        self,
+        ctx: CallContext,
+        caller: Principal,
+        *,
+        scope_set: frozenset[Scope],
+        project_id: str | None,
+        kind: PrincipalKind,
+    ) -> None:
+        """A new token can never exceed its creator: scopes are a subset, binding is kept.
+
+        ``ADMIN_HUMAN`` already rejects bound callers; this is defense in depth so the rule
+        survives any future relaxation of that requirement.
+        """
+        escalated = sorted(s.value for s in scope_set - caller.scopes)
+        reason: str | None = None
+        if escalated:
+            reason = "scope_escalation"
+        elif caller.project_id is not None and project_id != caller.project_id:
+            reason = "binding_escalation"
+        if reason is None:
+            return
+        self._guard.record_separately(
+            ctx,
+            action="token.create",
+            outcome="denied",
+            metadata={"code": reason, "kind": kind.value, "scopes": escalated},
+        )
+        if reason == "scope_escalation":
+            raise Forbidden(
+                f"Cannot grant scopes the caller does not hold: {', '.join(escalated)}",
+                code="SCOPE_ESCALATION",
+            )
+        raise Forbidden(
+            "A project-bound caller cannot create tokens outside its project",
+            code="PROJECT_OUT_OF_SCOPE",
+        )
 
     def list_tokens(self, ctx: CallContext, *, include_revoked: bool) -> Sequence[Principal]:
         self._guard.require(ctx, ADMIN_HUMAN, action="token.list")

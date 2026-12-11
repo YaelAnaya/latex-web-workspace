@@ -37,4 +37,6 @@ API_PIDS_LIMIT=256
 
 # API log level: DEBUG | INFO | WARNING | ERROR
 LATEXWS_LOG_LEVEL=INFO
+# Max simultaneous WebSockets (events, LSP) per principal
+LATEXWS_WS_MAX_CONNECTIONS_PER_PRINCIPAL=8
 ```

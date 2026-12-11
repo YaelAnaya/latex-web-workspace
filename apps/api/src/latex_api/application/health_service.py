@@ -35,7 +35,7 @@ class HealthService:
         return self._ready()
 
     def doctor(self, ctx: CallContext) -> DoctorReport:
-        self._guard.require(ctx, Requirement(admin=True), action="doctor")
+        self._guard.require(ctx, Requirement(admin=True, unbound=True), action="doctor")
         checks = self._doctor()
         worst = max((_RANK.get(status, 1) for _, status, _ in checks), default=0)
         status = {0: "ok", 1: "warn", 2: "error"}[worst]

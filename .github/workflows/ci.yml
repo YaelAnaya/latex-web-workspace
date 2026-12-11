@@ -1,0 +1,129 @@
+# CI for LaTeX Web Workspace. NOTE: this repository has no remote yet, so this workflow has never
+# been executed on GitHub; it was only YAML-validated locally. First run may need small fixes.
+#
+# Third-party actions are pinned by full commit SHA (the tag is in the trailing comment). To bump
+# one: resolve the new tag with `gh api repos/<owner>/<repo>/git/ref/tags/<tag>` (dereference
+# annotated tags) and pick a release that is at least two weeks old.
+name: ci
+
+on:
+  push:
+    branches: [main]
+  pull_request:
+
+permissions:
+  contents: read
+
+concurrency:
+  group: ci-${{ github.workflow }}-${{ github.ref }}
+  cancel-in-progress: true
+
+env:
+  UV_FROZEN: "1"
+  # Minimal TeX Live for the worker tests, the API build tests and the E2E suite (same package set
+  # as infra/docker/worker.Dockerfile).
+  TEX_PACKAGES: >-
+    texlive-latex-base texlive-latex-recommended texlive-latex-extra texlive-fonts-recommended
+    texlive-xetex texlive-luatex texlive-bibtex-extra biber latexmk fontconfig
+
+jobs:
+  python:
+    name: Python (ruff, pytest, OpenAPI drift)
+    runs-on: ubuntu-24.04
+    timeout-minutes: 45
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          persist-credentials: false
+      - uses: astral-sh/setup-uv@1db35dd8eee11c5894872e0b383ae6c406cf738d # v10.4.0
+        with:
+          enable-cache: true
+      - name: Install TeX Live and git
+        run: |
+          sudo apt-get update
+          sudo apt-get install -y --no-install-recommends git ${{ env.TEX_PACKAGES }}
+          latexmk -v | head -1
+          synctex help | head -1
+      - name: Fetch TexLab
+        run: scripts/fetch-texlab.sh
+      - run: uv sync --all-packages --frozen
+      - run: uv lock --check
+      - run: uv run ruff check apps packages scripts
+      - run: uv run ruff format --check apps packages scripts
+      - name: pytest (includes the OpenAPI drift test, tests that need TeX Live and TexLab)
+        env:
+          LATEXWS_TEXLAB_PATH: ${{ github.workspace }}/.data/bin/texlab
+        run: uv run pytest -ra
+      - name: OpenAPI drift (explicit)
+        # Also asserted by apps/api/tests/test_api_errors_health.py; kept as a named step so a
+        # drift is visible at a glance in the job summary.
+        run: |
+          uv run python -m latex_api.openapi > "$RUNNER_TEMP/openapi.json"
+          diff -u packages/api-client/openapi.json "$RUNNER_TEMP/openapi.json"
+
+  web:
+    name: Web (typecheck, lint, test, build)
+    runs-on: ubuntu-24.04
+    timeout-minutes: 20
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          persist-credentials: false
+      - uses: pnpm/action-setup@73e46992e05b19abd31f2f3c20e0e7370d762115 # v6.1.1
+        # version comes from "packageManager" in package.json
+      - uses: actions/setup-node@949feb2413d6458794dcd2491c4babbbce0c15c1 # v7.1.0
+        with:
+          node-version: 24
+          cache: pnpm
+      - run: pnpm install --frozen-lockfile
+      - run: pnpm typecheck
+      - run: pnpm lint
+      - run: pnpm test
+      - run: pnpm build:web
+      - name: Generated API types are up to date
+        run: |
+          pnpm --filter @latexws/api-client generate
+          git diff --exit-code -- packages/api-client
+
+  e2e:
+    name: E2E (Chromium, Firefox, WebKit)
+    runs-on: ubuntu-24.04
+    needs: [python, web]
+    timeout-minutes: 60
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          persist-credentials: false
+      - uses: astral-sh/setup-uv@1db35dd8eee11c5894872e0b383ae6c406cf738d # v10.4.0
+        with:
+          enable-cache: true
+      - uses: pnpm/action-setup@73e46992e05b19abd31f2f3c20e0e7370d762115 # v6.1.1
+      - uses: actions/setup-node@949feb2413d6458794dcd2491c4babbbce0c15c1 # v7.1.0
+        with:
+          node-version: 24
+          cache: pnpm
+      - name: Install TeX Live and git
+        run: |
+          sudo apt-get update
+          sudo apt-get install -y --no-install-recommends git ${{ env.TEX_PACKAGES }}
+      - name: Fetch TexLab
+        run: scripts/fetch-texlab.sh
+      - run: uv sync --all-packages --frozen
+      - run: pnpm install --frozen-lockfile
+      - name: Install browsers and their system dependencies
+        run: pnpm --filter @latexws/e2e exec playwright install --with-deps chromium firefox webkit
+      - name: Playwright (all browsers)
+        env:
+          CI: "true"
+          LATEXWS_TEXLAB_PATH: ${{ github.workspace }}/.data/bin/texlab
+        run: pnpm --filter @latexws/e2e test
+      - name: Upload report and traces
+        if: ${{ !cancelled() }}
+        uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7.0.2
+        with:
+          name: playwright-report
+          path: |
+            tests/e2e/playwright-report
+            tests/e2e/test-results
+          retention-days: 7
+          if-no-files-found: ignore
