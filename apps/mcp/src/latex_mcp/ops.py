@@ -1,0 +1,239 @@
+"""One function per MCP capability: ``(client, project_id, ...) -> Envelope``.
+
+Synchronous and side-effect free apart from the single (or few) API calls they make; shared
+by tools and resources so both expose the same data under the same scopes. Authorization is
+decided by the API (scopes, project binding, trust, dirty buffers): nothing here checks or
+bypasses it. These functions deliberately offer no write, exec, fetch, commit, trust or
+approval operation.
+"""
+
+from __future__ import annotations
+
+import json
+from typing import Any
+
+from latexws_client import LatexwsClient
+from pydantic import BaseModel
+
+from .envelope import Envelope, fail, ok
+
+DEFAULT_TEXT_LIMIT = 24_000
+DEFAULT_LOG_LIMIT = 24_000
+INLINE_DIFF_LIMIT = 16 * 1024
+RAW_LIMIT = 500
+
+
+def dump(model: BaseModel) -> dict[str, Any]:
+    return model.model_dump(mode="json", by_alias=True)
+
+
+def get_project(client: LatexwsClient, pid: str) -> Envelope:
+    project = dump(client.get_project(pid))
+    return ok(project, untrusted=["displayName", "rootRelativePath"])
+
+
+def list_files(
+    client: LatexwsClient, pid: str, parent: str = "", cursor: str | None = None, limit: int = 200
+) -> Envelope:
+    page = client.list_files(pid, parent, cursor=cursor, limit=limit)
+    data = dump(page)
+    return ok(data, untrusted=["items[].name", "items[].path"])
+
+
+def read_file(
+    client: LatexwsClient,
+    pid: str,
+    path: str,
+    offset: int = 0,
+    limit: int = DEFAULT_TEXT_LIMIT,
+) -> Envelope:
+    doc = client.get_document(pid, path)
+    text = doc.text
+    chunk = text[offset : offset + limit]
+    end = offset + len(chunk)
+    data: dict[str, Any] = {
+        "path": doc.path,
+        "baseHash": doc.disk_hash,  # use as base_hash in propose_patch (of the WHOLE file)
+        "diskHash": doc.disk_hash,
+        "eol": doc.eol,
+        "bom": doc.bom,
+        "text": chunk,
+        "offsetUnit": "chars",
+        "offset": offset,
+        "nextOffset": end,
+        "totalChars": len(text),
+        "eof": end >= len(text),
+        "note": (
+            "text uses LF line endings; propose_patch diffs are computed against this "
+            "LF-normalized text. baseHash identifies the whole saved file, not this slice."
+        ),
+    }
+    return ok(data, untrusted=["text"], truncated=not data["eof"])
+
+
+def get_diagnostics(
+    client: LatexwsClient,
+    pid: str,
+    build_id: str | None = None,
+    path: str | None = None,
+    offset: int = 0,
+    limit: int = 100,
+) -> Envelope:
+    result = client.list_diagnostics(pid, source="build", build_id=build_id, path=path)
+    items = [dump(d) for d in result.items]
+    for item in items:
+        raw = item.get("raw")
+        if isinstance(raw, str) and len(raw) > RAW_LIMIT:
+            item["raw"] = raw[:RAW_LIMIT] + "...[cut]"
+    page = items[offset : offset + limit]
+    end = offset + len(page)
+    data: dict[str, Any] = {
+        "buildId": result.build_id,
+        "stale": result.stale,
+        "total": len(items),
+        "offset": offset,
+        "items": page,
+        "nextOffset": end if end < len(items) else None,
+    }
+    return ok(data, untrusted=["items[].message", "items[].raw", "items[].path"])
+
+
+def get_bibliography(
+    client: LatexwsClient,
+    pid: str,
+    query: str | None = None,
+    cursor: str | None = None,
+    limit: int = 50,
+) -> Envelope:
+    index = client.get_bibliography(pid, query=query, cursor=cursor, limit=limit)
+    entries = [
+        {
+            k: v
+            for k, v in dump(e).items()
+            if k in ("key", "type", "author", "title", "year", "path")
+        }
+        for e in index.entries
+    ]
+    data = {
+        "total": index.total,
+        "entries": entries,
+        "files": [{"path": f.path, "entryCount": f.entry_count} for f in index.files],
+        "warnings": [dump(w) for w in index.warnings[:10]],
+        "warningsTotal": len(index.warnings),
+        "nextCursor": index.next_cursor,
+    }
+    return ok(data, untrusted=["entries[]", "warnings[].message", "files[].path"])
+
+
+def get_build(client: LatexwsClient, pid: str, build_id: str) -> Envelope:
+    return ok(dump(client.get_build(pid, build_id)), untrusted=["errorMessage"])
+
+
+def get_build_logs(
+    client: LatexwsClient, pid: str, build_id: str, offset: int = 0, limit: int = DEFAULT_LOG_LIMIT
+) -> Envelope:
+    chunk = client.get_build_logs(pid, build_id, offset=offset, limit=limit)
+    data = {
+        "buildId": chunk.build_id,
+        "offsetUnit": "bytes",
+        "offset": chunk.offset,
+        "nextOffset": chunk.next_offset,
+        "text": chunk.text,
+        "size": chunk.size,
+        "eof": chunk.eof,
+        "logTruncated": chunk.truncated,
+    }
+    return ok(data, untrusted=["text"])
+
+
+def get_pdf_metadata(client: LatexwsClient, pid: str, artifact_id: str | None = None) -> Envelope:
+    latest = client.get_latest_artifact(pid)
+    if artifact_id is not None and artifact_id != latest.artifact.id:
+        return fail(
+            "ARTIFACT_NOT_FOUND",
+            "only the metadata of the latest artifact is available; omit artifact_id",
+            status=404,
+        )
+    data = dump(latest)
+    data["note"] = "Metadata only: the PDF bytes are never returned over MCP."
+    return ok(data)
+
+
+def propose_patch(
+    client: LatexwsClient,
+    pid: str,
+    path: str,
+    base_hash: str,
+    unified_diff: str,
+    idempotency_key: str,
+) -> Envelope:
+    proposal = client.create_proposal(
+        pid,
+        path=path,
+        base_hash=base_hash,
+        unified_diff=unified_diff,
+        idempotency_key=idempotency_key,
+    )
+    data = _proposal(proposal, include_diff=False)
+    data["next"] = (
+        "The file was NOT modified. A human must review and approve digest "
+        f"{proposal.digest} (in the web UI or `latexws proposal approve`). Poll get_proposal; "
+        "once status is 'approved' call apply_patch with patch_digest set to this digest. "
+        "Proposals expire after 15 minutes."
+    )
+    return ok(data)
+
+
+def get_proposal(client: LatexwsClient, pid: str, proposal_id: str) -> Envelope:
+    proposal = client.get_proposal(pid, proposal_id)
+    return ok(_proposal(proposal, include_diff=True))
+
+
+def apply_patch(client: LatexwsClient, pid: str, proposal_id: str, patch_digest: str) -> Envelope:
+    proposal = client.apply_proposal(pid, proposal_id, digest=patch_digest)
+    return ok(_proposal(proposal, include_diff=False))
+
+
+def _proposal(proposal: Any, *, include_diff: bool) -> dict[str, Any]:
+    data = dump(proposal)
+    diff = data.pop("unifiedDiff", None)
+    if include_diff and isinstance(diff, str):
+        if len(diff.encode("utf-8")) <= INLINE_DIFF_LIMIT:
+            data["unifiedDiff"] = diff
+        else:
+            data["diffOmitted"] = True
+    return data
+
+
+def start_build(client: LatexwsClient, pid: str, idempotency_key: str) -> Envelope:
+    return ok(dump(client.start_build(pid, idempotency_key=idempotency_key)))
+
+
+def cancel_build(client: LatexwsClient, pid: str, build_id: str) -> Envelope:
+    return ok(dump(client.cancel_build(pid, build_id)))
+
+
+def get_git_status(client: LatexwsClient, pid: str) -> Envelope:
+    status = dump(client.git_status(pid))
+    status.pop("statusToken", None)  # capability for staging/committing: never handed to agents
+    status.pop("identity", None)
+    return ok(
+        status,
+        untrusted=[
+            "staged[].path",
+            "unstaged[].path",
+            "untracked[].path",
+            "conflicted[].path",
+            "dirtyPaths[]",
+            "branch",
+        ],
+    )
+
+
+# -- resource helpers --------------------------------------------------------------------
+
+
+def as_json(envelope: Envelope) -> str:
+    return json.dumps(
+        envelope.model_dump(mode="json", by_alias=True, exclude_none=True), ensure_ascii=False
+    )

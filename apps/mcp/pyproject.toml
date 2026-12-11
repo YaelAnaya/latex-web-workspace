@@ -1,0 +1,48 @@
+[project]
+name = "latexws-mcp"
+version = "0.2.0"
+description = "latexws-mcp: stdio Model Context Protocol server for LaTeX Web Workspace"
+requires-python = ">=3.13,<3.14"
+dependencies = [
+  "latexws-client",
+  "latexws-cli",
+  "latexws-contracts",
+  "mcp==2.3.0",
+]
+
+[project.scripts]
+latexws-mcp = "latex_mcp.server:main"
+
+[tool.uv.sources]
+latexws-client = { workspace = true }
+latexws-contracts = { workspace = true }
+latexws-api = { workspace = true }
+latexws-worker = { workspace = true }
+latexws-cli = { workspace = true }
+
+[build-system]
+requires = ["hatchling"]
+build-backend = "hatchling.build"
+
+[tool.hatch.build.targets.wheel]
+packages = ["src/latex_mcp"]
+
+[tool.ruff]
+extend = "../../pyproject.toml"
+
+[tool.ruff.lint.per-file-ignores]
+"tests/**" = ["S101", "S105", "S106", "S108", "S603", "S604", "S607"]
+
+[dependency-groups]
+# The MCP tests run a real API and a scripted worker in-process (see tests/conftest.py).
+dev = [
+  "latexws-api",
+  "latexws-worker",
+]
+
+[tool.pytest.ini_options]
+asyncio_mode = "auto"
+asyncio_default_fixture_loop_scope = "function"
+testpaths = ["tests"]
+addopts = "--import-mode=importlib"
+pythonpath = ["tests", "../api/tests"]
