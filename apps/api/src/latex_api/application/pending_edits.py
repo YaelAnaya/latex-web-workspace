@@ -1,6 +1,6 @@
 """Shared rules for project file use cases.
 
-``assert_no_pending_edits``: writes by non-browser principals (CLI, MCP patch apply) are
+``assert_no_pending_edits``: writes by non-web clients (CLI, MCP patch apply) are
 refused while the browser editor reports the path dirty in an active lease, or while a
 recovery draft exists for it (TRD §3). The comparison is case/normalization-insensitive to
 stay conservative on case-insensitive filesystems.
@@ -20,7 +20,7 @@ from __future__ import annotations
 from collections.abc import Iterable
 from datetime import datetime
 
-from latex_api.domain.auth import Principal, PrincipalKind
+from latex_api.domain.clients import Client, ClientKind
 from latex_api.domain.errors import Conflict, NotFound
 from latex_api.domain.files import is_within, path_key
 from latex_api.domain.ports import UnitOfWork
@@ -92,7 +92,7 @@ def assert_browser_may_restructure(
 
 def assert_no_pending_edits(
     uow: UnitOfWork,
-    principal: Principal,
+    client: Client,
     project_id: str,
     paths: Iterable[str],
     now: datetime,
@@ -100,7 +100,7 @@ def assert_no_pending_edits(
     recursive: bool = False,
 ) -> None:
     """Browser writes are governed by the lease; everyone else must not clobber the editor."""
-    if principal.kind is PrincipalKind.BROWSER:
+    if client.kind is ClientKind.WEB:
         return
     if find_pending_edit(uow, project_id, paths, now, recursive=recursive) is not None:
         raise Conflict(

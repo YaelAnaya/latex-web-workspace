@@ -1,6 +1,5 @@
 /** Shared Playwright fixtures and UI helpers. */
 import { test as base, expect, type Locator, type Page } from '@playwright/test';
-import { mintBrowserCode } from './api';
 
 /** English UI, light theme: selectors use the en catalog (apps/web/src/lib/i18n/en.ts). */
 export async function setPreferences(page: Page): Promise<void> {
@@ -18,15 +17,7 @@ export async function setPreferences(page: Page): Promise<void> {
   });
 }
 
-export async function loginViaUi(page: Page, redirect?: string): Promise<void> {
-  const code = await mintBrowserCode();
-  await page.goto(redirect ? `/login?redirect=${encodeURIComponent(redirect)}` : '/login');
-  await page.getByLabel('Access code').fill(code);
-  await page.getByRole('button', { name: 'Sign in' }).click();
-  await expect(page).not.toHaveURL(/\/login/);
-}
-
-export const test = base.extend<{ loggedIn: Page }>({
+export const test = base.extend({
   page: async ({ page }, use, testInfo) => {
     const errors: string[] = [];
     page.on('pageerror', (error) => errors.push(`pageerror: ${error.stack ?? error.message}`));
@@ -37,10 +28,6 @@ export const test = base.extend<{ loggedIn: Page }>({
     await use(page);
     if (errors.length) await testInfo.attach('browser-errors', { body: errors.join('\n'), contentType: 'text/plain' });
     if (errors.length && testInfo.status !== testInfo.expectedStatus) console.log(`[browser errors] ${testInfo.title}\n${errors.join('\n')}`);
-  },
-  loggedIn: async ({ page }, use) => {
-    await loginViaUi(page);
-    await use(page);
   },
 });
 

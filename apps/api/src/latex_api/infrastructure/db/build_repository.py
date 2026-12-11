@@ -61,7 +61,7 @@ class SqlBuildRepository:
             started_at=opt_from_db(m["started_at"]),
             finished_at=opt_from_db(m["finished_at"]),
             idempotency_key=m["idempotency_key"],
-            principal_id=m["principal_id"],
+            client_id=m["client_id"],
             exit_code=m["exit_code"],
             error_code=m["error_code"],
             manifest_key=m["manifest_key"],
@@ -80,11 +80,11 @@ class SqlBuildRepository:
         row = self._c.execute(self._select().where(t.build.c.id == build_id)).first()
         return None if row is None else self._to_entity(row)
 
-    def find_idempotent(self, project_id: str, principal_id: str, key: str) -> Build | None:
+    def find_idempotent(self, project_id: str, client_id: str, key: str) -> Build | None:
         row = self._c.execute(
             self._select().where(
                 t.build.c.project_id == project_id,
-                t.build.c.principal_id == principal_id,
+                t.build.c.client_id == client_id,
                 t.build.c.idempotency_key == key,
             )
         ).first()
@@ -110,7 +110,7 @@ class SqlBuildRepository:
                 created_at=to_db(build.created_at),
                 started_at=None,
                 idempotency_key=build.idempotency_key,
-                principal_id=build.principal_id,
+                client_id=build.client_id,
                 finished_at=None,
                 exit_code=None,
                 error_code=None,
@@ -125,7 +125,7 @@ class SqlBuildRepository:
         build_id: str,
         *,
         trigger: BuildTrigger,
-        principal_id: str | None,
+        client_id: str | None,
         idempotency_key: str | None,
         root_tex: str,
         engine: Engine,
@@ -135,7 +135,7 @@ class SqlBuildRepository:
             .where(t.build.c.id == build_id, t.build.c.status == BuildStatus.QUEUED)
             .values(
                 trigger=trigger.value,
-                principal_id=principal_id,
+                client_id=client_id,
                 idempotency_key=idempotency_key,
                 root_tex=root_tex,
                 engine=engine.value,

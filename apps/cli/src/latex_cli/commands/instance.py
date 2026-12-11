@@ -2,10 +2,9 @@
 
 from __future__ import annotations
 
+import contextlib
 import json
 import os
-import secrets
-import stat
 from pathlib import Path
 from typing import Annotated
 
@@ -39,25 +38,6 @@ app = typer.Typer(help="Set up and operate the Docker Compose installation.", no
 InstanceOpt = Annotated[
     str, typer.Option("--instance", help="Installation name (several can coexist).")
 ]
-MIN_SECRET_CHARS = 32
-
-
-def _ensure_secret(path: Path) -> bool:
-    """Create the bootstrap secret (0600, never overwritten). Returns True when created."""
-    if path.exists():
-        existing = path.read_text(encoding="utf-8").strip()
-        if len(existing) < MIN_SECRET_CHARS:
-            raise CliError(
-                f"{path} holds fewer than {MIN_SECRET_CHARS} characters",
-                ExitCode.FAILURE,
-                code="SECRET_TOO_SHORT",
-                hint="delete the file and run `latexws instance init` again",
-            )
-        if os.name != "nt" and stat.S_IMODE(path.stat().st_mode) & 0o077:
-            os.chmod(path, 0o600)
-        return False
-    write_private(path, secrets.token_urlsafe(48) + "\n")
-    return True
 
 
 def _compose(st: State, name: str, dev: bool = False) -> tuple[InstanceConfig, Compose]:
@@ -83,7 +63,7 @@ def _check_workspace(cfg: InstanceConfig) -> None:
         )
 
 
-@command(app, "init", help="Prepare the host: instance config, bootstrap secret and profile.")
+@command(app, "init", help="Prepare the host: instance config and profile (no secret is created).")
 def init(
     st: State,
     workspace_dir: Annotated[
@@ -110,8 +90,8 @@ def init(
     ] = False,
 ) -> None:
     """Never creates WORKSPACE_DIR: it must already exist. Writes, outside the repository,
-    ``instances/<name>/instance.env`` (Compose variables) and ``bootstrap.secret`` (mode 0600)
-    in the config directory, and points the profile at the new instance."""
+    ``instances/<name>/instance.env`` (Compose variables, mode 0600) in the config directory and
+    points the profile at the new instance. There is no secret and no login (ADR-0006)."""
     validate_name(instance, "instance")
     workspace = workspace_dir.expanduser()
     if not workspace.is_dir():
@@ -130,15 +110,14 @@ def init(
     docker_version = None if skip_docker_check else check_docker_compose()
 
     directory = ensure_private_dir(instance_dir(instance))
-    secret_file = directory / "bootstrap.secret"
-    secret_created = _ensure_secret(secret_file)
+    with contextlib.suppress(OSError):  # best effort: a secret left by an older version
+        (directory / "bootstrap.secret").unlink()
     env_file = directory / "instance.env"
     write_private(
         env_file,
         render_env_file(
             {
                 "WORKSPACE_DIR": str(workspace),
-                "BOOTSTRAP_FILE": str(secret_file),
                 "WEB_PORT": str(web_port),
                 "LATEXWS_INSTALL_DIR": str(install),
             }
@@ -150,14 +129,7 @@ def init(
         Profile(
             name=st.profile_name,
             base_url=st.opts.base_url or base_url,
-            token_storage=existing.token_storage if existing else None,
             project_id=existing.project_id if existing else None,
-            instance=instance,
-            principal_id=existing.principal_id if existing else None,
-            label=existing.label if existing else None,
-            kind=existing.kind if existing else None,
-            expires_at=existing.expires_at if existing else None,
-            scopes=existing.scopes if existing else [],
         ),
         make_default=not st.store.names(),
     )
@@ -166,8 +138,6 @@ def init(
             "instance": instance,
             "configDir": str(directory),
             "envFile": str(env_file),
-            "bootstrapFile": str(secret_file),
-            "secretCreated": secret_created,
             "workspaceDir": str(workspace),
             "installDir": str(install),
             "webPort": web_port,
@@ -176,7 +146,7 @@ def init(
             "profile": st.profile_name,
         },
         f"Instance {instance!r} ready in {directory}.\n"
-        f"  workspace {workspace}\n  next: latexws instance up && latexws login",
+        f"  workspace {workspace}\n  next: latexws instance up",
     )
 
 
@@ -193,13 +163,6 @@ def up(
 ) -> None:
     cfg, compose = _compose(st, instance, dev)
     _check_workspace(cfg)
-    if not cfg.bootstrap_file.is_file():
-        raise CliError(
-            f"bootstrap secret {cfg.bootstrap_file} is missing",
-            ExitCode.NOT_FOUND,
-            code="SECRET_MISSING",
-            hint="run `latexws instance init`",
-        )
     args = ["up", "-d", "--wait", "--wait-timeout", str(wait_timeout)]
     if not no_build:
         args.append("--build")
@@ -238,7 +201,7 @@ def up(
             "baseUrl": cfg.base_url,
             "health": health,
         },
-        f"Up: {cfg.base_url} (API {health['version']}). Next: latexws login",
+        f"Up: open {cfg.base_url} in your browser (API {health['version']}).",
     )
 
 
@@ -253,7 +216,7 @@ def down(
         typer.Option(
             "--delete-volumes",
             help="IRREVERSIBLE: also delete state, artifacts and spool volumes "
-            "(the database, drafts and sessions). Needs a typed confirmation.",
+            "(the database and drafts). Needs a typed confirmation.",
         ),
     ] = False,
 ) -> int | None:
@@ -261,7 +224,7 @@ def down(
     if delete_volumes:
         st.err.print(
             f"This will DELETE the Docker volumes of {cfg.project_name!r}: database, drafts, "
-            "sessions and artifacts. Your workspace directory is not touched. Irreversible."
+            "and artifacts. Your workspace directory is not touched. Irreversible."
         )
         typed = read_typed(f"Type {cfg.project_name!r} to confirm")
         if typed.strip() != cfg.project_name:

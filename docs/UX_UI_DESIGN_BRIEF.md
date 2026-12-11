@@ -47,7 +47,7 @@ Schematic wireframe; not a high-fidelity visual design. Top toolbar 48 px; activ
 | Outline | Tree of sections/symbols, active selection and update per version; empty with explanation. |
 | Bibliography | Search, list key/title/author/year, open source and insert citation, Add entry dialog. |
 | Source control | Branch, staged/unstaged/untracked, read-only diff, stage/unstage, commit and recent revisions. |
-| Settings | General, Editor, Toolchain, Build, Appearance, Project Trust; settings with global/project scopes visible. |
+| Settings | General, Editor, Toolchain, Build, Appearance, Agents (MCP), Project Trust; settings with global/project scopes visible. |
 
 ## 3. Proposed design system
 
@@ -117,10 +117,10 @@ Before implementing complex screens, prepare wireframes of Welcome, Workspace, B
 
 - Welcome: server folder selector limited to registered root; do not use native browser dialog to promise arbitrary host access. Show relative path and mount status; option to copy import instructions.
 - Connection: connected/reconnecting/offline indicator; local editing and IndexedDB draft on disconnection, disk save and build disabled. On reconnect compare revisions before sending changes.
-- Agent activity: secondary panel with token identity, operation, project, time and diff, without exposing secrets. Change proposals appear with Approve/Reject; approval bound to hash and patch, expires. Do not bulk-approve by default.
+- Agent activity: secondary panel with the declared client kind and label, operation, project, time and diff. Change proposals appear with Approve/Reject; approval bound to hash and patch, expires. Do not bulk-approve by default.
 - If affected file has an unsaved draft: «Save or resolve your changes before applying the proposal». The agent does not replace buffers. Clean tabs reload while keeping selection when possible.
-- Settings > Integrations: create read token by default, limit project, show once, revoke; copyable MCP stdio configuration without literal secret; example CLI commands.
-- New states: build worker offline, revoked token, 409 conflict, incompatible client version, quota limit, expired approval. Errors keep editing and the last valid view.
+- Settings > Agents (MCP): no tokens. Pick a project and capabilities (read-only by default; propose, apply, build, git read as checkboxes); the panel shows the command `latexws-mcp --project <name> [--allow-propose ...]` and a generated, copyable MCP client config snippet for that project, plus example CLI commands and the honest note that an agent with shell access can call the API directly. There is no login screen and no Sign out.
+- New states: build worker offline, request refused by the access guard (403), 409 conflict, incompatible client version, quota limit, expired approval. Errors keep editing and the last valid view.
 - Browser keymap: do not depend on reserved shortcuts (F12, Ctrl/Cmd+O, Ctrl/Cmd+S, navigation); test and provide visible alternatives. Avoid `beforeunload` as the only recovery.
 
 Also validate from two tabs, terminal and agent running simultaneously; focus and accessibility of the diff dialog, and recovery after backend crash.

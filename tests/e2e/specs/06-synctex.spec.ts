@@ -30,7 +30,7 @@ async function lineOf(page: Page, needle: string): Promise<number> {
 }
 
 test.describe('synctex', () => {
-  test('forward: cursor in a paragraph highlights the matching spot on the PDF page (shortcut and button)', async ({ loggedIn: page }) => {
+  test('forward: cursor in a paragraph highlights the matching spot on the PDF page (shortcut and button)', async ({ page }) => {
     await openBuiltIntro(page);
     const pane = pdfPane(page);
     const needle = 'Párrafo de relleno número 5';
@@ -54,7 +54,7 @@ test.describe('synctex', () => {
     await expectBoxesInParagraph(page, 'número 9 para generar', 'número 10 para generar');
   });
 
-  test('inverse: Alt+click on PDF text jumps the editor to chapters/intro.tex at that line', async ({ loggedIn: page }) => {
+  test('inverse: Alt+click on PDF text jumps the editor to chapters/intro.tex at that line', async ({ page }) => {
     await openBuiltIntro(page);
     const pane = pdfPane(page);
     const needle = 'Párrafo de relleno número 7';
@@ -76,7 +76,7 @@ test.describe('synctex', () => {
     await expect(pane.getByRole('status').filter({ hasText: 'SyncTeX' })).toHaveCount(0);
   });
 
-  test('inverse keyboard alternative: "Go to source from this point" opens the source of the visible page', async ({ loggedIn: page }) => {
+  test('inverse keyboard alternative: "Go to source from this point" opens the source of the visible page', async ({ page }) => {
     await openBuiltIntro(page);
     const pane = pdfPane(page);
     await openFile(page, 'main.tex');
@@ -89,7 +89,7 @@ test.describe('synctex', () => {
     await expect.poll(async () => (await editorCursor(page)).line).toBeGreaterThan(1);
   });
 
-  test('dirty buffer: forward sync warns with recovery actions and neither jumps nor highlights', async ({ loggedIn: page }) => {
+  test('dirty buffer: forward sync warns with recovery actions and neither jumps nor highlights', async ({ page }) => {
     const { project } = await openBuiltIntro(page);
     const pane = pdfPane(page);
     await placeCursor(page, 'Párrafo de relleno número 5', 4);

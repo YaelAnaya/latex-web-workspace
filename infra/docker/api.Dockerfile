@@ -95,7 +95,6 @@ ENV PATH=/opt/venv/bin:/usr/local/bin:/usr/bin:/bin \
     LATEXWS_ARTIFACTS_DIR=/artifacts \
     LATEXWS_REQUESTS_DIR=/requests \
     LATEXWS_RESULTS_DIR=/results \
-    LATEXWS_BOOTSTRAP_FILE=/run/secrets/bootstrap \
     LATEXWS_TEXLAB_PATH=/usr/local/bin/texlab
 
 # Compose mounts: WORKSPACE_DIR bind on /workspace, named volumes on /state, /artifacts,

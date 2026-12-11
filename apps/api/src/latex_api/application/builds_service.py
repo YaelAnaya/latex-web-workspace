@@ -20,7 +20,6 @@ from dataclasses import dataclass, replace
 from datetime import datetime
 from typing import Any, BinaryIO
 
-from latex_api.domain.auth import Principal, PrincipalKind, Requirement, Scope
 from latex_api.domain.builds import (
     ArtifactRecord,
     ArtifactStore,
@@ -37,6 +36,7 @@ from latex_api.domain.builds import (
     WorkerInfo,
     validate_root_tex,
 )
+from latex_api.domain.clients import Client, ClientKind
 from latex_api.domain.errors import (
     Conflict,
     DomainError,
@@ -56,9 +56,9 @@ MAX_PAGE = 200
 MAX_LOG_CHUNK = 1024 * 1024
 _IDEMPOTENCY_RE = re.compile(r"^[\x21-\x7e]{1,128}$")
 _TRIGGER_BY_KIND = {
-    PrincipalKind.BROWSER: BuildTrigger.MANUAL,
-    PrincipalKind.CLI: BuildTrigger.CLI,
-    PrincipalKind.MCP: BuildTrigger.MCP,
+    ClientKind.WEB: BuildTrigger.MANUAL,
+    ClientKind.CLI: BuildTrigger.CLI,
+    ClientKind.MCP: BuildTrigger.MCP,
 }
 PIN_SECONDS = 600.0
 
@@ -311,11 +311,7 @@ class BuildService:
         saved_only: bool,
         idempotency_key: str | None,
     ) -> BuildView:
-        principal = self._guard.require(
-            ctx,
-            Requirement(scopes=(Scope.BUILDS_RUN,), project_id=project_id),
-            action="build.request",
-        )
+        client = self._guard.client(ctx)
         if idempotency_key is not None and not _IDEMPOTENCY_RE.match(idempotency_key):
             raise InvalidInput(
                 "Idempotency-Key must be 1-128 visible ASCII characters",
@@ -331,16 +327,16 @@ class BuildService:
                 metadata={"code": "PROJECT_NOT_TRUSTED"},
             )
             raise Conflict(
-                "Builds run only in projects an administrator marked as trusted",
+                "Builds run only in projects you marked as trusted",
                 code="PROJECT_NOT_TRUSTED",
             )
         digest = fingerprint(root_tex, engine, saved_only)
         if idempotency_key is not None:
-            existing = self._idempotent(project_id, principal, idempotency_key, digest)
+            existing = self._idempotent(project_id, client, idempotency_key, digest)
             if existing is not None:
                 return existing
         resolved_root, resolved_engine = self._resolve(project, root_tex, engine)
-        trigger = _TRIGGER_BY_KIND[principal.kind]
+        trigger = _TRIGGER_BY_KIND[client.kind]
         with self._uow() as uow:
             dirty = uow.builds.lease_dirty_paths(project_id, self._clock.now())
         if dirty and trigger in (BuildTrigger.CLI, BuildTrigger.MCP) and not saved_only:
@@ -357,7 +353,7 @@ class BuildService:
         return self._enqueue(
             project,
             trigger=trigger,
-            principal_id=principal.id,
+            client_id=client.key,
             idempotency_key=idempotency_key,
             root_tex=resolved_root,
             engine=resolved_engine,
@@ -386,7 +382,7 @@ class BuildService:
         return self._enqueue(
             project,
             trigger=BuildTrigger.AUTO,
-            principal_id=None,
+            client_id=None,
             idempotency_key=None,
             root_tex=settings.root_tex,
             engine=settings.engine,
@@ -412,10 +408,10 @@ class BuildService:
         return root, resolved_engine
 
     def _idempotent(
-        self, project_id: str, principal: Principal, key: str, digest: str
+        self, project_id: str, client: Client, key: str, digest: str
     ) -> BuildView | None:
         with self._uow() as uow:
-            existing = uow.builds.find_idempotent(project_id, principal.id, key)
+            existing = uow.builds.find_idempotent(project_id, client.key, key)
         if existing is None:
             return None
         info = self._store.read_request_info(existing.id)
@@ -431,7 +427,7 @@ class BuildService:
         project: Project,
         *,
         trigger: BuildTrigger,
-        principal_id: str | None,
+        client_id: str | None,
         idempotency_key: str | None,
         root_tex: str,
         engine: Engine,
@@ -449,8 +445,8 @@ class BuildService:
         coalesced = False
         published: Build
         with self._uow(write=True) as uow:
-            if idempotency_key is not None and principal_id is not None:
-                again = uow.builds.find_idempotent(project.id, principal_id, idempotency_key)
+            if idempotency_key is not None and client_id is not None:
+                again = uow.builds.find_idempotent(project.id, client_id, idempotency_key)
                 if again is not None:  # concurrent retry won the race
                     stored = self._store.read_request_info(again.id)
                     if stored is None or stored.fingerprint != info.fingerprint:
@@ -466,7 +462,7 @@ class BuildService:
                     uow.builds.upgrade_queued(
                         queued.id,
                         trigger=trigger,
-                        principal_id=principal_id,
+                        client_id=client_id,
                         idempotency_key=idempotency_key,
                         root_tex=root_tex,
                         engine=engine,
@@ -475,7 +471,7 @@ class BuildService:
                     published = replace(
                         queued,
                         trigger=trigger,
-                        principal_id=principal_id,
+                        client_id=client_id,
                         idempotency_key=idempotency_key,
                         root_tex=root_tex,
                         engine=engine,
@@ -500,7 +496,7 @@ class BuildService:
                     status=BuildStatus.QUEUED,
                     created_at=now,
                     idempotency_key=idempotency_key,
-                    principal_id=principal_id,
+                    client_id=client_id,
                 )
                 self._store.write_request_info(published.id, info)
                 uow.builds.add(published)
@@ -523,11 +519,6 @@ class BuildService:
         return BuildView(published, info.source_label, None, coalesced)
 
     def cancel(self, ctx: CallContext, project_id: str, build_id: str) -> BuildView:
-        self._guard.require(
-            ctx,
-            Requirement(scopes=(Scope.BUILDS_RUN,), project_id=project_id),
-            action="build.cancel",
-        )
         build = self._load_build(project_id, build_id)
         changed: Build | None = None
         for _ in range(4):
@@ -590,11 +581,6 @@ class BuildService:
     def list_builds(
         self, ctx: CallContext, project_id: str, *, cursor: str | None, limit: int
     ) -> tuple[list[BuildView], str | None, WorkerInfo]:
-        self._guard.require(
-            ctx,
-            Requirement(scopes=(Scope.BUILDS_READ,), project_id=project_id),
-            action="build.list",
-        )
         before = _decode_cursor(cursor) if cursor else None
         limit = max(1, min(limit, MAX_PAGE))
         with self._uow() as uow:
@@ -608,21 +594,11 @@ class BuildService:
         return [self.view(b) for b in rows], next_cursor, self._spool.worker_info()
 
     def get_build(self, ctx: CallContext, project_id: str, build_id: str) -> BuildView:
-        self._guard.require(
-            ctx,
-            Requirement(scopes=(Scope.BUILDS_READ,), project_id=project_id),
-            action="build.get",
-        )
         return self.view(self._load_build(project_id, build_id))
 
     def read_log(
         self, ctx: CallContext, project_id: str, build_id: str, *, offset: int, limit: int
     ) -> LogView:
-        self._guard.require(
-            ctx,
-            Requirement(scopes=(Scope.BUILDS_READ,), project_id=project_id),
-            action="build.logs",
-        )
         if offset < 0:
             raise InvalidInput("offset must be >= 0")
         limit = max(1, min(limit, MAX_LOG_CHUNK))
@@ -675,11 +651,6 @@ class BuildService:
         build_id: str | None,
         path: str | None,
     ) -> DiagnosticsView:
-        self._guard.require(
-            ctx,
-            Requirement(scopes=(Scope.PROJECT_READ,), project_id=project_id),
-            action="diagnostics.list",
-        )
         with self._uow() as uow:
             project = self._project(uow, project_id)
             if build_id is not None:
@@ -704,11 +675,6 @@ class BuildService:
         return DiagnosticsView(build.id, items, bool(changed))
 
     def latest_artifact(self, ctx: CallContext, project_id: str) -> LatestArtifactView:
-        self._guard.require(
-            ctx,
-            Requirement(scopes=(Scope.BUILDS_READ,), project_id=project_id),
-            action="artifact.latest",
-        )
         with self._uow() as uow:
             project = self._project(uow, project_id)
             artifact = uow.builds.last_good(project_id)
@@ -735,11 +701,6 @@ class BuildService:
         return artifact, build
 
     def open_pdf(self, ctx: CallContext, project_id: str, artifact_id: str) -> PdfView:
-        self._guard.require(
-            ctx,
-            Requirement(scopes=(Scope.BUILDS_READ,), project_id=project_id),
-            action="artifact.pdf",
-        )
         artifact, build = self._artifact(project_id, artifact_id)
         self._pins.pin(artifact.id)
         key = artifact.pdf_key
@@ -761,11 +722,6 @@ class BuildService:
         artifact_id: str,
         request: ForwardSync | InverseSync,
     ) -> tuple[ArtifactRecord, Snapshot, SyncRehydration]:
-        self._guard.require(
-            ctx,
-            Requirement(scopes=(Scope.BUILDS_READ,), project_id=project_id),
-            action="artifact.sync",
-        )
         artifact, build = self._artifact(project_id, artifact_id)
         manifest = self._store.read_manifest(build.id)
         if artifact.synctex_key is None or manifest is None:

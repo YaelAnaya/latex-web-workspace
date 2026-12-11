@@ -21,7 +21,14 @@ from . import tables as t
 from .timefmt import from_db, opt_from_db, to_db
 
 _TIME_FIELDS = {"approved_at", "applied_at", "expires_at"}
-_ALLOWED_FIELDS = {"approved_by", "approved_at", "applied_at", "expires_at", "result_hash"}
+_ALLOWED_FIELDS = {
+    "approved_by_kind",
+    "approved_by_label",
+    "approved_at",
+    "applied_at",
+    "expires_at",
+    "result_hash",
+}
 
 
 class SqlProposalRepository:
@@ -34,7 +41,7 @@ class SqlProposalRepository:
         return PatchProposal(
             id=m["id"],
             project_id=m["project_id"],
-            proposer_id=m["proposer_id"],
+            proposer_client_id=m["client_id"],
             path=m["relative_path"],
             base_hash=m["base_hash"],
             patch_text=m["patch_text"],
@@ -43,7 +50,10 @@ class SqlProposalRepository:
             status=ProposalStatus(m["status"]),
             created_at=from_db(m["created_at"]),
             expires_at=from_db(m["expires_at"]),
-            approved_by=m["approved_by"],
+            proposer_kind=m["client_kind"],
+            proposer_label=m["client_label"],
+            approved_by_kind=m["approved_by_kind"],
+            approved_by_label=m["approved_by_label"],
             approved_at=opt_from_db(m["approved_at"]),
             applied_at=opt_from_db(m["applied_at"]),
             result_hash=m["result_hash"],
@@ -56,12 +66,12 @@ class SqlProposalRepository:
         ).first()
         return None if row is None else self._to_entity(row)
 
-    def find_idempotent(self, project_id: str, proposer_id: str, key: str) -> PatchProposal | None:
+    def find_idempotent(self, project_id: str, client_id: str, key: str) -> PatchProposal | None:
         p = t.patch_proposal
         row = self._c.execute(
             select(p).where(
                 p.c.project_id == project_id,
-                p.c.proposer_id == proposer_id,
+                p.c.client_id == client_id,
                 p.c.idempotency_key == key,
             )
         ).first()
@@ -72,7 +82,9 @@ class SqlProposalRepository:
             insert(t.patch_proposal).values(
                 id=proposal.id,
                 project_id=proposal.project_id,
-                proposer_id=proposal.proposer_id,
+                client_id=proposal.proposer_client_id,
+                client_kind=proposal.proposer_kind,
+                client_label=proposal.proposer_label,
                 relative_path=proposal.path,
                 base_hash=proposal.base_hash,
                 patch_text=proposal.patch_text,
@@ -81,7 +93,8 @@ class SqlProposalRepository:
                 status=proposal.status.value,
                 created_at=to_db(proposal.created_at),
                 expires_at=to_db(proposal.expires_at),
-                approved_by=proposal.approved_by,
+                approved_by_kind=proposal.approved_by_kind,
+                approved_by_label=proposal.approved_by_label,
                 approved_at=None if proposal.approved_at is None else to_db(proposal.approved_at),
                 applied_at=None if proposal.applied_at is None else to_db(proposal.applied_at),
                 result_hash=proposal.result_hash,
@@ -92,15 +105,15 @@ class SqlProposalRepository:
         self,
         project_id: str,
         *,
-        proposer_id: str | None,
+        client_id: str | None,
         statuses: Sequence[ProposalStatus] | None,
         limit: int,
         after: tuple[datetime, str] | None,
     ) -> Sequence[PatchProposal]:
         p = t.patch_proposal
         q = select(p).where(p.c.project_id == project_id)
-        if proposer_id is not None:
-            q = q.where(p.c.proposer_id == proposer_id)
+        if client_id is not None:
+            q = q.where(p.c.client_id == client_id)
         if statuses:
             q = q.where(p.c.status.in_([s.value for s in statuses]))
         if after is not None:
@@ -154,12 +167,8 @@ class SqlActivityRepository:
     def list(
         self, project_id: str, *, limit: int, before_id: int | None
     ) -> Sequence[ActivityRecord]:
-        a, pr = t.audit_event, t.principal
-        q = (
-            select(a, pr.c.kind.label("principal_kind"), pr.c.label.label("principal_label"))
-            .join(pr, pr.c.id == a.c.principal_id, isouter=True)
-            .where(a.c.project_id == project_id)
-        )
+        a = t.audit_event
+        q = select(a).where(a.c.project_id == project_id)
         if before_id is not None:
             q = q.where(a.c.id < before_id)
         q = q.order_by(a.c.id.desc()).limit(limit)
@@ -175,9 +184,8 @@ class SqlActivityRepository:
                     id=m["id"],
                     action=m["action"],
                     outcome=m["outcome"],
-                    principal_id=m["principal_id"],
-                    principal_kind=m["principal_kind"],
-                    principal_label=m["principal_label"],
+                    client_kind=m["client_kind"],
+                    client_label=m["client_label"],
                     request_id=m["request_id"],
                     metadata=metadata if isinstance(metadata, dict) else {},
                     created_at=from_db(m["created_at"]),

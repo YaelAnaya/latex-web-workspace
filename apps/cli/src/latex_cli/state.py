@@ -12,6 +12,7 @@ from typing import Annotated, Any
 
 import typer
 from latexws_client import (
+    API_PREFIX,
     DEFAULT_BASE_URL,
     ApiError,
     ClientError,
@@ -26,9 +27,14 @@ from rich.console import Console
 
 from .config import DEFAULT_PROFILE, Profile, ProfileStore
 from .exit_codes import CliError, ExitCode, usage_error
-from .output import dumps, make_console, redact
+from .output import dumps, make_console
 
 GLOBAL_PANEL = "Global options"
+
+
+def web_url(api_url: str) -> str:
+    """The browser-facing origin that belongs to an API URL (``…/api/v1`` stripped)."""
+    return api_url.removesuffix(API_PREFIX)
 
 
 @dataclass(frozen=True)
@@ -65,8 +71,8 @@ def exit_code_for(exc: BaseException) -> tuple[ExitCode, str, str, dict[str, Any
             code = ExitCode.USAGE
         elif exc.is_timeout:
             code = ExitCode.TIMEOUT
-        elif exc.is_auth:
-            code = ExitCode.AUTH
+        elif exc.is_forbidden:
+            code = ExitCode.FORBIDDEN
         elif exc.is_not_found:
             code = ExitCode.NOT_FOUND
         elif exc.is_conflict:
@@ -150,33 +156,17 @@ class State:
             or DEFAULT_BASE_URL
         )
 
-    def token(self) -> str | None:
-        env = os.environ.get("LATEXWS_TOKEN")
-        if env:
-            return env.strip()
-        if not self.profile_exists:
-            return None
-        return self.store.get_token(self.profile_name, self.profile.token_storage)
-
     @property
     def request_timeout(self) -> float:
         return self.opts.timeout if self.opts.timeout and self.opts.timeout > 0 else 30.0
 
-    def client(self, *, auth: bool = True, request_timeout: float | None = None) -> LatexwsClient:
-        if self._client is not None and (not auth or self._client.token):
-            return self._client
-        token = self.token() if auth else None
-        if auth and not token:
-            raise CliError(
-                f"not logged in (profile {self.profile_name!r})",
-                ExitCode.AUTH,
-                code="NOT_LOGGED_IN",
-                hint="run `latexws login` (see `latexws instance init`)",
+    def client(self, *, request_timeout: float | None = None) -> LatexwsClient:
+        """The API client (created on first use). There is no credential to send: the CLI only
+        declares itself as ``cli`` (audit trail and best-effort guard rails, not security)."""
+        if self._client is None:
+            self._client = LatexwsClient(
+                self.base_url, client_kind="cli", timeout=request_timeout or self.request_timeout
             )
-        self.close()
-        self._client = LatexwsClient(
-            self.base_url, token, timeout=request_timeout or self.request_timeout
-        )
         return self._client
 
     def project(self, ref: str | None) -> Project:
@@ -194,19 +184,10 @@ class State:
 
     # -- output -----------------------------------------------------------------------
 
-    def emit(
-        self,
-        data: Any,
-        render: Callable[[Console], None] | None = None,
-        *,
-        allow_secrets: bool = False,
-    ) -> None:
-        """Write the command result to stdout: one JSON object, or the human rendering.
-
-        Token-looking strings are redacted unless ``allow_secrets`` (token creation only).
-        """
+    def emit(self, data: Any, render: Callable[[Console], None] | None = None) -> None:
+        """Write the command result to stdout: one JSON object, or the human rendering."""
         if self.json:
-            typer.echo(dumps(data, redact_secrets=not allow_secrets))
+            typer.echo(dumps(data))
         elif render is not None:
             render(self.out)
         else:
@@ -227,11 +208,11 @@ class State:
     def note(self, message: str) -> None:
         """Progress/status line on stderr (hidden by --quiet and in JSON mode)."""
         if not self.quiet and not self.json:
-            self.err.print(redact(message))
+            self.err.print(message)
 
     def warn(self, message: str) -> None:
         if not self.quiet:
-            self.err.print(redact(f"warning: {message}"))
+            self.err.print(f"warning: {message}")
 
     def fail(self, exc: BaseException) -> ExitCode:
         code, message, error_code, extra = exit_code_for(exc)
@@ -245,11 +226,11 @@ class State:
             text = f"error: {message}"
             if request_id := extra.get("requestId"):
                 text += f" (request {request_id})"
-            self.err.print(redact(text))
+            self.err.print(text)
             if extra.get("currentHash"):
                 self.err.print(f"current hash: {extra['currentHash']}")
             if hint:
-                self.err.print(redact(f"hint: {hint}"))
+                self.err.print(f"hint: {hint}")
         return code
 
 
@@ -338,9 +319,9 @@ def command(
 
     * adds the global flags to the command, so ``latexws project list --json`` and
       ``latexws --json project list`` both work;
-    * converts every failure into the documented exit code and a redacted message.
+    * converts every failure into the documented exit code and a one-line message.
 
-    ``local_profile=True`` leaves ``--profile`` to the command (``token create --profile``).
+    ``local_profile=True`` leaves ``--profile`` to the command (``profile add NAME``).
     """
 
     def decorator(fn: Callable[..., int | None]) -> Callable[..., None]:

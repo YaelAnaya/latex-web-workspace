@@ -1,7 +1,7 @@
 """Event envelope and WebSocket control messages (``WS /api/v1/projects/{id}/events``).
 
 Protocol:
-1. Client connects (cookie + Origin, or ``Authorization: Bearer``; never a query token).
+1. A browser page of the app connects (an allowed ``Origin`` is required; no cookies or tokens).
 2. Client sends ``subscribe`` or ``resume {epoch, lastSeq}`` as its first message.
 3. Server answers ``subscribed {epoch, seq}`` followed by replayed envelopes, or
    ``resync_required {epoch, seq}`` (client must refetch state over REST), then live envelopes.

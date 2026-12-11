@@ -10,7 +10,7 @@ from collections.abc import Callable
 from pathlib import Path
 from typing import Any
 
-from api_helpers import REPO_ROOT, bearer
+from api_helpers import CLI, REPO_ROOT
 from fastapi.testclient import TestClient
 
 THESIS = REPO_ROOT / "tests" / "fixtures" / "projects" / "thesis"
@@ -20,11 +20,9 @@ def sha(data: bytes) -> str:
     return hashlib.sha256(data).hexdigest()
 
 
-def register_thesis(client: TestClient, admin_token: str, workspace: Path, name: str = "thesis"):
+def register_thesis(client: TestClient, workspace: Path, name: str = "thesis"):
     shutil.copytree(THESIS, workspace / name)
-    r = client.post(
-        "/api/v1/projects", json={"rootRelativePath": name}, headers=bearer(admin_token)
-    )
+    r = client.post("/api/v1/projects", json={"rootRelativePath": name}, headers=CLI)
     assert r.status_code == 201, r.text
     return r.json()
 

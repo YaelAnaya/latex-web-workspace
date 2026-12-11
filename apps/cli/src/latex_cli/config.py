@@ -1,14 +1,14 @@
-"""Profiles, token storage and per-instance configuration (all outside the repository).
+"""Profiles and per-instance configuration (all outside the repository).
+
+There is no authentication (ADR-0006), so nothing here is a secret.
 
 Layout under ``$XDG_CONFIG_HOME/latexws`` (default ``~/.config/latexws``)::
 
-    config.json                    default profile + profiles (no secrets), mode 0600
-    credentials/<profile>.token    token when no keyring is available, mode 0600
+    config.json                    default profile + profiles (name -> baseUrl, projectId), 0600
     instances/<name>/instance.env  Docker Compose variables of one installation, mode 0600
-    instances/<name>/bootstrap.secret   installation secret, mode 0600
 
-The token goes to the OS keyring when the optional ``keyring`` package has a real backend
-(``LATEXWS_NO_KEYRING=1`` disables it), else to a private file. Tokens are never logged.
+Files left behind by older versions (``credentials/``, ``bootstrap.secret``, extra profile
+keys) are never read; unknown profile keys are ignored.
 """
 
 from __future__ import annotations
@@ -18,7 +18,7 @@ import json
 import os
 import re
 import tempfile
-from dataclasses import asdict, dataclass, field
+from dataclasses import asdict, dataclass
 from pathlib import Path
 from typing import Any
 
@@ -28,7 +28,6 @@ from pydantic.alias_generators import to_camel, to_snake
 from .exit_codes import CliError, ExitCode
 
 APP_DIR_NAME = "latexws"
-KEYRING_SERVICE = "latexws"
 DEFAULT_PROFILE = "default"
 DEFAULT_INSTANCE = "default"
 _NAME_RE = re.compile(r"^[A-Za-z0-9][A-Za-z0-9._-]{0,63}$")
@@ -80,43 +79,21 @@ def write_private(path: Path, data: str | bytes) -> None:
 
 @dataclass
 class Profile:
+    """A named connection: API base URL and an optional default project (UUID)."""
+
     name: str
     base_url: str = DEFAULT_BASE_URL
-    token_storage: str | None = None  # "keyring" | "file" | None (no stored token)
-    project_id: str | None = None  # default project (project-bound agent profiles)
-    instance: str | None = None  # instance whose bootstrap secret `login` may use
-    principal_id: str | None = None
-    label: str | None = None
-    kind: str | None = None
-    expires_at: str | None = None
-    scopes: list[str] = field(default_factory=list)
+    project_id: str | None = None
 
     def to_json(self) -> dict[str, Any]:
-        return {
-            to_camel(k): v for k, v in asdict(self).items() if k != "name" and v not in (None, [])
-        }
+        return {to_camel(k): v for k, v in asdict(self).items() if k != "name" and v is not None}
 
     @classmethod
     def from_json(cls, name: str, raw: dict[str, Any]) -> Profile:
+        """Unknown keys (written by older versions) are ignored."""
         known = {f for f in cls.__dataclass_fields__ if f != "name"}
         snake = {to_snake(k): v for k, v in raw.items()}
         return cls(name=name, **{k: v for k, v in snake.items() if k in known})
-
-
-def _keyring() -> Any | None:
-    if os.environ.get("LATEXWS_NO_KEYRING", "").lower() in ("1", "true", "yes"):
-        return None
-    try:
-        import keyring  # type: ignore[import-not-found]  # noqa: PLC0415 - optional dep
-        from keyring.backends import fail  # type: ignore[import-not-found]  # noqa: PLC0415
-    except Exception:  # noqa: BLE001 - missing or broken keyring never blocks the CLI
-        return None
-    try:
-        if isinstance(keyring.get_keyring(), fail.Keyring):
-            return None
-    except Exception:  # noqa: BLE001
-        return None
-    return keyring
 
 
 class ProfileStore:
@@ -127,7 +104,8 @@ class ProfileStore:
     def config_file(self) -> Path:
         return self.root / "config.json"
 
-    def _token_file(self, name: str) -> Path:
+    def _legacy_token_file(self, name: str) -> Path:
+        """Where older versions kept a token. Only ever deleted, never read."""
         return self.root / "credentials" / f"{validate_name(name)}.token"
 
     # -- profiles -------------------------------------------------------------------
@@ -142,7 +120,7 @@ class ProfileStore:
                 f"invalid profile configuration {self.config_file}: {type(exc).__name__}",
                 ExitCode.FAILURE,
                 code="INVALID_PROFILE",
-                hint="fix or delete the file, then run `latexws login` again",
+                hint="fix or delete the file, then run `latexws profile add` again",
             ) from None
         if not isinstance(data, dict) or not isinstance(data.get("profiles", {}), dict):
             raise CliError(
@@ -169,6 +147,11 @@ class ProfileStore:
     def put(self, profile: Profile, *, make_default: bool = False) -> None:
         validate_name(profile.name)
         data = self._read()
+        data["profiles"] = {
+            n: Profile.from_json(n, raw).to_json()
+            for n, raw in data["profiles"].items()
+            if isinstance(raw, dict)
+        }
         data["profiles"][profile.name] = profile.to_json()
         if make_default:
             data["defaultProfile"] = profile.name
@@ -180,51 +163,8 @@ class ProfileStore:
         if data.get("defaultProfile") == name:
             data["defaultProfile"] = DEFAULT_PROFILE
         self._write(data)
-        self.delete_token(name)
-
-    # -- tokens ---------------------------------------------------------------------
-
-    def set_token(self, name: str, token: str) -> str:
-        """Store the token; returns ``"keyring"`` or ``"file"``."""
-        validate_name(name)
-        kr = _keyring()
-        if kr is not None:
-            try:
-                kr.set_password(KEYRING_SERVICE, name, token)
-            except Exception:  # noqa: BLE001 - locked/unsupported keyring: use the file
-                kr = None
-            if kr is not None:
-                with contextlib.suppress(FileNotFoundError):
-                    self._token_file(name).unlink()
-                return "keyring"
-        write_private(self._token_file(name), token + "\n")
-        return "file"
-
-    def get_token(self, name: str, storage: str | None = None) -> str | None:
-        validate_name(name)
-        if storage in (None, "keyring"):
-            kr = _keyring()
-            if kr is not None:
-                try:
-                    value = kr.get_password(KEYRING_SERVICE, name)
-                except Exception:  # noqa: BLE001
-                    value = None
-                if value:
-                    return str(value)
-        try:
-            value = self._token_file(name).read_text(encoding="utf-8").strip()
-        except FileNotFoundError:
-            return None
-        return value or None
-
-    def delete_token(self, name: str) -> None:
-        validate_name(name)
-        kr = _keyring()
-        if kr is not None:
-            with contextlib.suppress(Exception):
-                kr.delete_password(KEYRING_SERVICE, name)
-        with contextlib.suppress(FileNotFoundError):
-            self._token_file(name).unlink()
+        with contextlib.suppress(OSError):  # best effort: a token file of an older version
+            self._legacy_token_file(name).unlink()
 
 
 # -- instances ------------------------------------------------------------------------
@@ -243,7 +183,6 @@ class InstanceConfig:
     name: str
     install_dir: Path
     workspace_dir: Path
-    bootstrap_file: Path
     web_port: int
     env_file: Path
 
@@ -295,7 +234,6 @@ def load_instance(name: str, root: Path | None = None) -> InstanceConfig:
             name=name,
             install_dir=Path(values["LATEXWS_INSTALL_DIR"]),
             workspace_dir=Path(values["WORKSPACE_DIR"]),
-            bootstrap_file=Path(values["BOOTSTRAP_FILE"]),
             web_port=int(values.get("WEB_PORT", "8080")),
             env_file=env_file,
         )

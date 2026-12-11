@@ -2,7 +2,7 @@
 
 Save algorithm (under the per-project lock):
 
-1. Refuse writes by non-browser principals while the editor has the path dirty or a draft
+1. Refuse writes by non-web clients while the editor has the path dirty or a draft
    exists for it (``409 DIRTY_DOCUMENT``); refuse browser writes from a tab that does not hold
    the active lease (``409 LEASE_CONFLICT``).
 2. Read the current bytes and check the precondition: ``If-Match`` hash (``412`` with
@@ -19,7 +19,7 @@ from __future__ import annotations
 
 from dataclasses import dataclass
 
-from latex_api.domain.auth import PrincipalKind, Requirement, Scope
+from latex_api.domain.clients import ClientKind
 from latex_api.domain.errors import (
     Conflict,
     InvalidInput,
@@ -98,11 +98,6 @@ class DocumentService:
         self._max = max_source_bytes
 
     def get_document(self, ctx: CallContext, project_id: str, path: str) -> DocumentView:
-        self._guard.require(
-            ctx,
-            Requirement(scopes=(Scope.PROJECT_READ,), project_id=project_id),
-            action="document.read",
-        )
         rel = self._fs.normalize(path)
         with self._uow() as uow:
             project = load_project(uow, project_id)
@@ -125,11 +120,7 @@ class DocumentService:
         generation: str | None = None,
         version: int | None = None,
     ) -> SaveResult:
-        principal = self._guard.require(
-            ctx,
-            Requirement(scopes=(Scope.FILES_WRITE,), human=True, project_id=project_id),
-            action="document.write",
-        )
+        client = self._guard.require_human(ctx, action="document.write", project_id=project_id)
         if condition.if_match is None and not condition.create_only:
             raise PreconditionRequired(
                 'Send If-Match: "<diskHash>" to overwrite or If-None-Match: * to create'
@@ -145,8 +136,8 @@ class DocumentService:
         with self._locks.hold(project_id):
             now = self._clock.now()
             with self._uow() as uow:
-                assert_no_pending_edits(uow, principal, project_id, [rel], now)
-                if principal.kind is PrincipalKind.BROWSER:
+                assert_no_pending_edits(uow, client, project_id, [rel], now)
+                if client.kind is ClientKind.WEB:
                     assert_lease_holder(uow, project_id, generation, now)
             current = self._fs.read_file(root, rel, max_bytes=self._max)
             current_hash = sha256_hex(current) if current is not None else None
@@ -184,8 +175,8 @@ class DocumentService:
 
         if generation is not None and version is not None:
             self._drop_confirmed_draft(project_id, rel, generation, version)
-        origin = origin_for(principal)
-        if principal.kind is not PrincipalKind.BROWSER and changed:
+        origin = origin_for(client)
+        if client.kind is not ClientKind.WEB and changed:
             with self._uow(write=True) as uow:
                 self._guard.record(
                     uow,

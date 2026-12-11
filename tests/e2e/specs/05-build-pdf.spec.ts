@@ -35,7 +35,7 @@ async function openBuiltThesis(page: import('@playwright/test').Page, settings: 
 }
 
 test.describe('build and PDF', () => {
-  test('untrusted project: Build asks for trust, then builds and renders a multi-page PDF', async ({ loggedIn: page }) => {
+  test('untrusted project: Build asks for trust, then builds and renders a multi-page PDF', async ({ page }) => {
     const { project } = await fixtureProject('thesis');
     expect(project.trusted).toBe(false);
     await openWorkspace(page, project.id);
@@ -53,7 +53,7 @@ test.describe('build and PDF', () => {
     expect((await api<{ trusted: boolean }>('GET', `/projects/${project.id}`)).trusted).toBe(true);
   });
 
-  test('auto build is coalesced: quick saves never overlap builds and produce fewer builds than saves', async ({ loggedIn: page }) => {
+  test('auto build is coalesced: quick saves never overlap builds and produce fewer builds than saves', async ({ page }) => {
     const { project } = await openBuiltThesis(page, { debounceMs: 300 });
     const baseline = (await listBuilds(project.id)).length;
 
@@ -96,7 +96,7 @@ test.describe('build and PDF', () => {
     await expect(statusBar(page)).toContainText('PDF up to date');
   });
 
-  test('broken edit: error in Problems with file:line, navigates to the line, previous PDF kept, next build clears it', async ({ loggedIn: page }) => {
+  test('broken edit: error in Problems with file:line, navigates to the line, previous PDF kept, next build clears it', async ({ page }) => {
     const { project } = await openBuiltThesis(page);
     const canvasesBefore = await pdfCanvases(page).count();
     expect(canvasesBefore).toBeGreaterThan(0);
@@ -138,7 +138,7 @@ test.describe('build and PDF', () => {
     await expect(statusBar(page)).toContainText('PDF up to date');
   });
 
-  test('cancel stops a long build and leaves no TeX process behind', async ({ loggedIn: page }) => {
+  test('cancel stops a long build and leaves no TeX process behind', async ({ page }) => {
     const { project, dir } = await fixtureProject('thesis', { trusted: true });
     fs.writeFileSync(
       path.join(dir, 'chapters', 'intro.tex'),
@@ -163,7 +163,7 @@ test.describe('build and PDF', () => {
     expect(next.status).toBe('succeeded');
   });
 
-  test('PDF viewer: search, zoom and download', async ({ loggedIn: page }) => {
+  test('PDF viewer: search, zoom and download', async ({ page }) => {
     await openBuiltThesis(page);
     const pane = pdfPane(page);
 

@@ -6,7 +6,7 @@ from latexws_contracts import api as dto
 
 from latex_api import __version__
 
-from ..deps import Ctx, get_container
+from ..deps import get_container
 from ..problems import problem_responses
 
 router = APIRouter(tags=["health"])
@@ -31,11 +31,11 @@ def get_health(request: Request) -> JSONResponse:
     "/doctor",
     operation_id="getDoctor",
     response_model=dto.DoctorResponse,
-    responses=problem_responses(401, 403),
+    responses=problem_responses(),
 )
-def get_doctor(request: Request, ctx: Ctx) -> dto.DoctorResponse:
-    """Admin diagnostics: database, directories, workspace mount, worker and toolchain."""
-    report = get_container(request).health.doctor(ctx)
+def get_doctor(request: Request) -> dto.DoctorResponse:
+    """Diagnostics: database, directories, workspace mount, worker and toolchain (no secrets)."""
+    report = get_container(request).health.doctor()
     return dto.DoctorResponse(
         status=report.status,  # type: ignore[arg-type]
         version=__version__,

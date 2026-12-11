@@ -30,7 +30,7 @@ BID = "22222222-2222-4222-8222-222222222222"
 AID = "33333333-3333-4333-8333-333333333333"
 NOW = "2026-12-10T10:00:00Z"
 HEALTH = {"status": "ok", "version": "0.2.0", "ready": True}
-TOKEN = "lws_SECRETSECRETSECRETSECRETSECRETSECRETSECRET1"
+CLIENT_ID = "0f0e0d0c-0b0a-4908-8706-050403020100"
 
 
 def problem(status: int, code: str, **extra: object) -> httpx.Response:
@@ -126,7 +126,6 @@ def sleeps() -> list[float]:
 @pytest.fixture
 def make(rec: Recorder, sleeps: list[float]) -> Callable[..., LatexwsClient]:
     def _make(**kw: object) -> LatexwsClient:
-        kw.setdefault("token", TOKEN)
         return LatexwsClient(
             "http://127.0.0.1:8080",
             transport=httpx.MockTransport(rec),
@@ -153,21 +152,52 @@ def test_version_policy() -> None:
     assert not versions_compatible("garbage")
 
 
-def test_headers_request_id_and_token_never_in_repr(
+def test_headers_request_id_and_cli_identity_without_credentials(
     rec: Recorder, make: Callable[..., LatexwsClient]
 ) -> None:
     rec.on("GET", "/projects", {"items": [], "nextCursor": None})
     client = make()
     client.list_projects()
     req = rec.calls("GET", "/projects")[0]
-    assert req.headers["authorization"] == f"Bearer {TOKEN}"
+    assert "authorization" not in req.headers and "cookie" not in req.headers
+    assert "origin" not in req.headers  # same-machine client: no Origin, no Sec-Fetch-*
+    assert req.headers["x-latexws-client"] == "cli"
+    assert "x-latexws-client-id" not in req.headers
     assert req.headers["x-request-id"].startswith("lws-")
     assert client.last_request_id == req.headers["x-request-id"]
-    assert TOKEN not in repr(client)
-    assert "authenticated=True" in repr(client)
+    assert "client='cli'" in repr(client)
 
 
-def test_health_is_unauthenticated_and_503_body_is_returned(
+def test_mcp_identity_headers(rec: Recorder, make: Callable[..., LatexwsClient]) -> None:
+    rec.on("GET", "/projects", {"items": [], "nextCursor": None})
+    make(client_kind="mcp", client_label="claude", client_id=CLIENT_ID).list_projects()
+    req = rec.calls("GET", "/projects")[0]
+    assert req.headers["x-latexws-client"] == "mcp"
+    assert req.headers["x-latexws-client-label"] == "claude"
+    assert req.headers["x-latexws-client-id"] == CLIENT_ID
+
+
+def test_unknown_client_kind_is_rejected() -> None:
+    with pytest.raises(ValueError):
+        LatexwsClient("http://127.0.0.1:8080", client_kind="admin")
+
+
+def test_mutations_are_always_json(rec: Recorder, make: Callable[..., LatexwsClient]) -> None:
+    pid2 = "66666666-6666-4666-8666-666666666666"
+    rec.on("POST", f"/projects/{PID}/proposals/{pid2}/reject", httpx.Response(200, json=PROPOSAL))
+    rec.on("PATCH", f"/projects/{PID}/settings", project_json())
+    client = make()
+    client.reject_proposal(PID, pid2)  # body-less POST still declares JSON
+    client.update_project_settings(PID, engine="xelatex")
+    for method, path in (
+        ("POST", f"/projects/{PID}/proposals/{pid2}/reject"),
+        ("PATCH", f"/projects/{PID}/settings"),
+    ):
+        assert rec.calls(method, path)[0].headers["content-type"] == "application/json"
+    assert "content-type" not in rec.calls("GET", "/health")[0].headers
+
+
+def test_health_has_no_credentials_and_503_body_is_returned(
     rec: Recorder, make: Callable[..., LatexwsClient]
 ) -> None:
     rec.on(
@@ -195,7 +225,7 @@ def test_problem_json_becomes_typed_api_error(
     )
     assert err.detail == "detail of PROJECT_NOT_FOUND"
     assert err.extensions == {"extra1": "x"}
-    assert err.is_not_found and not err.is_auth and not err.is_conflict
+    assert err.is_not_found and not err.is_forbidden and not err.is_conflict
 
 
 def test_non_problem_error_bodies_are_still_typed(
@@ -411,7 +441,9 @@ def test_upload_asset_and_directory_are_forms(
     up, mk = rec.calls("POST", f"/projects/{PID}/files")
     assert up.headers["content-type"].startswith("multipart/form-data") and b"\x89PNG" in up.content
     assert b'name="kind"' in up.content and b"asset" in up.content
-    assert mk.content == b"path=fig&kind=directory"
+    # the route only accepts multipart form data (form-urlencoded would be a 415)
+    assert mk.headers["content-type"].startswith("multipart/form-data")
+    assert b'name="kind"' in mk.content and b"directory" in mk.content
 
 
 # -- project resolution -----------------------------------------------------------------
@@ -608,31 +640,6 @@ def test_settings_patch_sends_only_given_keys(
     assert body == {"engine": "xelatex", "rootTex": None}
 
 
-def test_token_creation_roundtrip(rec: Recorder, make: Callable[..., LatexwsClient]) -> None:
-    principal = {
-        "id": "p1",
-        "kind": "mcp",
-        "label": "agent",
-        "projectId": PID,
-        "scopes": ["project:read"],
-        "createdAt": NOW,
-        "expiresAt": NOW,
-        "revokedAt": None,
-    }
-    rec.on("POST", "/tokens", httpx.Response(201, json={"token": "lws_x", "principal": principal}))
-    created = make().create_token(
-        kind="mcp", label="agent", scopes=["project:read"], project_id=PID, ttl_seconds=3600
-    )
-    assert created.token == "lws_x" and created.principal.project_id == PID
-    assert json.loads(rec.calls("POST", "/tokens")[0].content) == {
-        "kind": "mcp",
-        "label": "agent",
-        "scopes": ["project:read"],
-        "projectId": PID,
-        "ttlSeconds": 3600,
-    }
-
-
 # -- git, proposals, bibliography ---------------------------------------------------------------
 
 STATUS = {"repository": True, "branch": "main", "statusToken": "a" * 64, "canCommit": True}
@@ -643,7 +650,6 @@ PROPOSAL = {
     "baseHash": "b" * 64,
     "digest": "c" * 64,
     "status": "pending",
-    "proposerId": "p1",
     "proposerKind": "mcp",
     "proposerLabel": "agent",
     "additions": 1,

@@ -1,3 +1,4 @@
+import { CLIENT_HEADER, CLIENT_KIND } from '@latexws/api-client';
 import type * as PdfJsModule from 'pdfjs-dist';
 import type { PDFDocumentProxy } from 'pdfjs-dist';
 // Worker bundled from node_modules by Vite (no CDN, TRD §6).
@@ -47,8 +48,9 @@ export async function loadCandidatePdf(source: PdfSource, signal?: AbortSignal):
     url: source.url,
     isEvalSupported: false,
     enableXfa: false,
-    // Same-origin cookie auth; Range/206 served by the API (TRD §6).
+    // No credentials exist; Range/206 served by the API (TRD §6). Identify as the web client.
     withCredentials: false,
+    httpHeaders: { [CLIENT_HEADER]: CLIENT_KIND },
     disableAutoFetch: true,
     stopAtErrors: false,
     cMapUrl: PDFJS_ASSETS.cMapUrl,

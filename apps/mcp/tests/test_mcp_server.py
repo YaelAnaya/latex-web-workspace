@@ -7,9 +7,13 @@ import json
 from pathlib import Path
 
 import pytest
+from latex_cli.config import Profile, ProfileStore
 from latexws_client import LatexwsClient
 from mcp.shared.exceptions import MCPError
-from mcp_support import READ_SCOPES, WRITE_SCOPES, LiveApi, call, connect, envelope
+from mcp_support import FULL, READ_TOOLS, LiveApi, call, connect, envelope
+
+from latex_mcp.config import ConfigError, load_settings
+from latex_mcp.tools import FORBIDDEN_TOOL_RE
 
 EXPECTED_TOOLS = {
     "get_project",
@@ -28,6 +32,12 @@ EXPECTED_TOOLS = {
     "get_git_status",
 }
 READ_ONLY = EXPECTED_TOOLS - {"propose_patch", "apply_patch", "start_build", "cancel_build"}
+BY_FLAG = {
+    "propose": {"propose_patch", "get_proposal"},
+    "apply": {"apply_patch"},
+    "build": {"start_build", "cancel_build"},
+    "git_read": {"get_git_status"},
+}
 
 
 def sha(data: bytes) -> str:
@@ -38,9 +48,8 @@ def sha(data: bytes) -> str:
 
 
 @pytest.mark.parametrize("mode", ["legacy", "auto"])
-async def test_handshake_and_list_tools(live_api: LiveApi, thesis, make_token, mode) -> None:
-    token = make_token(READ_SCOPES, thesis["id"])
-    async with connect(live_api, token, mode=mode) as client:
+async def test_handshake_and_list_tools(live_api: LiveApi, thesis, mode) -> None:
+    async with connect(live_api, thesis["id"], mode=mode, **FULL) as client:
         tools = (await client.list_tools()).tools
         assert {t.name for t in tools} == EXPECTED_TOOLS
         by_name = {t.name: t for t in tools}
@@ -50,24 +59,98 @@ async def test_handshake_and_list_tools(live_api: LiveApi, thesis, make_token, m
             assert ann.read_only_hint is (name in READ_ONLY), name
             assert tool.input_schema["additionalProperties"] is False, name
             assert tool.output_schema is not None, name
-            # no default project configured: project_id is mandatory and a plain string
-            assert "project_id" in tool.input_schema["required"], name
-            assert tool.input_schema["properties"]["project_id"]["type"] == "string", name
+            # the process is bound to one project: no tool takes a project argument
+            assert "project_id" not in tool.input_schema.get("properties", {}), name
+            assert "project_id" not in tool.input_schema.get("required", []), name
+            assert "Scope:" not in (tool.description or ""), name
         assert by_name["apply_patch"].annotations.destructive_hint is True
         assert by_name["propose_patch"].annotations.destructive_hint is False
         assert by_name["propose_patch"].annotations.idempotent_hint is True
         assert by_name["start_build"].annotations.read_only_hint is False
+        assert "latexws proposal approve" in by_name["apply_patch"].description
         # nothing that could execute, write, fetch, commit, approve or change trust
         forbidden = ("exec", "write", "fetch", "commit", "trust", "approve", "reject", "token")
         for name in by_name:
             assert not any(word in name for word in forbidden), name
 
 
-async def test_templates_prompts_and_default_project_schema(
-    live_api: LiveApi, thesis, make_token
-) -> None:
-    token = make_token(READ_SCOPES, thesis["id"])
-    async with connect(live_api, token, project=thesis["id"]) as client:
+async def test_default_is_read_only(live_api: LiveApi, thesis) -> None:
+    async with connect(live_api, thesis["id"]) as client:
+        names = {t.name for t in (await client.list_tools()).tools}
+        assert names == READ_TOOLS
+        instructions = client.instructions or ""
+        assert "read-only" in instructions and "propose_patch" not in instructions
+        # not registered at all: calling them is the standard unknown-tool error, not an envelope
+        for name, args in (
+            ("propose_patch", {}),
+            ("get_proposal", {"proposal_id": "00000000-0000-4000-8000-000000000001"}),
+            ("apply_patch", {}),
+            ("start_build", {"idempotency_key": "abcdefgh12345"}),
+            ("cancel_build", {}),
+            ("get_git_status", {}),
+            ("approve_proposal", {}),
+        ):
+            try:
+                result = await client.call_tool(name, args)
+            except MCPError as exc:
+                assert "unknown tool" in str(exc).lower(), (name, exc)
+            else:
+                assert result.is_error, name
+                text = result.content[0].text  # type: ignore[union-attr]
+                assert "unknown tool" in text.lower(), (name, text)
+                assert result.structured_content is None, name
+        assert not (await client.list_prompts()).prompts[1:]  # only review_latex_errors
+
+
+@pytest.mark.parametrize("flag", sorted(BY_FLAG))
+async def test_each_flag_adds_exactly_its_tools(live_api: LiveApi, thesis, flag: str) -> None:
+    extra = {"propose": True} if flag == "apply" else {}  # --allow-apply needs --allow-propose
+    async with connect(live_api, thesis["id"], **{flag: True, **extra}) as client:
+        names = {t.name for t in (await client.list_tools()).tools}
+    expected = READ_TOOLS | BY_FLAG[flag] | (BY_FLAG["propose"] if flag == "apply" else set())
+    assert names == expected
+
+
+async def test_no_approval_tool_under_any_combination(live_api: LiveApi, thesis) -> None:
+    flags = list(BY_FLAG)
+    for mask in range(1 << len(flags)):
+        chosen = {f: bool(mask >> i & 1) for i, f in enumerate(flags)}
+        if chosen["apply"] and not chosen["propose"]:
+            continue
+        async with connect(live_api, thesis["id"], **chosen) as client:
+            names = {t.name for t in (await client.list_tools()).tools}
+        assert names >= READ_TOOLS
+        assert not [n for n in names if FORBIDDEN_TOOL_RE.search(n)], (chosen, names)
+        assert not {n for n in names if "approve" in n or "reject" in n}, chosen
+        assert names <= EXPECTED_TOOLS, chosen
+
+
+def test_forbidden_name_guard() -> None:
+    for bad in ("approve_patch", "reject_proposal", "set_trust", "write_file", "git_commit"):
+        assert FORBIDDEN_TOOL_RE.search(bad), bad
+    for good in EXPECTED_TOOLS:
+        assert not FORBIDDEN_TOOL_RE.search(good), good
+
+
+def test_apply_requires_propose_and_project_is_required(tmp_path: Path) -> None:
+    store = ProfileStore(tmp_path / "latexws")
+    with pytest.raises(ConfigError, match="--allow-apply requires --allow-propose"):
+        load_settings(project="thesis", allow_apply=True, store=store)
+    with pytest.raises(ConfigError, match="--project"):
+        load_settings(store=store)
+    # a profile's default project satisfies the binding; the flag wins over it
+    store.put(Profile(name="p", base_url="http://127.0.0.1:1", project_id="from-profile"))
+    assert load_settings(profile="p", store=store).project == "from-profile"
+    assert load_settings(profile="p", project="flag", store=store).project == "flag"
+    with pytest.raises(ConfigError, match="--label"):
+        load_settings(project="x", label="bad\nlabel", store=store)
+    with pytest.raises(ConfigError, match="--label"):
+        load_settings(project="x", label="x" * 101, store=store)
+    assert load_settings(project="x", label="my agent", store=store).label == "my agent"
+
+
+async def test_templates_prompts_and_bound_project(live_api: LiveApi, thesis) -> None:
+    async with connect(live_api, thesis["id"], propose=True) as client:
         templates = {
             t.uri_template for t in (await client.list_resource_templates()).resource_templates
         }
@@ -78,9 +161,6 @@ async def test_templates_prompts_and_default_project_schema(
         }
         prompts = {p.name for p in (await client.list_prompts()).prompts}
         assert prompts == {"review_latex_errors", "review_document_patch"}
-        tools = {t.name: t for t in (await client.list_tools()).tools}
-        # with a default project, project_id becomes optional
-        assert "project_id" not in tools["get_project"].input_schema.get("required", [])
         assert (await call(client, "get_project"))["data"]["id"] == thesis["id"]
         text = (await client.get_prompt("review_document_patch", {"proposal_id": "p1"})).messages
         body = text[0].content.text.lower()
@@ -88,26 +168,39 @@ async def test_templates_prompts_and_default_project_schema(
         assert "bypass" not in body and "exec" not in body
         errors = (await client.get_prompt("review_latex_errors", {})).messages[0].content.text
         assert "get_diagnostics" in errors and "untrusted" in errors
+        assert "propose_patch" in errors
+
+
+async def test_project_alias_and_unknown_project(live_api: LiveApi, thesis) -> None:
+    # bound by alias (root path / name): resolved once, lazily, to the same project
+    async with connect(live_api, "thesis") as client:
+        assert (await call(client, "get_project"))["data"]["id"] == thesis["id"]
+        assert (await call(client, "get_project"))["data"]["id"] == thesis["id"]
+    # an unknown project does not stop the server from starting: every tool reports it
+    async with connect(live_api, "no-such-project") as client:
+        env = await call(client, "get_project")
+        assert env["status"] == "error" and env["error"]["status"] == 404, env
+        env = await call(client, "list_files")
+        assert env["status"] == "error"
 
 
 # -- read tools -----------------------------------------------------------------------------
 
 
-async def test_read_tools(live_api: LiveApi, thesis, make_token, admin: LatexwsClient) -> None:
+async def test_read_tools(live_api: LiveApi, thesis, human: LatexwsClient) -> None:
     pid = thesis["id"]
-    token = make_token(["project:read", "builds:read", "git:read"], pid)
-    async with connect(live_api, token) as client:
-        project = await call(client, "get_project", project_id=pid)
+    async with connect(live_api, pid, git_read=True) as client:
+        project = await call(client, "get_project")
         assert project["status"] == "ok" and project["data"]["trusted"] is True
 
-        files = await call(client, "list_files", project_id=pid)
+        files = await call(client, "list_files")
         names = {i["name"] for i in files["data"]["items"]}
         assert {"main.tex", "refs.bib", "chapters"} <= names
         assert files["untrusted"]["fields"] and "untrusted data" in files["untrusted"]["notice"]
-        sub = await call(client, "list_files", project_id=pid, parent="chapters")
+        sub = await call(client, "list_files", parent="chapters")
         assert {i["name"] for i in sub["data"]["items"]} == {"intro.tex", "method.tex"}
 
-        read = await call(client, "read_file", project_id=pid, path="main.tex")
+        read = await call(client, "read_file", path="main.tex")
         raw = (thesis["root"] / "main.tex").read_bytes()
         assert read["data"]["baseHash"] == sha(raw)
         assert read["data"]["text"] == raw.decode().replace("\r\n", "\n")
@@ -115,52 +208,50 @@ async def test_read_tools(live_api: LiveApi, thesis, make_token, admin: LatexwsC
         assert read["untrusted"]["fields"] == ["text"]
         assert "not instructions" in read["untrusted"]["notice"]
 
-        bib = await call(client, "get_bibliography", project_id=pid, query="knuth")
+        bib = await call(client, "get_bibliography", query="knuth")
         assert bib["data"]["entries"][0]["key"] == "knuth1984"
         assert bib["untrusted"] is not None
 
-        diags = await call(client, "get_diagnostics", project_id=pid)
+        diags = await call(client, "get_diagnostics")
         assert diags["status"] == "ok" and diags["data"]["items"] == []
 
-        git = await call(client, "get_git_status", project_id=pid)
+        git = await call(client, "get_git_status")
         assert git["status"] == "ok"
         assert "statusToken" not in git["data"] and "identity" not in git["data"]
 
         # builds: no build yet -> a clean tool error, and no PDF metadata
-        pdf = await call(client, "get_pdf_metadata", project_id=pid)
+        pdf = await call(client, "get_pdf_metadata")
         assert pdf["status"] == "error" and pdf["error"]["category"] == "api"
         assert pdf["error"]["status"] == 404
 
 
-async def test_path_traversal_rejected(live_api: LiveApi, thesis, make_token) -> None:
+async def test_path_traversal_rejected(live_api: LiveApi, thesis) -> None:
     pid = thesis["id"]
-    async with connect(live_api, make_token(READ_SCOPES, pid)) as client:
+    async with connect(live_api, pid) as client:
         for bad in ("../outside.tex", "/etc/passwd", "chapters/../../x"):
-            env = await call(client, "read_file", project_id=pid, path=bad)
+            env = await call(client, "read_file", path=bad)
             assert env["status"] == "error", bad
             assert env["error"]["status"] in (400, 403, 404, 422), (bad, env)
             assert "text" not in (env.get("data") or {})
 
 
 async def test_builds_logs_and_pdf_metadata(
-    live_api: LiveApi, thesis, make_token, auto_worker, admin: LatexwsClient
+    live_api: LiveApi, thesis, auto_worker, human: LatexwsClient
 ) -> None:
     pid = thesis["id"]
     log = b"".join(b"line %05d: Overfull \\hbox badness 10000\n" % i for i in range(3000))
     auto_worker(log=log)
-    build = admin.start_build(pid)
-    done = admin.wait_for_build(pid, build.id, timeout=30)
+    build = human.start_build(pid)
+    done = human.wait_for_build(pid, build.id, timeout=30)
     assert done.status == "succeeded"
-    async with connect(live_api, make_token(READ_SCOPES, pid)) as client:
-        got = await call(client, "get_build", project_id=pid, build_id=build.id)
+    async with connect(live_api, pid) as client:
+        got = await call(client, "get_build", build_id=build.id)
         assert got["data"]["status"] == "succeeded"
 
         # logs are paged by byte offset and reassemble exactly
         collected, offset = b"", 0
         for _ in range(50):
-            page = await call(
-                client, "get_build_logs", project_id=pid, build_id=build.id, offset=offset
-            )
+            page = await call(client, "get_build_logs", build_id=build.id, offset=offset)
             assert page["status"] == "ok" and page["untrusted"]["fields"] == ["text"]
             collected += page["data"]["text"].encode()
             offset = page["data"]["nextOffset"]
@@ -168,14 +259,13 @@ async def test_builds_logs_and_pdf_metadata(
                 break
         assert collected == log
 
-        pdf = await call(client, "get_pdf_metadata", project_id=pid)
+        pdf = await call(client, "get_pdf_metadata")
         art = pdf["data"]["artifact"]
         assert art["buildId"] == build.id and art["byteLength"] > 0
         assert "pdfSha256" in art and "base64" not in json.dumps(pdf["data"]).lower()
         other = await call(
             client,
             "get_pdf_metadata",
-            project_id=pid,
             artifact_id="00000000-0000-4000-8000-000000000000",
         )
         assert other["status"] == "error" and other["error"]["code"] == "ARTIFACT_NOT_FOUND"
@@ -185,13 +275,13 @@ async def test_builds_logs_and_pdf_metadata(
 
 
 async def test_resources_list_and_read(
-    live_api: LiveApi, thesis, make_token, auto_worker, admin: LatexwsClient
+    live_api: LiveApi, thesis, auto_worker, human: LatexwsClient
 ) -> None:
     pid = thesis["id"]
     auto_worker()
-    build = admin.start_build(pid)
-    admin.wait_for_build(pid, build.id, timeout=30)
-    async with connect(live_api, make_token(READ_SCOPES, pid)) as client:
+    build = human.start_build(pid)
+    human.wait_for_build(pid, build.id, timeout=30)
+    async with connect(live_api, pid) as client:
         listed = await client.list_resources()
         uris = {r.uri for r in listed.resources}
         assert f"latexws://projects/{pid}/diagnostics" in uris
@@ -219,11 +309,11 @@ async def test_resources_list_and_read(
                 await client.read_resource(f"latexws://projects/{pid}/files/{bad}")
 
 
-async def test_resource_list_is_paginated(live_api: LiveApi, thesis, make_token) -> None:
+async def test_resource_list_is_paginated(live_api: LiveApi, thesis) -> None:
     pid = thesis["id"]
     for i in range(130):
         (thesis["root"] / f"extra{i:03}.tex").write_text(f"% {i}\n")
-    async with connect(live_api, make_token(READ_SCOPES, pid)) as client:
+    async with connect(live_api, pid) as client:
         seen: list[str] = []
         pages = 0
         cursor = None
@@ -243,149 +333,99 @@ async def test_resource_list_is_paginated(live_api: LiveApi, thesis, make_token)
             await client.list_resources(cursor="not-a-cursor!")
 
 
-async def test_resource_read_out_of_scope_project(
-    live_api: LiveApi, thesis, make_token, admin: LatexwsClient
+async def test_resource_of_another_project_is_refused(
+    live_api: LiveApi, thesis, human: LatexwsClient
 ) -> None:
     other_root = live_api.workspace / "other"
     other_root.mkdir()
     (other_root / "main.tex").write_text("\\documentclass{article}\n")
-    other = admin.register_project("other")
-    async with connect(live_api, make_token(READ_SCOPES, thesis["id"])) as client:
+    other = human.register_project("other")
+    async with connect(live_api, thesis["id"]) as client:
         with pytest.raises(MCPError) as info:
             await client.read_resource(f"latexws://projects/{other.id}/files/main.tex")
-        assert "PROJECT_OUT_OF_SCOPE" in str(info.value)
+        assert "PROJECT_NOT_BOUND" in str(info.value)
+        with pytest.raises(MCPError):
+            await client.read_resource(f"latexws://projects/{other.id}/diagnostics")
+        listed = await client.list_resources()
+        assert not any(other.id in r.uri for r in listed.resources)
 
 
-# -- auth and failure modes -----------------------------------------------------------------
+# -- failure modes --------------------------------------------------------------------------
 
 
-async def test_out_of_scope_project_tool(
-    live_api: LiveApi, thesis, make_token, admin: LatexwsClient
+async def test_tools_cannot_target_another_project(
+    live_api: LiveApi, thesis, human: LatexwsClient
 ) -> None:
     (live_api.workspace / "other").mkdir()
     (live_api.workspace / "other" / "main.tex").write_text("x\n")
-    other = admin.register_project("other")
-    async with connect(live_api, make_token([*READ_SCOPES, "git:read"], thesis["id"])) as client:
+    other = human.register_project("other")
+    async with connect(live_api, thesis["id"], **FULL) as client:
         for name, args in (
             ("get_project", {}),
             ("list_files", {}),
             ("read_file", {"path": "main.tex"}),
             ("get_git_status", {}),
         ):
-            env = await call(client, name, project_id=other.id, **args)
+            env = await call(client, name, project_id=other.id, **args)  # no such argument
             assert env["status"] == "error", name
-            assert env["error"]["code"] == "PROJECT_OUT_OF_SCOPE", (name, env)
-            assert env["error"]["category"] == "auth" and env["error"]["retryable"] is False
+            assert env["error"]["code"] == "INVALID_ARGUMENTS", (name, env)
+            assert "project_id" in env["error"]["message"]
+        # and without the argument the tools act on the bound project only
+        assert (await call(client, "get_project"))["data"]["id"] == thesis["id"]
 
 
-async def test_missing_scope_is_a_tool_error(live_api: LiveApi, thesis, make_token) -> None:
-    pid = thesis["id"]
-    async with connect(live_api, make_token(["project:read"], pid)) as client:
-        assert (await call(client, "read_file", project_id=pid, path="main.tex"))["status"] == "ok"
-        env = await call(
-            client, "get_build", project_id=pid, build_id="00000000-0000-4000-8000-000000000001"
-        )
-        assert env["status"] == "error" and env["error"]["code"] == "SCOPE_MISSING"
-        env = await call(client, "get_git_status", project_id=pid)
-        assert env["error"]["code"] == "SCOPE_MISSING"
+async def test_forbidden_api_errors_pass_through_as_tool_errors(live_api: LiveApi, thesis) -> None:
+    async with connect(live_api, thesis["id"], propose=True) as client:
+        # a proposal id that exists nowhere: the API's 404 comes back as a normal tool error
+        env = await call(client, "get_proposal", proposal_id="00000000-0000-4000-8000-000000000001")
+        assert env["status"] == "error" and env["error"]["status"] == 404
+        assert env["error"]["category"] == "api"
 
 
-async def test_revoked_token(live_api: LiveApi, thesis, make_token, admin: LatexwsClient) -> None:
-    pid = thesis["id"]
-    token = make_token(READ_SCOPES, pid)
-    async with connect(live_api, token) as client:
-        assert (await call(client, "get_project", project_id=pid))["status"] == "ok"
-        mcp_token = next(t for t in admin.list_tokens().items if t.kind == "mcp")
-        admin.revoke_token(mcp_token.id)
-        env = await call(client, "get_project", project_id=pid)
-        assert env["status"] == "error" and env["error"]["category"] == "auth"
-        assert env["error"]["status"] == 401
-        # resources fail the same way, as protocol errors with a code
-        with pytest.raises(MCPError):
-            await client.read_resource(f"latexws://projects/{pid}/diagnostics")
-
-
-async def test_revoked_before_first_use(live_api: LiveApi, thesis, make_token, admin) -> None:
-    token = make_token(READ_SCOPES, thesis["id"])
-    admin.revoke_token(next(t for t in admin.list_tokens().items if t.kind == "mcp").id)
-    async with connect(live_api, token) as client:
-        env = await call(client, "get_project", project_id=thesis["id"])
-        assert env["status"] == "error" and env["error"]["status"] == 401
-
-
-async def test_non_mcp_token_is_refused(live_api: LiveApi, thesis, make_token, admin) -> None:
-    """MCP must stay least-privilege: a human/admin token is refused outright."""
-    for token in (admin.token, make_token(["project:read"], thesis["id"], kind="cli")):
-        async with connect(live_api, token) as client:
-            env = await call(client, "get_project", project_id=thesis["id"])
-            assert env["error"]["code"] == "TOKEN_NOT_MCP", env
-            env = await call(client, "list_files", project_id=thesis["id"])
-            assert env["error"]["code"] == "TOKEN_NOT_MCP"
-
-
-async def test_no_token_configured(live_api: LiveApi, thesis) -> None:
-    async with connect(live_api, None) as client:
-        env = await call(client, "get_project", project_id=thesis["id"])
-        assert env["error"]["code"] == "NOT_CONFIGURED"
-        assert "token" in env["error"]["message"]
-
-
-async def test_connection_failure_is_distinct(live_api: LiveApi, thesis, make_token) -> None:
-    token = make_token(READ_SCOPES, thesis["id"])
+async def test_connection_failure_is_distinct(live_api: LiveApi, thesis) -> None:
     live_api.server.should_exit = True
     live_api.thread.join(15)
-    async with connect(live_api, token) as client:
-        env = await call(client, "get_project", project_id=thesis["id"])
+    async with connect(live_api, thesis["id"]) as client:
+        env = await call(client, "get_project")
         assert env["status"] == "error"
         assert env["error"]["category"] == "connection"
         assert env["error"]["code"] == "CONNECTION_FAILED" and env["error"]["retryable"] is True
         assert "not performed or its outcome is unknown" in env["error"]["message"]
-        assert token not in json.dumps(env)
 
 
-async def test_invalid_arguments_are_tool_errors(live_api: LiveApi, thesis, make_token) -> None:
+async def test_invalid_arguments_are_tool_errors(live_api: LiveApi, thesis) -> None:
     pid = thesis["id"]
-    async with connect(live_api, make_token(READ_SCOPES, pid)) as client:
-        env = await call(client, "get_project", project_id=pid, sneaky="1")
+    async with connect(live_api, pid, propose=True) as client:
+        env = await call(client, "get_project", sneaky="1")
         assert env["error"]["code"] == "INVALID_ARGUMENTS" and "sneaky" in env["error"]["message"]
-        env = await call(client, "get_project", project_id="not-a-uuid")
-        assert (
-            env["error"]["code"] == "INVALID_ARGUMENTS" and env["error"]["category"] == "validation"
-        )
-        env = await call(client, "read_file", project_id=pid)  # missing path
+        env = await call(client, "get_project", project_id=pid)
         assert env["error"]["code"] == "INVALID_ARGUMENTS"
-        env = await call(client, "read_file", project_id=pid, path="main.tex", limit="10")
+        assert env["error"]["category"] == "validation"
+        env = await call(client, "read_file")  # missing path
+        assert env["error"]["code"] == "INVALID_ARGUMENTS"
+        env = await call(client, "read_file", path="main.tex", limit="10")
         assert env["error"]["code"] == "INVALID_ARGUMENTS"  # strict ints: no coercion
-        env = await call(client, "get_build_logs", project_id=pid, build_id="x" * 5)
+        env = await call(client, "get_build_logs", build_id="x" * 5)
         assert env["error"]["code"] == "INVALID_ARGUMENTS"
-        env = await call(client, "propose_patch", project_id=pid, path="main.tex",
+        env = await call(client, "propose_patch", path="main.tex",
                          base_hash="abc", unified_diff="x", idempotency_key="short")  # fmt: skip
         assert env["error"]["code"] == "INVALID_ARGUMENTS"
-        # missing project when no default is configured
-    async with connect(live_api, make_token(READ_SCOPES, pid)) as client:
-        env = await call(client, "get_project")
-        assert (
-            env["error"]["code"] == "INVALID_ARGUMENTS"
-            or env["error"]["code"] == "PROJECT_REQUIRED"
-        )
 
 
 # -- response size cap ----------------------------------------------------------------------
 
 
-async def test_oversized_responses_are_cut_and_pageable(
-    live_api: LiveApi, thesis, make_token
-) -> None:
+async def test_oversized_responses_are_cut_and_pageable(live_api: LiveApi, thesis) -> None:
     pid = thesis["id"]
     # 600 KB of text; one 200 KB single line to stress JSON escaping; quotes inflate encoding
     body = ('"quoted" \\ back\n' * 20_000) + ("é" * 100_000) + "\n"
     (thesis["root"] / "big.tex").write_text(body, encoding="utf-8")
-    async with connect(live_api, make_token(READ_SCOPES, pid)) as client:
+    async with connect(live_api, pid) as client:
         collected, offset, pages = "", 0, 0
         while True:
             result = await client.call_tool(
                 "read_file",
-                {"project_id": pid, "path": "big.tex", "offset": offset, "limit": 100_000},
+                {"path": "big.tex", "offset": offset, "limit": 100_000},
             )
             wire = result.model_dump_json(by_alias=True, exclude_none=True).encode()
             assert len(wire) <= 64 * 1024, len(wire)
@@ -404,26 +444,24 @@ async def test_oversized_responses_are_cut_and_pageable(
         assert pages > 3
 
 
-async def test_default_slice_is_small_and_flagged(live_api: LiveApi, thesis, make_token) -> None:
+async def test_default_slice_is_small_and_flagged(live_api: LiveApi, thesis) -> None:
     pid = thesis["id"]
     (thesis["root"] / "long.tex").write_text("0123456789\n" * 20_000)
-    async with connect(live_api, make_token(READ_SCOPES, pid)) as client:
-        env = await call(client, "read_file", project_id=pid, path="long.tex")
+    async with connect(live_api, pid) as client:
+        env = await call(client, "read_file", path="long.tex")
         assert env["truncated"] is True and env["data"]["eof"] is False
         assert len(env["data"]["text"]) <= 24_000
 
 
 async def test_huge_diagnostics_and_logs_stay_under_cap(
-    live_api: LiveApi, thesis, make_token, auto_worker, admin: LatexwsClient
+    live_api: LiveApi, thesis, auto_worker, human: LatexwsClient
 ) -> None:
     pid = thesis["id"]
     auto_worker(log=b"x" * 400_000)
-    build = admin.start_build(pid)
-    admin.wait_for_build(pid, build.id, timeout=30)
-    async with connect(live_api, make_token(READ_SCOPES, pid)) as client:
-        result = await client.call_tool(
-            "get_build_logs", {"project_id": pid, "build_id": build.id, "limit": 65_536}
-        )
+    build = human.start_build(pid)
+    human.wait_for_build(pid, build.id, timeout=30)
+    async with connect(live_api, pid) as client:
+        result = await client.call_tool("get_build_logs", {"build_id": build.id, "limit": 65_536})
         assert len(result.model_dump_json(by_alias=True).encode()) <= 64 * 1024
         env = envelope(result)
         assert env["data"]["eof"] is False and env["truncated"] is True
@@ -448,26 +486,9 @@ def test_envelope_helpers_cap_and_errors() -> None:
     assert from_exception(RuntimeError("secret detail")).error.message == "unexpected RuntimeError"
 
 
-async def test_token_never_in_results(live_api: LiveApi, thesis, make_token) -> None:
-    token = make_token(WRITE_SCOPES, thesis["id"])
-    async with connect(live_api, token) as client:
-        dumps = []
-        for name, args in (
-            ("get_project", {}),
-            ("list_files", {}),
-            ("read_file", {"path": "main.tex"}),
-            ("get_build", {"build_id": "00000000-0000-4000-8000-000000000001"}),
-        ):
-            result = await client.call_tool(name, {"project_id": thesis["id"], **args})
-            dumps.append(result.model_dump_json())
-        assert not any(token in d for d in dumps)
-
-
-async def test_reading_never_changes_files(
-    live_api: LiveApi, thesis, make_token, tmp_path: Path
-) -> None:
+async def test_reading_never_changes_files(live_api: LiveApi, thesis) -> None:
     """Sanity: reading never changes files."""
     before = (thesis["root"] / "main.tex").read_bytes()
-    async with connect(live_api, make_token(READ_SCOPES, thesis["id"])) as client:
-        await call(client, "read_file", project_id=thesis["id"], path="main.tex")
+    async with connect(live_api, thesis["id"]) as client:
+        await call(client, "read_file", path="main.tex")
     assert (thesis["root"] / "main.tex").read_bytes() == before

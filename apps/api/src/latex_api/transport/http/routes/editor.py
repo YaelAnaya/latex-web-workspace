@@ -71,7 +71,7 @@ def _session(state: SessionState) -> dto.SessionState:
     "/projects/{projectId}/lease",
     operation_id="getLease",
     response_model=dto.LeaseStatus,
-    responses=problem_responses(401, 403, 404),
+    responses=problem_responses(403, 404),
 )
 def get_lease(project_id: ProjectId, request: Request, ctx: Ctx) -> dto.LeaseStatus:
     """Whether some tab currently holds the editing lease (the generation is not disclosed)."""
@@ -88,7 +88,7 @@ def get_lease(project_id: ProjectId, request: Request, ctx: Ctx) -> dto.LeaseSta
     "/projects/{projectId}/lease",
     operation_id="acquireLease",
     response_model=dto.Lease,
-    responses=problem_responses(401, 403, 404, 409, 422),
+    responses=problem_responses(403, 404, 409, 422),
 )
 def acquire_lease(
     project_id: ProjectId, body: dto.LeaseAcquireRequest, request: Request, ctx: Ctx
@@ -106,7 +106,7 @@ def acquire_lease(
     "/projects/{projectId}/lease",
     operation_id="renewLease",
     response_model=dto.Lease,
-    responses=problem_responses(401, 403, 404, 409, 422),
+    responses=problem_responses(403, 404, 409, 422),
 )
 def renew_lease(
     project_id: ProjectId, body: dto.LeaseRenewRequest, request: Request, ctx: Ctx
@@ -123,7 +123,7 @@ def renew_lease(
     operation_id="releaseLease",
     status_code=status.HTTP_204_NO_CONTENT,
     response_class=Response,
-    responses=problem_responses(401, 403, 404, 409, 422),
+    responses=problem_responses(403, 404, 409, 422),
 )
 def release_lease(
     project_id: ProjectId, generation: Generation, request: Request, ctx: Ctx
@@ -139,7 +139,7 @@ def release_lease(
     "/projects/{projectId}/drafts",
     operation_id="listDrafts",
     response_model=dto.DraftList,
-    responses=problem_responses(401, 403, 404, 422),
+    responses=problem_responses(403, 404, 422),
 )
 def list_drafts(
     project_id: ProjectId,
@@ -157,7 +157,7 @@ def list_drafts(
     "/projects/{projectId}/drafts",
     operation_id="putDraft",
     response_model=dto.Draft,
-    responses=problem_responses(401, 403, 404, 409, 413, 422),
+    responses=problem_responses(403, 404, 409, 413, 422),
 )
 def put_draft(
     project_id: ProjectId, body: dto.DraftWriteRequest, request: Request, ctx: Ctx
@@ -187,7 +187,7 @@ def put_draft(
     operation_id="deleteDraft",
     status_code=status.HTTP_204_NO_CONTENT,
     response_class=Response,
-    responses=problem_responses(401, 403, 404, 409, 422),
+    responses=problem_responses(403, 404, 409, 422),
 )
 def delete_draft(
     project_id: ProjectId,
@@ -212,7 +212,7 @@ def delete_draft(
     "/projects/{projectId}/session",
     operation_id="getEditorSession",
     response_model=dto.SessionState,
-    responses=problem_responses(401, 403, 404),
+    responses=problem_responses(403, 404),
 )
 def get_session(project_id: ProjectId, request: Request, ctx: Ctx) -> dto.SessionState:
     return _session(get_container(request).recovery.get_session(ctx, str(project_id)))
@@ -222,7 +222,7 @@ def get_session(project_id: ProjectId, request: Request, ctx: Ctx) -> dto.Sessio
     "/projects/{projectId}/session",
     operation_id="putEditorSession",
     response_model=dto.SessionState,
-    responses=problem_responses(401, 403, 404, 413, 422),
+    responses=problem_responses(403, 404, 413, 422),
 )
 def put_session(
     project_id: ProjectId, body: dto.SessionUpdateRequest, request: Request, ctx: Ctx

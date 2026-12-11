@@ -3,14 +3,17 @@
  *
  * PRD evidence:
  *  - FR-18 "an agent can only propose a patch; a human reviews the exact diff and approves it in the UI;
- *    MCP tokens can never approve nor write files directly"
+ *    an MCP client can never approve nor write files directly"
+ *
+ * There is no authentication: the "agent" is a client that declares `X-Latexws-Client: mcp` with a fixed
+ * `X-Latexws-Client-Id`, exactly like the latexws-mcp adapter. The guard rails are best-effort (see ADR-0006).
  *  - FR-18 "applying updates a clean editor tab live (no reload) and never touches a tab with unsaved changes"
  */
 import crypto from 'node:crypto';
 import fs from 'node:fs';
 import path from 'node:path';
 import type { Page } from '@playwright/test';
-import { api, fixtureProject, getDocument, type Project } from '../support/api';
+import { api, fixtureProject, getDocument, MCP_HEADERS, type Project } from '../support/api';
 import { editorTab, editorText, expect, expectClean, expectDirty, openFile, openWorkspace, placeCursor, selectActivity, test } from '../support/fixtures';
 
 interface Proposal {
@@ -24,17 +27,6 @@ interface Proposal {
 
 const OLD_LINE = '\\author{Fixture Author}';
 const NEW_LINE = '\\author{Agent Edited}';
-
-async function mcpToken(project: Project, scopes = ['project:read', 'patches:propose', 'patches:apply']): Promise<string> {
-  const { token } = await api<{ token: string }>('POST', '/tokens', {
-    kind: 'mcp',
-    label: 'e2e agent',
-    scopes,
-    projectId: project.id,
-    ttlSeconds: 3600,
-  });
-  return token;
-}
 
 /** Canonical single-hunk unified diff (3 lines of context) replacing `OLD_LINE` by `NEW_LINE`. */
 function buildDiff(file: string, text: string): string {
@@ -56,13 +48,13 @@ function buildDiff(file: string, text: string): string {
   ].join('\n');
 }
 
-async function propose(project: Project, token: string, file = 'main.tex'): Promise<Proposal> {
+async function propose(project: Project, file = 'main.tex'): Promise<Proposal> {
   const doc = await getDocument(project.id, file);
   return api<Proposal>(
     'POST',
     `/projects/${project.id}/proposals`,
     { path: file, baseHash: doc.diskHash, unifiedDiff: buildDiff(file, doc.text) },
-    { token, headers: { 'Idempotency-Key': crypto.randomUUID() } },
+    { headers: { ...MCP_HEADERS, 'Idempotency-Key': crypto.randomUUID() } },
   );
 }
 
@@ -77,9 +69,8 @@ async function reviewInDialog(page: Page, file: string) {
 }
 
 test.describe('agent proposals', () => {
-  test('propose via MCP token → live badge → review diff → approve in the UI → apply updates the clean tab without reload (FR-18)', async ({ loggedIn: page }) => {
+  test('propose as the MCP client → live badge → review diff → approve in the UI → apply updates the clean tab without reload (FR-18)', async ({ page }) => {
     const { project, dir } = await fixtureProject('thesis', { trusted: true });
-    const token = await mcpToken(project);
     await openWorkspace(page, project.id);
     await openFile(page, 'main.tex');
     await expectClean(page, 'main.tex');
@@ -87,7 +78,7 @@ test.describe('agent proposals', () => {
     await expect(badge(page)).toHaveCount(0);
     await page.evaluate(() => ((window as unknown as { __noReload: number }).__noReload = 1));
 
-    const proposal = await propose(project, token);
+    const proposal = await propose(project);
     expect(proposal.status).toBe('pending');
 
     // Badge follows the proposal.changed event live (no polling by the test, no reload).
@@ -95,8 +86,7 @@ test.describe('agent proposals', () => {
     await expect(page.getByRole('button', { name: /^Agent proposals, 1 pending proposal/ })).toBeVisible();
 
     const dialog = await reviewInDialog(page, 'main.tex');
-    await expect(dialog).toContainText('e2e agent');
-    await expect(dialog).toContainText('MCP');
+    await expect(dialog).toContainText('Agent (MCP) · e2e agent');
     await expect(dialog.getByTestId('proposal-digest')).toHaveText(proposal.digest);
     await expect(dialog.getByTestId('proposal-base-hash')).toHaveText(proposal.baseHash);
     const diff = dialog.getByRole('region', { name: /main\.tex/ });
@@ -105,12 +95,12 @@ test.describe('agent proposals', () => {
     // Nothing is written before approval.
     expect(fs.readFileSync(path.join(dir, 'main.tex'), 'utf8')).toContain(OLD_LINE);
 
-    // An MCP token can never approve (human only), whatever the digest.
+    // An MCP client can never approve (human only), whatever the digest.
     const denied = await api<{ code?: string }>(
       'POST',
       `/projects/${project.id}/proposals/${proposal.id}/approve`,
       { digest: proposal.digest, baseHash: proposal.baseHash },
-      { token, expect: [403] },
+      { headers: MCP_HEADERS, expect: [403] },
     );
     expect(denied.code).toBe('HUMAN_REQUIRED');
 
@@ -121,7 +111,7 @@ test.describe('agent proposals', () => {
     expect(fs.readFileSync(path.join(dir, 'main.tex'), 'utf8')).toContain(OLD_LINE);
 
     // The same agent applies the approved digest.
-    const applied = await api<Proposal & { resultHash: string }>('POST', `/projects/${project.id}/proposals/${proposal.id}/apply`, { digest: proposal.digest }, { token });
+    const applied = await api<Proposal & { resultHash: string }>('POST', `/projects/${project.id}/proposals/${proposal.id}/apply`, { digest: proposal.digest }, { headers: MCP_HEADERS });
     expect(applied.status).toBe('applied');
 
     await expect.poll(() => editorText(page), { timeout: 15_000 }).toContain(NEW_LINE);
@@ -136,42 +126,41 @@ test.describe('agent proposals', () => {
     await expect(dialog.getByRole('status')).toContainText('Applied', { timeout: 15_000 });
   });
 
-  test('MCP tokens cannot write files directly nor approve; the proposer cannot apply before approval (FR-18)', async () => {
+  test('an MCP client cannot write files directly nor approve; the proposer cannot apply before approval (FR-18)', async () => {
     const { project, dir } = await fixtureProject('thesis', { trusted: true });
-    const token = await mcpToken(project);
     const doc = await getDocument(project.id, 'main.tex');
 
-    // No files:write scope: a direct save is refused and nothing changes on disk.
+    // Direct writes are a human operation: a client declaring `mcp` is refused and nothing changes on disk.
     const write = await api<{ code?: string }>(
       'PUT',
       `/projects/${project.id}/document`,
       { path: 'main.tex', text: doc.text.replace(OLD_LINE, NEW_LINE) },
-      { token, headers: { 'If-Match': `"${doc.diskHash}"` }, expect: [401, 403] },
+      { headers: { ...MCP_HEADERS, 'If-Match': `"${doc.diskHash}"` }, expect: [403] },
     );
-    expect(write.code).toBeTruthy();
+    expect(write.code).toBe('HUMAN_REQUIRED');
     expect(fs.readFileSync(path.join(dir, 'main.tex'), 'utf8')).toContain(OLD_LINE);
 
-    // Even holding files:write, an MCP token cannot approve.
-    const wide = await mcpToken(project, ['project:read', 'files:write', 'patches:propose', 'patches:apply']);
-    const proposal = await propose(project, wide);
-    const approve = await api<{ code?: string }>('POST', `/projects/${project.id}/proposals/${proposal.id}/approve`, { digest: proposal.digest, baseHash: proposal.baseHash }, { token: wide, expect: [403] });
+    // It can propose, but not approve or reject.
+    const proposal = await propose(project);
+    const approve = await api<{ code?: string }>('POST', `/projects/${project.id}/proposals/${proposal.id}/approve`, { digest: proposal.digest, baseHash: proposal.baseHash }, { headers: MCP_HEADERS, expect: [403] });
     expect(approve.code).toBe('HUMAN_REQUIRED');
+    const reject = await api<{ code?: string }>('POST', `/projects/${project.id}/proposals/${proposal.id}/reject`, undefined, { headers: MCP_HEADERS, expect: [403] });
+    expect(reject.code).toBe('HUMAN_REQUIRED');
 
     // Applying a pending (unapproved) proposal is refused.
-    const early = await api<{ code?: string }>('POST', `/projects/${project.id}/proposals/${proposal.id}/apply`, { digest: proposal.digest }, { token: wide, expect: [409] });
+    const early = await api<{ code?: string }>('POST', `/projects/${project.id}/proposals/${proposal.id}/apply`, { digest: proposal.digest }, { headers: MCP_HEADERS, expect: [409] });
     expect(early.code).toBeTruthy();
     expect(fs.readFileSync(path.join(dir, 'main.tex'), 'utf8')).toContain(OLD_LINE);
     expect((await api<Proposal>('GET', `/projects/${project.id}/proposals/${proposal.id}`)).status).toBe('pending');
   });
 
-  test('a tab with unsaved changes is never overwritten: apply is refused (DIRTY_DOCUMENT) and the buffer stays untouched (FR-18)', async ({ loggedIn: page }) => {
+  test('a tab with unsaved changes is never overwritten: apply is refused (DIRTY_DOCUMENT) and the buffer stays untouched (FR-18)', async ({ page }) => {
     const { project, dir } = await fixtureProject('thesis', { trusted: true });
-    const token = await mcpToken(project);
     await openWorkspace(page, project.id);
     await openFile(page, 'main.tex');
     await expect.poll(() => editorText(page)).toContain(OLD_LINE);
 
-    const proposal = await propose(project, token);
+    const proposal = await propose(project);
     await expect(badge(page)).toHaveText('1', { timeout: 15_000 });
     const dialog = await reviewInDialog(page, 'main.tex');
     await dialog.getByRole('button', { name: 'Approve' }).click();
@@ -190,7 +179,7 @@ test.describe('agent proposals', () => {
     await expect
       .poll(
         async () => {
-          const res = await api<{ code?: string; status?: string }>('POST', `/projects/${project.id}/proposals/${proposal.id}/apply`, { digest: proposal.digest }, { token, expect: [200, 409] });
+          const res = await api<{ code?: string; status?: string }>('POST', `/projects/${project.id}/proposals/${proposal.id}/apply`, { digest: proposal.digest }, { headers: MCP_HEADERS, expect: [200, 409] });
           return res.code ?? res.status;
         },
         { timeout: 30_000, message: 'apply must be refused while the buffer is dirty' },
@@ -209,7 +198,7 @@ test.describe('agent proposals', () => {
     await expect
       .poll(
         async () => {
-          const res = await api<{ code?: string; status?: string }>('POST', `/projects/${project.id}/proposals/${proposal.id}/apply`, { digest: proposal.digest }, { token, expect: [200, 409] });
+          const res = await api<{ code?: string; status?: string }>('POST', `/projects/${project.id}/proposals/${proposal.id}/apply`, { digest: proposal.digest }, { headers: MCP_HEADERS, expect: [200, 409] });
           return res.code ?? res.status;
         },
         { timeout: 30_000 },

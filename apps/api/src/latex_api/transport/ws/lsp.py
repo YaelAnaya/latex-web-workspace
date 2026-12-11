@@ -1,13 +1,13 @@
 """``WS /api/v1/projects/{projectId}/lsp`` — allowlisted language-server RPC (M3-02).
 
-Authentication mirrors ``WS …/events`` (session cookie + allowed ``Origin``; never a query
-token) but only **browser** sessions are accepted, and only for **trusted** projects:
-bearer (CLI/MCP) tokens get ``BROWSER_REQUIRED`` (4403). Messages follow
-``latexws_contracts.lsp``; anything else is rejected — there is no JSON-RPC passthrough.
+Access mirrors ``WS …/events`` (no authentication, ADR-0006: the handshake needs an allowed
+``Host`` and ``Origin``, so only the app's own pages connect), and only for **trusted**
+projects. Messages follow ``latexws_contracts.lsp``; anything else is rejected — there is no
+JSON-RPC passthrough.
 
-Close codes: 4400 protocol error, 4401 unauthenticated, 4403 forbidden (also when the
-project stops being trusted), 4404 unknown project, 4429 too many open LSP sockets for the
-principal, 1009 message too big, 1013 overloaded (client too slow to read pushes; reconnect
+Close codes: 4400 protocol error, 4403 forbidden (also when the project stops being trusted),
+4404 unknown project, 4429 too many open LSP sockets (global ``ws_max_lsp_connections``),
+1009 message too big, 1013 overloaded (client too slow to read pushes; reconnect
 and re-open documents).
 """
 
@@ -35,18 +35,8 @@ from starlette.concurrency import run_in_threadpool
 
 from latex_api.application.context import CallContext
 from latex_api.application.lsp_service import LspSession
-from latex_api.domain.auth import Principal, PrincipalKind
-from latex_api.domain.errors import (
-    DomainError,
-    Forbidden,
-    NotFound,
-    ServiceUnavailable,
-    Unauthenticated,
-)
+from latex_api.domain.errors import DomainError, Forbidden, NotFound, ServiceUnavailable
 from latex_api.domain.lsp import LspTarget
-
-from ..http.deps import SESSION_COOKIE
-from ..http.middleware import normalize_origin
 
 if TYPE_CHECKING:
     from latex_api.container import Container
@@ -55,7 +45,6 @@ log = logging.getLogger(__name__)
 router = APIRouter()
 
 CLOSE_PROTOCOL = 4400
-CLOSE_UNAUTHENTICATED = 4401
 CLOSE_FORBIDDEN = 4403
 CLOSE_NOT_FOUND = 4404
 CLOSE_TOO_MANY = 4429
@@ -74,37 +63,15 @@ class _Close(Exception):  # noqa: N818
         self.error = error
 
 
-def _authenticate(websocket: WebSocket, container: Container) -> Principal:
-    auth = websocket.headers.get("authorization")
-    if auth is not None:
-        scheme, _, token = auth.partition(" ")
-        if scheme.lower() != "bearer" or not token.strip():
-            raise Unauthenticated("Malformed Authorization header", code="TOKEN_INVALID")
-        # Authenticated so that the denial is attributed/audited by the use case.
-        return container.auth.authenticate(
-            token.strip(), kinds=(PrincipalKind.CLI, PrincipalKind.MCP)
-        )
-    session = websocket.cookies.get(SESSION_COOKIE)
-    if session:
-        origin = websocket.headers.get("origin")
-        if origin is None or normalize_origin(origin) not in container.settings.allowed_origins:
-            raise Forbidden("Origin header required", code="ORIGIN_REQUIRED")
-        return container.auth.authenticate(session, kinds=(PrincipalKind.BROWSER,))
-    raise Unauthenticated("Authentication required", code="AUTH_REQUIRED")
-
-
 def _authorize(
     websocket: WebSocket, container: Container, project_id: str
-) -> tuple[Principal, LspTarget, str]:
-    principal = _authenticate(websocket, container)
-    rid = websocket.scope.get("state", {}).get("request_id", "unknown")
-    target, root_rel = container.lsp.authorize(CallContext(principal, rid), project_id)
-    return principal, target, root_rel
+) -> tuple[LspTarget, str]:
+    state = websocket.scope.get("state", {})
+    ctx = CallContext(client=state.get("client"), request_id=state.get("request_id", "unknown"))
+    return container.lsp.authorize(ctx, project_id)
 
 
 def _close_code(exc: DomainError) -> int:
-    if isinstance(exc, Unauthenticated):
-        return CLOSE_UNAUTHENTICATED
     if isinstance(exc, NotFound):
         return CLOSE_NOT_FOUND
     return CLOSE_FORBIDDEN
@@ -128,26 +95,21 @@ async def project_lsp(websocket: WebSocket, projectId: str) -> None:  # noqa: N8
 
     await websocket.accept()
     try:
-        principal, target, root_rel = await run_in_threadpool(
-            _authorize, websocket, container, project_id
-        )
+        target, root_rel = await run_in_threadpool(_authorize, websocket, container, project_id)
     except ServiceUnavailable as exc:
         await _close_with_error(websocket, CLOSE_OVERLOADED, exc)
         return
-    except (Unauthenticated, Forbidden, NotFound) as exc:
+    except (Forbidden, NotFound) as exc:
         await _close_with_error(websocket, _close_code(exc), exc)
         return
 
     limiter = container.ws_connections
-    slot = f"lsp:{principal.id}"
+    slot = "lsp"
     if not limiter.acquire(slot):
         await _close_with_error(
             websocket,
             CLOSE_TOO_MANY,
-            DomainError(
-                "Too many open language-server connections for this principal",
-                code="TOO_MANY_CONNECTIONS",
-            ),
+            DomainError("Too many open language-server connections", code="TOO_MANY_CONNECTIONS"),
         )
         return
     try:
@@ -212,12 +174,12 @@ async def _supervise(
                 if isinstance(exc, _Close):
                     return exc.code, exc.error
                 return None  # disconnect (or send failure)
-        # Periodic re-check: revocation, expiry, trust removal and unregistration end it.
+        # Periodic re-check: trust removal and unregistration end it.
         try:
             await run_in_threadpool(_authorize, websocket, container, project_id)
         except ServiceUnavailable:
             continue
-        except (Unauthenticated, Forbidden, NotFound) as exc:
+        except (Forbidden, NotFound) as exc:
             return _close_code(exc), exc
 
 

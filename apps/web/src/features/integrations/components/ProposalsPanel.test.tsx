@@ -59,7 +59,7 @@ describe('ProposalsPanel list', () => {
     const { get } = setup();
     const row = await screen.findByRole('button', { name: /Revisar propuesta de «main.tex»/ });
     expect(within(row).getByText('main.tex')).toBeInTheDocument();
-    expect(within(row).getByText('por thesis-agent')).toBeInTheDocument();
+    expect(within(row).getByText('por Agente (MCP) · thesis-agent')).toBeInTheDocument();
     expect(within(row).getByText('Pendiente')).toBeInTheDocument();
     expect(within(row).getByText('+1 −1')).toBeInTheDocument();
     expect(within(row).getByText(/caduca en 1[34]:\d\d/)).toBeInTheDocument();
@@ -92,14 +92,14 @@ describe('ProposalsPanel list', () => {
   });
 
   it('loads the audit activity only when its section is opened', async () => {
-    const event = { id: 1, action: 'proposal.approve', outcome: 'success', principalId: 'u', principalKind: 'browser', principalLabel: 'Ada', requestId: 'r', metadata: {}, createdAt: minutesFromNow(-3) };
+    const event = { id: 1, action: 'proposal.approve', outcome: 'success', clientKind: 'web', clientLabel: 'Ada', requestId: 'r', metadata: {}, createdAt: minutesFromNow(-3) };
     const { user, get } = setup({ activity: [event] });
     await screen.findByText('main.tex');
     expect(callsOf(get).some(([url]) => url === '/api/v1/projects/{projectId}/activity')).toBe(false);
     await user.click(screen.getByRole('button', { name: 'Actividad reciente' }));
     expect(await screen.findByText('proposal.approve')).toBeInTheDocument();
     expect(screen.getByText('Correcto')).toBeInTheDocument();
-    expect(screen.getByText('por Ada')).toBeInTheDocument();
+    expect(screen.getByText('por Web · Ada')).toBeInTheDocument();
   });
 });
 
@@ -133,7 +133,7 @@ describe('ProposalDialog', () => {
 
   it('shows the approved status afterwards and closes the decision buttons', async () => {
     const { user, post, state } = setup();
-    const approved = { ...state.detail, status: 'approved' as const, approvedBy: 'me' };
+    const approved = { ...state.detail, status: 'approved' as const, approvedByKind: 'web' as const, approvedByLabel: null };
     post.mockResolvedValue({ data: approved, response: new Response() } as never);
     const dialog = await openDetail(user);
     await user.click(approveButton(dialog));

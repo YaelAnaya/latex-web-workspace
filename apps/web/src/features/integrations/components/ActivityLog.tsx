@@ -7,6 +7,7 @@ import type { ActivityEvent } from '@/lib/api-contract';
 import { formatDateTime, formatRelativeTime } from '@/lib/format';
 import { cn } from '@/lib/utils';
 import { useActivity } from '../api';
+import { useFormatClient } from '../use-format-client';
 
 const OUTCOMES = new Set(['success', 'denied', 'failure', 'unavailable']);
 
@@ -66,7 +67,8 @@ function ActivityList({ projectId }: { projectId: string }) {
 
 function ActivityRow({ event, language }: { event: ActivityEvent; language: string }) {
   const { t } = useTranslation();
-  const actor = event.principalLabel ?? (event.principalKind ? t(`integrations.proposals.kind.${event.principalKind}`) : t('integrations.activity.system'));
+  const formatClient = useFormatClient();
+  const actor = formatClient(event.clientKind, event.clientLabel) ?? t('integrations.activity.system');
   const outcome = OUTCOMES.has(event.outcome) ? t(`integrations.activity.outcome.${event.outcome as 'success'}`) : event.outcome;
   return (
     <li className="px-3 py-1.5">

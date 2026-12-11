@@ -5,26 +5,25 @@ Usage::
 
     python3 scripts/dev.py            # API on 127.0.0.1:8000 and the worker
     python3 scripts/dev.py --web      # ... plus the Vite dev server on 127.0.0.1:5173
-    python3 scripts/dev.py --no-login # do not bootstrap / print a browser login code
     python3 scripts/dev.py --workspace ~/latex-projects   # projects outside this repository
 
 Everything lives under ``<repo>/.data`` (gitignored): workspace, state, artifacts, the
 spool (requests/results) and the worker scratch (jobs). Put LaTeX projects under
 ``.data/workspace/<name>`` and register them from the UI or the API. ``--workspace PATH``
-moves only the projects directory (state, spool and secrets stay in ``.data``).
+moves only the projects directory (state and spool stay in ``.data``).
 
 ``.data/workspace`` is inside this repository's own Git work tree, and the API refuses
 ``git init`` inside another repository by design; use ``--workspace`` with a directory outside
 any Git repository to try the Git features in development.
 
-While running, press Enter to print a fresh one-time browser login code. Ctrl+C stops every
-child process (SIGTERM to each process group, SIGKILL after a grace period).
+There is no login (ADR-0006): open the printed URL directly. The API listens on 127.0.0.1 only;
+never expose it beyond loopback. Ctrl+C stops every child process (SIGTERM to each process
+group, SIGKILL after a grace period).
 """
 
 from __future__ import annotations
 
 import argparse
-import json
 import os
 import shutil
 import signal
@@ -62,7 +61,6 @@ def spool_env(workspace: Path = DATA / "workspace") -> dict[str, str]:
             "LATEXWS_REQUESTS_DIR": str(DATA / "requests"),
             "LATEXWS_RESULTS_DIR": str(DATA / "results"),
             "LATEXWS_JOBS_DIR": str(DATA / "jobs"),
-            "LATEXWS_BOOTSTRAP_FILE": str(DATA / "secrets" / "bootstrap.secret"),
             "PYTHONUNBUFFERED": "1",
         }
     )
@@ -118,48 +116,12 @@ def wait_healthy(timeout: float = 60.0) -> bool:
     return False
 
 
-def post(path: str, body: dict, token: str | None = None) -> dict:
-    headers = {"Content-Type": "application/json"}
-    if token:
-        headers["Authorization"] = f"Bearer {token}"
-    request = urllib.request.Request(  # noqa: S310 - fixed loopback URL
-        f"{API}{path}", data=json.dumps(body).encode(), headers=headers, method="POST"
-    )
-    with urllib.request.urlopen(request, timeout=10) as resp:  # noqa: S310
-        return json.loads(resp.read())
-
-
-def bootstrap_token() -> str | None:
-    secret_file = DATA / "secrets" / "bootstrap.secret"
-    try:
-        secret = secret_file.read_text().strip()
-        return post("/auth/bootstrap", {"secret": secret, "label": "dev launcher"})["token"]
-    except (OSError, urllib.error.URLError, KeyError, ValueError) as exc:
-        print(f"[dev] bootstrap failed: {exc}", flush=True)
-        return None
-
-
-def print_login(token: str, web: bool) -> None:
-    try:
-        code = post("/auth/browser-codes", {"ttlSeconds": 60}, token)["code"]
-    except (urllib.error.URLError, KeyError, ValueError) as exc:
-        print(f"[dev] could not create a login code: {exc}", flush=True)
-        return
-    where = "http://127.0.0.1:5173/login" if web else "the web UI /login page"
-    print(
-        f"\n[dev] One-time browser login code (60 s): {code}\n"
-        f"[dev] Open {where} and paste it. Press Enter for a new code.\n",
-        flush=True,
-    )
-
-
 def main(argv: list[str] | None = None) -> int:
     parser = argparse.ArgumentParser(
         description=__doc__, formatter_class=argparse.RawTextHelpFormatter
     )
     parser.add_argument("--web", action="store_true", help="also start Vite (pnpm, port 5173)")
     parser.add_argument("--no-worker", action="store_true", help="do not start the build worker")
-    parser.add_argument("--no-login", action="store_true", help="skip bootstrap/login code")
     parser.add_argument(
         "--workspace",
         type=Path,
@@ -197,17 +159,14 @@ def main(argv: list[str] | None = None) -> int:
         else:
             children.append(Child("web", ["pnpm", "--filter", "@latexws/web", "dev"], env))
 
+    web_url = "http://127.0.0.1:5173/" if args.web else "(start with --web for the UI)"
     print(
-        f"\n[dev] API      http://127.0.0.1:8000/api/v1 (docs: /api/v1/docs)\n"
+        f"\n[dev] open     {web_url}  (no login: local, same-origin access only)\n"
+        f"[dev] API      http://127.0.0.1:8000/api/v1 (docs: /api/v1/docs)\n"
         f"[dev] data     {DATA}\n"
-        f"[dev] projects put them under {workspace}\n"
-        f"[dev] secret   {DATA / 'secrets' / 'bootstrap.secret'} "
-        f'(POST /api/v1/auth/bootstrap {{"secret": ...}} -> admin CLI token)\n',
+        f"[dev] projects put them under {workspace}\n",
         flush=True,
     )
-    token = None if args.no_login else bootstrap_token()
-    if token:
-        print_login(token, args.web)
 
     stop = threading.Event()
 
@@ -216,16 +175,6 @@ def main(argv: list[str] | None = None) -> int:
 
     signal.signal(signal.SIGINT, on_signal)
     signal.signal(signal.SIGTERM, on_signal)
-
-    if token and sys.stdin.isatty():
-
-        def read_enter() -> None:
-            for _line in sys.stdin:
-                if stop.is_set():
-                    return
-                print_login(token, args.web)
-
-        threading.Thread(target=read_enter, daemon=True).start()
 
     try:
         while not stop.is_set():

@@ -89,7 +89,7 @@ async function coordsOf(page: Page, needle: string, offset: number): Promise<{ x
 }
 
 test.describe('LSP (trusted project, real TexLab)', () => {
-  test('typing a user macro prefix offers \\thesistitle and accepting inserts it (FR-03)', async ({ loggedIn: page }) => {
+  test('typing a user macro prefix offers \\thesistitle and accepting inserts it (FR-03)', async ({ page }) => {
     await openThesisMain(page);
     await waitTexlabReady(page);
 
@@ -109,7 +109,7 @@ test.describe('LSP (trusted project, real TexLab)', () => {
     await expect(editorTab(page, 'main.tex')).toContainText('Unsaved changes');
   });
 
-  test('Ctrl+Space opens completion explicitly and Enter accepts (FR-03)', async ({ loggedIn: page }) => {
+  test('Ctrl+Space opens completion explicitly and Enter accepts (FR-03)', async ({ page }) => {
     await openThesisMain(page);
     await waitTexlabReady(page);
 
@@ -127,7 +127,7 @@ test.describe('LSP (trusted project, real TexLab)', () => {
     await expect.poll(() => editorText(page)).toContain('\\tableofcontents\n\\thesistitle');
   });
 
-  test('inside \\cite{ the bibliography keys are offered and accepting inserts the key (FR-03)', async ({ loggedIn: page }) => {
+  test('inside \\cite{ the bibliography keys are offered and accepting inserts the key (FR-03)', async ({ page }) => {
     await openThesisMain(page);
     await waitTexlabReady(page);
 
@@ -144,7 +144,7 @@ test.describe('LSP (trusted project, real TexLab)', () => {
     await expect.poll(() => editorText(page)).toMatch(/\\tableofcontents\n\\cite\{lamport1994\}/);
   });
 
-  test('hover on \\ref{sec:intro} shows what TexLab returned, and nothing on plain text (FR-04)', async ({ loggedIn: page }) => {
+  test('hover on \\ref{sec:intro} shows what TexLab returned, and nothing on plain text (FR-04)', async ({ page }) => {
     await openThesisMain(page);
     await waitTexlabReady(page);
 
@@ -165,7 +165,7 @@ test.describe('LSP (trusted project, real TexLab)', () => {
     await expect(hover.locator('a, img, script')).toHaveCount(0);
   });
 
-  test('F12 on \\ref{sec:intro} jumps to the \\label in chapters/intro.tex (FR-05)', async ({ loggedIn: page }) => {
+  test('F12 on \\ref{sec:intro} jumps to the \\label in chapters/intro.tex (FR-05)', async ({ page }) => {
     await openThesisMain(page);
     await waitTexlabReady(page);
 
@@ -179,7 +179,7 @@ test.describe('LSP (trusted project, real TexLab)', () => {
     expect(line).toContain('\\label{sec:intro}');
   });
 
-  test('Shift+F12 on a label lists its references in the references panel (FR-05)', async ({ loggedIn: page }) => {
+  test('Shift+F12 on a label lists its references in the references panel (FR-05)', async ({ page }) => {
     await openThesisMain(page);
     await waitTexlabReady(page);
 
@@ -193,7 +193,7 @@ test.describe('LSP (trusted project, real TexLab)', () => {
     await expect(panel).not.toContainText('No references');
   });
 
-  test('outline shows the sections of the active document, follows unsaved edits and navigates on click (FR-10)', async ({ loggedIn: page }) => {
+  test('outline shows the sections of the active document, follows unsaved edits and navigates on click (FR-10)', async ({ page }) => {
     await openThesisMain(page);
     await waitTexlabReady(page);
     await selectActivity(page, 'Outline');
@@ -229,7 +229,7 @@ test.describe('LSP (trusted project, real TexLab)', () => {
 });
 
 test.describe('LSP (untrusted project)', () => {
-  test('status bar says LSP is disabled, outline is unavailable and no completion popup appears (FR-03/10)', async ({ loggedIn: page }) => {
+  test('status bar says LSP is disabled, outline is unavailable and no completion popup appears (FR-03/10)', async ({ page }) => {
     await openThesisMain(page, false);
     await expect(statusBar(page)).toContainText('LSP disabled — trust the project');
     await expect(statusBar(page)).not.toContainText('TexLab ready');

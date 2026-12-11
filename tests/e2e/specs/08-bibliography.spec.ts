@@ -30,7 +30,7 @@ async function openNewEntryDialog(page: Page): Promise<Locator> {
 }
 
 test.describe('bibliography panel (FR-11)', () => {
-  test('lists the three refs.bib entries with key/author/title/year and search filters', async ({ loggedIn: page }) => {
+  test('lists the three refs.bib entries with key/author/title/year and search filters', async ({ page }) => {
     const { project } = await fixtureProject('thesis', { trusted: true });
     await openWorkspace(page, project.id);
     await selectActivity(page, 'Bibliography');
@@ -69,7 +69,7 @@ test.describe('bibliography panel (FR-11)', () => {
     await expect(entries(page)).toHaveCount(3);
   });
 
-  test('new entries are appended to the refs.bib buffer (escaped, duplicate rejected), cited, saved and built', async ({ loggedIn: page }) => {
+  test('new entries are appended to the refs.bib buffer (escaped, duplicate rejected), cited, saved and built', async ({ page }) => {
     const { project } = await fixtureProject('thesis', { trusted: true });
     const originalBib = (await getDocument(project.id, BIB)).text;
     await openWorkspace(page, project.id);

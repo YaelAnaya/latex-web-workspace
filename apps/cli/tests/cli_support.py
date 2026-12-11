@@ -15,7 +15,6 @@ from pathlib import Path
 from typing import Any
 
 import uvicorn
-from api_helpers import SECRET
 from builds_helpers import FIXTURES, HAVE_TEX, FakeWorker, RealWorker
 from latex_api.config import Settings
 from typer.testing import CliRunner
@@ -25,7 +24,6 @@ from latex_cli.app import app
 __all__ = [
     "FIXTURES",
     "HAVE_TEX",
-    "SECRET",
     "AutoWorker",
     "Cli",
     "LiveApi",
@@ -40,7 +38,6 @@ class LiveApi:
     port: int
     settings: Settings
     workspace: Path
-    secret_file: Path
     server: uvicorn.Server
     thread: threading.Thread
 

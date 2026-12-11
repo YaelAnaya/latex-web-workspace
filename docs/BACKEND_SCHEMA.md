@@ -1,6 +1,6 @@
 # Backend Schema · v0.2.0
 
-Versioned REST contract and WebSocket events, Pydantic models, reference DDL [schema.sql](schema.sql). Alembic migrations and SQLAlchemy 2 repositories to be implemented. Do not expose the DB to CLI/MCP/worker.
+Versioned REST contract and WebSocket events, Pydantic models, reference DDL [schema.sql](schema.sql) (head, after migration `0002_local_access`, see [ADR-0006](adr/ADR-0006-local-no-auth.md)). Alembic migrations and SQLAlchemy 2 repositories to be implemented. Do not expose the DB to CLI/MCP/worker.
 
 ## 1. Data model
 
@@ -16,8 +16,6 @@ erDiagram
   ARTIFACT ||--o| LAST_GOOD_ARTIFACT : selected
   PROJECT ||--o| EDITOR_LEASE : locks
   PROJECT ||--o{ PATCH_PROPOSAL : contains
-  PRINCIPAL ||--o{ PATCH_PROPOSAL : proposes
-  PRINCIPAL ||--o{ AUDIT_EVENT : invokes
 ```
 
 | Entity | Responsibility / constraints |
@@ -27,70 +25,66 @@ erDiagram
 | app_setting | key and JSON validated with a schema per setting |
 | session / session_tab | layout state, viewer, active file, position, order |
 | draft | text, EOL/BOM, base_hash, generation, buffer_version; non-authoritative |
-| build | UUID, project, root, trigger, durable state, idempotency, manifest/log, exit code |
+| build | UUID, project, root, trigger, durable state, `client_id` (client key, nullable) with idempotency `UNIQUE(project_id, client_id, idempotency_key)`, manifest/log, exit code |
 | artifact | PDF/SyncTeX paths (opaque), digest, bytes, server validation; relation per build |
 | last_good_artifact | pointer to the last valid artifact of the same project |
-| principal | kind browser/cli/mcp, token hash, project scope, permissions, TTL/revoke |
-| browser_login_code | one-use hashed code, expiration and transactional consumption |
-| editor_lease | generation and expiration, known dirty paths, holder |
-| patch_proposal | one file, hash, diff, digest, status, approval and expiry |
-| audit_event | action, outcome, actor, project, request ID, metadata without secrets |
+| editor_lease | generation and expiration, known dirty paths; keyed by generation, no principal |
+| patch_proposal | one file, hash, diff, digest, status, approval and expiry; proposer: `client_id TEXT NOT NULL` (client key), `client_kind` (web/cli/mcp), `client_label`; approver: `approved_by_kind`, `approved_by_label`; `UNIQUE(project_id, client_id, idempotency_key)` |
+| audit_event | action, outcome, `client_kind`, `client_label` (self-declared, not an identity), project, request ID, metadata without secrets |
 
-SQLite local volume, WAL, foreign_keys=ON per connection, busy_timeout=5000, single writer/short operations; timestamps UTC RFC3339, UUID text, SHA256 hex. SQLAlchemy session per use case, avoid external I/O inside a transaction; filesystem/DB state reconciled. Migrations and backup with SQLite backup API, do not copy the active DB without WAL. Do not store data in the container's ephemeral layer. The .tex/.bib/assets files and Git remain on the filesystem. Patch approval requires verifying `status=pending`, human principal, digest/hash, TTL; apply CAS transition to `applying`, persist the expected result hash before rename, reconcile on restart against disk hash, mark interrupted if ambiguous. Do not automatically re-run changes after a crash. Audit retention configurable at 30 days, do not delete referenced tokens (revoke), expired proposals purge patch content per policy. Quotas, cleanup and artifact pin in TRD.
+SQLite local volume, WAL, foreign_keys=ON per connection, busy_timeout=5000, single writer/short operations; timestamps UTC RFC3339, UUID text, SHA256 hex. SQLAlchemy session per use case, avoid external I/O inside a transaction; filesystem/DB state reconciled. Migrations and backup with SQLite backup API, do not copy the active DB without WAL. Do not store data in the container's ephemeral layer. The .tex/.bib/assets files and Git remain on the filesystem. Patch approval requires verifying `status=pending`, an approver client key different from the proposer's and not declared `mcp`, digest/hash, TTL; apply CAS transition to `applying`, persist the expected result hash before rename, reconcile on restart against disk hash, mark interrupted if ambiguous. Do not automatically re-run changes after a crash. Audit retention configurable at 30 days, expired proposals purge patch content per policy. Quotas, cleanup and artifact pin in TRD.
+
+Migration `0002_local_access` (down revision `0001_initial`): drops `browser_login_code` and `principal`; renames `build.principal_id` to `client_id`; drops `editor_lease.principal_id`; `patch_proposal.proposer_id` becomes `client_id` plus `client_kind` and `client_label`, and `approved_by` becomes `approved_by_kind` and `approved_by_label`; `audit_event.principal_id` becomes `client_kind` and `client_label`. Data is preserved: kind and label are copied from the old principal and kind `browser` maps to `web`.
 
 ## 2. API conventions
 
-Prefix `/api/v1`, JSON camelCase; UUID strings; relative paths UTF-8 with `/` in body/query (do not interpolate arbitrary paths into URLs); errors `application/problem+json` with `type,title,status,detail,code,requestId,retryable`; no stack traces. Cursor-based lists with `limit` 1..200. Bearer for CLI/MCP, session cookie + CSRF for browser. Strong byte ETag (`"<sha256>"`); `If-Match` required for overwrite, `If-None-Match: *` for create, 428 if missing; 412 hash mismatch, 409 dirty/lease/snapshot conflict, 401/403 auth/scope, 422 input, 429 limit, 503 service offline. PATCH proposal `baseHash` in body. All project endpoints authorize project scope membership. `Idempotency-Key` for POST build/proposal; repeating the payload returns the same object, a different one returns 409. No shell/raw filesystem endpoints.
+Prefix `/api/v1`, JSON camelCase; UUID strings; relative paths UTF-8 with `/` in body/query (do not interpolate arbitrary paths into URLs); errors `application/problem+json` with `type,title,status,detail,code,requestId,retryable`; no stack traces. Cursor-based lists with `limit` 1..200. No authentication; access is limited by the local access guard ([ADR-0006](adr/ADR-0006-local-no-auth.md)): exact `Host` allowlist (400 `HOST_NOT_ALLOWED`), `Origin` and `Sec-Fetch-Site` checks (403 `CROSS_ORIGIN_FORBIDDEN`), no CORS. Mutations (POST/PUT/PATCH/DELETE) must send `Content-Type: application/json`, even without a body, else 415 `UNSUPPORTED_MEDIA_TYPE`; only `POST P/files` for assets may use `multipart/form-data`, and then requires an allowed Origin or neither Origin nor Sec-Fetch-Site. Clients declare themselves with `X-Latexws-Client: web|cli|mcp` (default `web` with an allowed Origin, else `cli`; invalid gives 422 `CLIENT_INVALID`), optional `X-Latexws-Client-Label` (1..100 printable chars) and `X-Latexws-Client-Id` (UUID, one per process; MCP generates it); these are self-declared, for audit/events/UX, not a security control. Strong byte ETag (`"<sha256>"`); `If-Match` required for overwrite, `If-None-Match: *` for create, 428 if missing; 412 hash mismatch, 409 dirty/lease/snapshot conflict, 403 forbidden (`CROSS_ORIGIN_FORBIDDEN`, `HUMAN_REQUIRED`, `BROWSER_REQUIRED`, `SELF_APPROVAL_FORBIDDEN`, `PROPOSAL_CLIENT_MISMATCH`), 415 media type, 422 input (including `CLIENT_INVALID`), 429 limit, 503 service offline. PATCH proposal `baseHash` in body. There is no 401 anywhere. `Idempotency-Key` for POST build/proposal; repeating the payload returns the same object, a different one returns 409. No shell/raw filesystem endpoints.
 
-In tables, `P` = `/api/v1/projects/{projectId}`; `A` = `/api/v1`. `human` means browser session or human CLI (MCP forbidden even if it tries the endpoint directly). 200 response unless indicated.
+In tables, `P` = `/api/v1/projects/{projectId}`; `A` = `/api/v1`. Permission vocabulary: `local` = any client passing the access guard; `human (not mcp)` = refused with 403 `HUMAN_REQUIRED` when the request declares `X-Latexws-Client: mcp`; `web` = requires client kind `web`, else 403 `BROWSER_REQUIRED`; `proposer client` = same client key as the proposer. These are best-effort guard rails on self-declared identity, not a security boundary. 200 response unless indicated.
 
 | Method + route | Input / output | Permission |
 |---|---|---|
-| GET A/health | version and basic readiness | minimal public |
-| GET A/doctor | services and versions (no secrets) | admin |
-| POST A/auth/bootstrap | installation secret → CLI token | host bootstrap |
-| POST A/auth/browser-codes | TTL → code | admin human |
-| POST A/auth/session | code → cookie + CSRF | one use |
-| DELETE A/auth/session | logout | human |
-| POST/GET A/tokens | scopes/project/TTL → token once / metadata | admin human |
-| DELETE A/tokens/{id} | revoke | admin human |
-| GET A/workspace/directories | relative parent, cursor → folders | human |
-| GET/POST A/projects | filters / register or create, template, rootRelativePath → project | list/read or human create |
-| GET P | metadata, revision state | project:read |
-| PATCH P/settings | root, engine, auto, timeout | human write |
-| PUT P/trust | trusted boolean | admin human |
-| DELETE P | unregister, do not delete source | human |
-| GET P/files | parent, cursor → lazy tree | project:read |
-| GET P/document | path → DocumentSnapshot + ETag | project:read |
-| PUT P/document | path, text, eol, bom, optional generation/version + CAS → hash | files:write human |
-| POST P/files | create dir/file/asset (multipart for asset) | human write |
-| POST P/files/rename | from, to, baseHash for files (dirs: manifest hash) | human write |
-| DELETE P/files | path, expected hash/manifest, confirm | human write |
-| GET P/assets | path → safe type and bounded bytes | project:read |
-| GET/PUT P/session | tabs, layout, viewer | browser human |
-| GET/PUT/DELETE P/drafts | versioned draft, path and generation; PUT from another generation while a foreign draft exists → 409 `DRAFT_RECOVERY_PENDING` unless `supersede {generation, version}` names it exactly | browser human |
-| POST/PUT/DELETE P/lease | acquire/renew/release + generation, dirtyPaths | browser human |
-| GET/POST P/builds | list / trigger, root, engine, savedOnly → 202 Build | builds:read / builds:run + trust |
-| GET P/builds/{id} | status, progress, artifact id | builds:read |
-| POST P/builds/{id}/cancel | 202 status | builds:run |
-| GET P/builds/{id}/logs | offset, limit → chunks/nextOffset | builds:read |
-| GET P/diagnostics | source, buildId, path → locations/messages | project:read |
-| GET P/artifacts/latest | latest good + stale | builds:read |
-| GET P/artifacts/{id}/pdf | Range/206, ETag, optional download | builds:read |
-| POST P/artifacts/{id}/sync | forward/inverse + hash → locations/boxes | builds:read |
-| GET P/bibliography | entries and warnings | project:read |
-| GET P/git/status, /git/diff, /git/log | path/staged filters | git:read + trust |
-| POST P/git/init, /git/stage, /git/unstage, /git/commit | base state and typed args | git:write human + trust |
-| GET/POST P/proposals | list / path, baseHash, unified diff → proposal | patches:propose or human review |
-| GET P/proposals/{id} | diff, digest and status | proposer or human |
-| POST P/proposals/{id}/approve | digest/baseHash → approved, TTL | human approve |
-| POST P/proposals/{id}/reject | rejection | human approve |
-| POST P/proposals/{id}/apply | digest → resultHash | patches:apply + approved |
-| GET P/activity | audit metadata | human read |
-| WS P/events | events, reconnect | project:read (filter scopes) |
-| WS P/lsp | allowlisted methods and versions | browser human + trust |
+| GET A/health | version and basic readiness | local |
+| GET A/doctor | services and versions (no secrets) | local (public) |
+| GET A/workspace/directories | relative parent, cursor → folders | local |
+| GET/POST A/projects | filters / register or create, template, rootRelativePath → project | list: local; create: human (not mcp) |
+| GET P | metadata, revision state | local |
+| PATCH P/settings | root, engine, auto, timeout | human (not mcp) |
+| PUT P/trust | trusted boolean | human (not mcp) |
+| DELETE P | unregister, do not delete source | human (not mcp) |
+| GET P/files | parent, cursor → lazy tree | local |
+| GET P/document | path → DocumentSnapshot + ETag | local |
+| PUT P/document | path, text, eol, bom, optional generation/version + CAS → hash | human (not mcp) |
+| POST P/files | create dir/file/asset (multipart for asset) | human (not mcp) |
+| POST P/files/rename | from, to, baseHash for files (dirs: manifest hash) | human (not mcp) |
+| DELETE P/files | path, expected hash/manifest, confirm | human (not mcp) |
+| GET P/assets | path → safe type and bounded bytes | local |
+| GET/PUT P/session | tabs, layout, viewer | web |
+| GET/PUT/DELETE P/drafts | versioned draft, path and generation; PUT from another generation while a foreign draft exists → 409 `DRAFT_RECOVERY_PENDING` unless `supersede {generation, version}` names it exactly | web |
+| POST/PUT/DELETE P/lease | acquire/renew/release + generation, dirtyPaths | web |
+| GET/POST P/builds | list / trigger, root, engine, savedOnly → 202 Build | list: local; trigger: local + trust |
+| GET P/builds/{id} | status, progress, artifact id | local |
+| POST P/builds/{id}/cancel | 202 status | local |
+| GET P/builds/{id}/logs | offset, limit → chunks/nextOffset | local |
+| GET P/diagnostics | source, buildId, path → locations/messages | local |
+| GET P/artifacts/latest | latest good + stale | local |
+| GET P/artifacts/{id}/pdf | Range/206, ETag, optional download | local |
+| POST P/artifacts/{id}/sync | forward/inverse + hash → locations/boxes | local |
+| GET P/bibliography | entries and warnings | local |
+| GET P/git/status, /git/diff, /git/log | path/staged filters | local + trust |
+| POST P/git/init, /git/stage, /git/unstage, /git/commit | base state and typed args | human (not mcp) + trust |
+| GET/POST P/proposals | list / path, baseHash, unified diff → proposal; clients declaring `mcp` see only their own | local |
+| GET P/proposals/{id} | diff, digest and status | local (`mcp`: own only) |
+| POST P/proposals/{id}/approve | digest/baseHash → approved, TTL; approver client key must differ from the proposer's (`SELF_APPROVAL_FORBIDDEN`) | human (not mcp) |
+| POST P/proposals/{id}/reject | rejection | human (not mcp) |
+| POST P/proposals/{id}/apply | digest → resultHash; requires status approved, matching digest, same client key as proposer (`PROPOSAL_CLIENT_MISMATCH`) | proposer client |
+| GET P/activity | audit metadata (clientKind, clientLabel) | local |
+| WS P/events | events, reconnect; allowed `Origin` required, global cap 32 (close 4429) | local (Origin required) |
+| WS P/lsp | allowlisted methods and versions; allowed `Origin` required, global cap 16 (close 4429), trust | web (Origin required) + trust |
 
-Text file create uses PUT with `If-None-Match`; POST files restricted to new directories/assets, no overwrite. `GET /projects` with MCP token returns exclusively the authorized project. `build` validates configured root and engine, not free paths or shell arguments. The bibliography parser for the active buffer may run in the frontend; the API indexes saved disk content.
+Removed with ADR-0006: `/auth/*` (bootstrap, browser codes, session) and `/tokens*`.
+
+Text file create uses PUT with `If-None-Match`; POST files restricted to new directories/assets, no overwrite. `GET /projects` returns all registered projects to any client; the MCP adapter itself is bound to one project with `--project`. `build` validates configured root and engine, not free paths or shell arguments. The bibliography parser for the active buffer may run in the frontend; the API indexes saved disk content.
 
 ## 3. Reference DTO
 
@@ -108,6 +102,8 @@ type SyncRequest = {direction:'forward'; path:string; position:Position; diskHas
 type SyncResult = {kind:'boxes'; boxes:{page:number;x:number;y:number;width:number;height:number}[]} | {kind:'locations'; locations:{path:string;position:Position;diskHash:Hash}[]};
 ```
 
+Client identity DTOs (ADR-0006): `type ClientKind = 'web'|'cli'|'mcp'`; `ProposalSummary` carries `proposerKind`, `proposerLabel`, `approvedByKind`, `approvedByLabel` (all nullable, no proposer id); `ActivityEvent` carries `clientKind` and `clientLabel` (nullable). All are self-declared values, not verified identities.
+
 Inverse requires validating current hash and dirty state of the target before jumping; PDF coordinates without rotation and page 1-based. Do not mix CSS/canvas transforms with PDF units. Build logs offset by byte and truncation marker; decode UTF-8 safely. Patch diffs only one existing text file, limits 64 KiB/2000 lines, no rename/binary/symlink, apply hunks exactly without fuzz, preserve EOL/BOM; the digest covers canonical bytes, path, project and baseHash.
 
 ## 4. Events and LSP
@@ -116,7 +112,7 @@ Inverse requires validating current hash and dirty state of the target before ju
 {"schemaVersion":1,"epoch":"boot-uuid","seq":42,"projectId":"project-uuid","type":"document.changed","data":{"path":"main.tex","diskHash":"sha256","origin":"mcp"}}
 ```
 
-Types: `document.changed`, `file.created`, `file.deleted`, `file.renamed`, `build.status`, `build.log_available`, `artifact.ready`, `diagnostics.updated`, `lsp.status`, `proposal.changed`, `lease.changed`, `git.changed`, `project.changed`. Stream sequence per project and read scope (private events do not generate artificial gaps, or an explicit redaction signal). Ring replay max 1000 per project; `resume` epoch/lastSeq → replay or `resync_required`; GET state to recover. Browser Origin and cookie, token not in query string. Messages limited and heartbeat. Events are not authority for metadata; refetch/invalidate.
+Types: `document.changed`, `file.created`, `file.deleted`, `file.renamed`, `build.status`, `build.log_available`, `artifact.ready`, `diagnostics.updated`, `lsp.status`, `proposal.changed`, `lease.changed`, `git.changed`, `project.changed`. Stream sequence per project. Ring replay max 1000 per project; `resume` epoch/lastSeq → replay or `resync_required`; GET state to recover. Allowed `Origin` required on the WebSocket handshake (no cookies, no tokens); the event stream is not available to clients without an Origin (CLI/MCP poll REST). Event `origin`: `ui` for web, `cli`, `mcp` by declared client kind. Messages limited and heartbeat. Events are not authority for metadata; refetch/invalidate.
 
 LSP WS envelope `requestId`, `method`, `path`, `version`, `params`; server `requestId`, `result/error`, `version`. Allowlist `open`, `change`, `close`, `save`, `complete`, `hover`, `definition`, `references`, `symbols`, `cancel`; map to LSP internally. Do not send arbitrary JSON-RPC or execution. JSON Schema tests, TS codegen and OpenAPI review in CI.
 

@@ -1,12 +1,16 @@
 # LaTeX Web Workspace: personal MVP on Docker Compose, loopback access only.
 # See docs/DOCKER_DEPLOYMENT.md and docs/adr/ADR-0003-docker.md.
 #
-#   copy the block of docs/env.example.md to .env, then set WORKSPACE_DIR and BOOTSTRAP_FILE
+#   copy the block of docs/env.example.md to .env, then set WORKSPACE_DIR
 #   (or let `latexws instance init` generate the equivalent file outside the repository)
-#   docker compose up -d --build
+#   docker compose up -d --build      # then open http://127.0.0.1:8080 (no login)
 #
 # Topology: web (nginx, 127.0.0.1:WEB_PORT) -> api (internal network only); the worker has no
 # network at all and talks to the API only through the requests/results volumes.
+#
+# Access model (ADR-0006): there is no authentication. Safety comes from publishing ONLY the web
+# proxy on loopback plus the API's exact Host/Origin checks. Never publish a port on 0.0.0.0, a
+# LAN address or behind a public reverse proxy: anyone who can reach it controls the workspace.
 
 name: latexws
 
@@ -62,7 +66,6 @@ services:
       LATEXWS_ARTIFACTS_DIR: /artifacts
       LATEXWS_REQUESTS_DIR: /requests
       LATEXWS_RESULTS_DIR: /results
-      LATEXWS_BOOTSTRAP_FILE: /run/secrets/bootstrap
       LATEXWS_TEXLAB_PATH: /usr/local/bin/texlab
       # The proxy forwards the browser's Host and Origin unchanged; both are matched exactly.
       LATEXWS_ALLOWED_HOSTS: 127.0.0.1:${WEB_PORT:-8080},localhost:${WEB_PORT:-8080}
@@ -84,9 +87,6 @@ services:
       - artifacts:/artifacts
       - requests:/requests
       - results:/results:ro
-    secrets:
-      - source: bootstrap
-        target: bootstrap
 
   worker:
     <<: *hardening
@@ -120,7 +120,3 @@ volumes:
   requests: {}
   results: {}
   worker_scratch: {}
-
-secrets:
-  bootstrap:
-    file: ${BOOTSTRAP_FILE:?Set BOOTSTRAP_FILE to the bootstrap secret file (mode 0600, 32+ chars)}

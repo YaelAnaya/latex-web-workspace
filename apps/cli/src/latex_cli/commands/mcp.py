@@ -1,4 +1,9 @@
-"""mcp serve: hand over to the stdio MCP server (separate package, separate milestone)."""
+"""mcp serve: hand over to the stdio MCP server (separate package, ``latexws-mcp``).
+
+The flags are forwarded unchanged; ``latexws-mcp`` validates them (``--project`` is required,
+``--allow-apply`` needs ``--allow-propose``). The flags constrain the agent's tool surface, not
+the machine: an agent with shell access can call the local HTTP API directly (ADR-0006).
+"""
 
 from __future__ import annotations
 
@@ -19,11 +24,41 @@ MCP_EXECUTABLE = "latexws-mcp"
 @command(
     app,
     "serve",
-    help="Run the stdio MCP server (replaces this process with `latexws-mcp`).",
+    help=(
+        "Run the stdio MCP server bound to one project (replaces this process with "
+        "`latexws-mcp`). Read-only unless --allow-* flags are given."
+    ),
     context_settings={"allow_extra_args": True, "ignore_unknown_options": True},
 )
 def serve(
     st: State,
+    project: Annotated[
+        str | None,
+        typer.Option(
+            "--project",
+            help="Project (UUID, name or alias) to bind to; default: the profile's project.",
+        ),
+    ] = None,
+    allow_propose: Annotated[
+        bool, typer.Option("--allow-propose", help="Add propose_patch and get_proposal.")
+    ] = False,
+    allow_apply: Annotated[
+        bool,
+        typer.Option(
+            "--allow-apply",
+            help="Add apply_patch (needs --allow-propose; a human must still approve).",
+        ),
+    ] = False,
+    allow_build: Annotated[
+        bool, typer.Option("--allow-build", help="Add start_build and cancel_build.")
+    ] = False,
+    allow_git_read: Annotated[
+        bool, typer.Option("--allow-git-read", help="Add get_git_status.")
+    ] = False,
+    label: Annotated[
+        str | None,
+        typer.Option("--label", help="Label shown in the activity log (default: latexws-mcp)."),
+    ] = None,
     transport: Annotated[
         str, typer.Option("--transport", help="Only 'stdio' is supported.")
     ] = "stdio",
@@ -43,5 +78,19 @@ def serve(
     argv = [exe, "--profile", st.profile_name, "--transport", "stdio"]
     if st.opts.base_url:
         argv += ["--base-url", st.opts.base_url]
+    if st.opts.timeout:
+        argv += ["--timeout", str(st.opts.timeout)]
+    if project:
+        argv += ["--project", project]
+    if label:
+        argv += ["--label", label]
+    for flag, enabled in (
+        ("--allow-propose", allow_propose),
+        ("--allow-apply", allow_apply),
+        ("--allow-build", allow_build),
+        ("--allow-git-read", allow_git_read),
+    ):
+        if enabled:
+            argv.append(flag)
     argv += list(st.ctx.args if st.ctx else [])
     os.execv(exe, argv)  # noqa: S606 - fixed executable resolved from PATH, no shell

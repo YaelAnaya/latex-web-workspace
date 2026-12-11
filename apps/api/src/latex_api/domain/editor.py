@@ -34,7 +34,6 @@ MAX_SESSION_JSON_BYTES = 16 * 1024
 class EditorLease:
     project_id: str
     generation: str
-    principal_id: str
     expires_at: datetime
     dirty_paths: tuple[str, ...] = ()
 

@@ -34,10 +34,6 @@ class InvalidInput(DomainError):
     default_code = "INVALID_INPUT"
 
 
-class Unauthenticated(DomainError):
-    default_code = "AUTH_REQUIRED"
-
-
 class Forbidden(DomainError):
     default_code = "FORBIDDEN"
 

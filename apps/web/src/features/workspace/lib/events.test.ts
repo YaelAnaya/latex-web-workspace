@@ -108,7 +108,7 @@ describe('ProjectEventsManager', () => {
     expect(builds).toEqual(['build.status', 'artifact.ready']);
   });
 
-  it('stops reconnecting after 4401/4403/4404 and restarts with subscribe after 4400', () => {
+  it('stops reconnecting after 1008/4403/4404 and restarts with subscribe after 4400', () => {
     manager.start();
     sockets.latest().open();
     sockets.latest().receive({ type: 'subscribed', epoch: 'e1', seq: 3 });

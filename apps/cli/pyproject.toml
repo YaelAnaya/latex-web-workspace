@@ -10,10 +10,6 @@ dependencies = [
   "typer>=0.15",
 ]
 
-[project.optional-dependencies]
-# Store tokens in the OS keyring instead of a 0600 file when a backend is available.
-keyring = ["keyring>=25"]
-
 [project.scripts]
 latexws = "latex_cli.app:main"
 

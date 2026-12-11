@@ -52,7 +52,7 @@ def parse_condition(if_match: str | None, if_none_match: str | None) -> WriteCon
     response_model=dto.DocumentSnapshot,
     responses={
         304: {"description": "Not modified (If-None-Match)"},
-        **problem_responses(401, 403, 404, 413, 422, 503),
+        **problem_responses(403, 404, 413, 422, 503),
     },
 )
 def get_document(
@@ -81,7 +81,7 @@ def get_document(
     response_model=dto.DocumentWriteResult,
     responses={
         201: {"model": dto.DocumentWriteResult, "description": "Created (If-None-Match: *)"},
-        **problem_responses(401, 403, 404, 409, 412, 413, 422, 428, 503),
+        **problem_responses(403, 404, 409, 412, 413, 422, 428, 503),
     },
 )
 def put_document(

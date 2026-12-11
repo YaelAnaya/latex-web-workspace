@@ -1,4 +1,4 @@
-import { CSRF_HEADER, type ApiClient } from '@latexws/api-client';
+import { clientHeaders, type ApiClient } from '@latexws/api-client';
 import { queryOptions, useQuery } from '@tanstack/react-query';
 import { api, projectPath } from '@/lib/api';
 import type { Draft, DraftWriteRequest, Lease, LeaseStatus, WorkspaceSessionState, WorkspaceSessionUpdate } from '@/lib/api-contract';
@@ -83,16 +83,13 @@ export function createLeaseApi(projectId: string, client: ApiClient = api): Leas
       await client.typed.DELETE('/api/v1/projects/{projectId}/lease', { params: { path: { projectId }, query: { generation } } });
     },
     releaseOnUnload(generation) {
-      // sendBeacon cannot carry the CSRF header or use DELETE; keepalive fetch can.
-      const token = client.csrf.get();
-      const headers: Record<string, string> = {};
-      if (token) headers[CSRF_HEADER] = token;
+      // sendBeacon cannot carry the client headers or use DELETE; keepalive fetch can.
       try {
         void fetch(`${projectPath(projectId, '/lease')}?${new URLSearchParams({ generation }).toString()}`, {
           method: 'DELETE',
           keepalive: true,
           credentials: 'same-origin',
-          headers,
+          headers: clientHeaders('DELETE'),
         }).catch(() => undefined);
       } catch {
         /* best effort: the lease expires after its TTL anyway */

@@ -1,25 +1,39 @@
-"""Connection settings: the same profile store as the ``latexws`` CLI.
+"""Connection settings and the capability flags of one ``latexws-mcp`` process.
 
-``--profile NAME`` resolves exactly like the CLI (``latex_cli.config.ProfileStore``: profile
-JSON + keyring/0600 token file under the XDG config directory). Differences, on purpose:
+There is no authentication (ADR-0006). What a ``latexws-mcp`` process may do is decided here,
+by command-line flags, and enforced by *not registering* the tools that were not allowed:
 
-* ``LATEXWS_TOKEN`` is **not** honoured. An admin token lingering in the environment of the
-  agent host must never silently replace the least-privilege MCP profile. Use
-  ``LATEXWS_MCP_TOKEN`` to inject an MCP token explicitly (containers, CI).
-* ``LATEXWS_PROJECT`` is not honoured; use ``--project`` or the profile's project.
+* ``--project`` is required: the process is bound to exactly one project; no tool takes a
+  project argument.
+* default = read-only tools; ``--allow-propose``, ``--allow-apply`` (needs ``--allow-propose``),
+  ``--allow-build`` and ``--allow-git-read`` each add their own tools. There is never a tool to
+  approve, reject, trust, write files or commit: approval is a human act in the web UI or with
+  ``latexws proposal approve``.
+
+Honest limitation: these flags constrain the agent's *tool surface*, not the machine. An agent
+that also has shell access can call the local HTTP API directly, exactly as it can edit files on
+disk. The client identity this process sends (``X-Latexws-Client: mcp``, a random per-process
+client id and a label) is self-declared: it feeds audit, UX and best-effort guard rails in the
+API, never a credential.
+
+``--profile NAME`` resolves like the CLI (``latex_cli.config.ProfileStore``: base URL and default
+project, no secrets). ``LATEXWS_PROJECT`` is not honoured; use ``--project`` or the profile's
+project.
 """
 
 from __future__ import annotations
 
 import os
-from dataclasses import dataclass, field
+import re
+from dataclasses import dataclass
 
 from latex_cli.config import DEFAULT_PROFILE, Profile, ProfileStore
 from latexws_client import DEFAULT_BASE_URL
 
-MCP_TOKEN_ENV = "LATEXWS_MCP_TOKEN"  # noqa: S105 - name of an environment variable
 PROFILE_ENV = "LATEXWS_PROFILE"
 BASE_URL_ENV = "LATEXWS_BASE_URL"
+DEFAULT_LABEL = "latexws-mcp"
+_LABEL_RE = re.compile(r"^[\x20-\x7e]{1,100}$")
 
 
 class ConfigError(Exception):
@@ -30,10 +44,19 @@ class ConfigError(Exception):
 class Settings:
     profile_name: str
     base_url: str
-    token: str | None = field(repr=False)  # never printed
-    default_project: str | None = None
+    project: str  # UUID or alias; resolved lazily on first use
+    label: str = DEFAULT_LABEL
+    allow_propose: bool = False
+    allow_apply: bool = False
+    allow_build: bool = False
+    allow_git_read: bool = False
     timeout: float = 30.0
-    profile_scopes: tuple[str, ...] = ()
+
+
+def validate_label(label: str) -> str:
+    if not _LABEL_RE.match(label):
+        raise ConfigError("--label must be 1-100 printable ASCII characters")
+    return label
 
 
 def load_settings(
@@ -41,9 +64,20 @@ def load_settings(
     base_url: str | None = None,
     project: str | None = None,
     *,
+    label: str = DEFAULT_LABEL,
+    allow_propose: bool = False,
+    allow_apply: bool = False,
+    allow_build: bool = False,
+    allow_git_read: bool = False,
     store: ProfileStore | None = None,
     timeout: float = 30.0,
 ) -> Settings:
+    if allow_apply and not allow_propose:
+        raise ConfigError(
+            "--allow-apply requires --allow-propose (a patch can only be applied after "
+            "this server proposed it)"
+        )
+    validate_label(label)
     store = store or ProfileStore()
     try:
         name = profile or os.environ.get(PROFILE_ENV) or store.default_name() or DEFAULT_PROFILE
@@ -57,17 +91,20 @@ def load_settings(
         or (stored.base_url if stored else None)
         or DEFAULT_BASE_URL
     )
-    token = (os.environ.get(MCP_TOKEN_ENV) or "").strip() or None
-    if token is None and stored is not None:
-        try:
-            token = store.get_token(name, stored.token_storage)
-        except Exception:  # noqa: BLE001 - locked keyring etc.; reported as "no token"
-            token = None
+    bound = (project or "").strip() or ((stored.project_id or "").strip() if stored else "")
+    if not bound:
+        raise ConfigError(
+            "no project: pass --project <id|name> (or set a default project on the profile). "
+            "latexws-mcp is bound to exactly one project"
+        )
     return Settings(
         profile_name=name,
         base_url=resolved_url,
-        token=token,
-        default_project=project or (stored.project_id if stored else None),
+        project=bound,
+        label=label,
+        allow_propose=allow_propose,
+        allow_apply=allow_apply,
+        allow_build=allow_build,
+        allow_git_read=allow_git_read,
         timeout=timeout,
-        profile_scopes=tuple(stored.scopes) if stored else (),
     )

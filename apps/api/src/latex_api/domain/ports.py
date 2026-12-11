@@ -7,7 +7,6 @@ from dataclasses import dataclass
 from datetime import datetime
 from typing import Any, Protocol, Self
 
-from .auth import Principal
 from .builds import BuildRepository
 from .editor import DraftRepository, LeaseRepository, SessionRepository
 from .projects import Project, ProjectSettings
@@ -20,9 +19,7 @@ class Clock(Protocol):
 
 class ProjectRepository(Protocol):
     def get(self, project_id: str) -> Project | None: ...
-    def list(
-        self, *, limit: int, after: tuple[datetime, str] | None, only_id: str | None
-    ) -> Sequence[Project]: ...
+    def list(self, *, limit: int, after: tuple[datetime, str] | None) -> Sequence[Project]: ...
     def all_root_keys(self) -> Mapping[str, str]: ...  # root_key -> project id
     def add(self, project: Project) -> None: ...
     def update_settings(self, project_id: str, settings: ProjectSettings) -> None: ...
@@ -30,25 +27,12 @@ class ProjectRepository(Protocol):
     def delete(self, project_id: str) -> bool: ...
 
 
-class PrincipalRepository(Protocol):
-    def get(self, principal_id: str) -> Principal | None: ...
-    def get_by_token_hash(self, token_hash: str) -> Principal | None: ...
-    def add(self, principal: Principal, token_hash: str) -> None: ...
-    def list(self, *, include_revoked: bool, limit: int) -> Sequence[Principal]: ...
-    def revoke(self, principal_id: str, at: datetime) -> bool: ...
-
-
-class LoginCodeRepository(Protocol):
-    def add(self, code_hash: str, expires_at: datetime) -> None: ...
-    def consume(self, code_hash: str, now: datetime) -> bool: ...
-    def purge_expired(self, now: datetime) -> int: ...
-
-
 class AuditRepository(Protocol):
     def add(
         self,
         *,
-        principal_id: str | None,
+        client_kind: str | None,
+        client_label: str | None,
         project_id: str | None,
         action: str,
         outcome: str,
@@ -60,8 +44,6 @@ class AuditRepository(Protocol):
 
 class UnitOfWork(Protocol):
     projects: ProjectRepository
-    principals: PrincipalRepository
-    login_codes: LoginCodeRepository
     audit: AuditRepository
     builds: BuildRepository
     leases: LeaseRepository
@@ -112,12 +94,3 @@ class WorkspaceFilesystem(Protocol):
     def list_directories(
         self, parent: str, *, after: str | None, limit: int
     ) -> tuple[list[DirectoryEntry], bool]: ...
-
-
-class FailureLimiter(Protocol):
-    def blocked(self, key: str) -> bool: ...
-    def record_failure(self, key: str) -> None: ...
-
-
-class BootstrapSecretSource(Protocol):
-    def read(self) -> str | None: ...

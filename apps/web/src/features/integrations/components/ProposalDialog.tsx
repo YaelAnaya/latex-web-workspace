@@ -24,6 +24,7 @@ import { useErrorMessage } from '@/lib/use-error-message';
 import { useApproveProposal, useDiskHash, useProposal, useRejectProposal } from '../api';
 import { canDecide, effectiveStatus, formatCountdown, hasDeadline, PROPOSAL_STATUS, proposalWarnings, remainingMs, type ProposalStatus } from '../lib/proposals';
 import { useBufferInfo } from '../use-buffer-info';
+import { useFormatClient } from '../use-format-client';
 import { useNow } from '../use-now';
 import { ProposalStatusBadge } from './ProposalStatusBadge';
 
@@ -102,8 +103,9 @@ function ProposalReview({ projectId, proposal }: { projectId: string; proposal: 
     reject.mutate(proposal.id);
   };
 
-  const agent = proposal.proposerLabel ?? t('integrations.proposals.unknownAgent');
-  const kind = proposal.proposerKind ? t(`integrations.proposals.kind.${proposal.proposerKind}`) : null;
+  const formatClient = useFormatClient();
+  const proposer = formatClient(proposal.proposerKind, proposal.proposerLabel) ?? t('integrations.proposals.unknownAgent');
+  const approvedBy = formatClient(proposal.approvedByKind, proposal.approvedByLabel);
 
   return (
     <>
@@ -113,11 +115,13 @@ function ProposalReview({ projectId, proposal }: { projectId: string; proposal: 
             <code className="font-mono break-all">{proposal.path}</code>
           </Fact>
           <Fact label={t('integrations.proposals.detail.proposer')}>
-            <span>
-              {agent}
-              {kind && <span className="text-muted-foreground"> · {kind}</span>}
-            </span>
+            <span>{proposer}</span>
           </Fact>
+          {approvedBy && (
+            <Fact label={t('integrations.proposals.detail.approvedBy')}>
+              <span>{approvedBy}</span>
+            </Fact>
+          )}
           <Fact label={t('integrations.proposals.detail.state')}>
             <ProposalStatusBadge status={status} />
           </Fact>

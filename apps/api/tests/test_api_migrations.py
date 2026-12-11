@@ -14,6 +14,7 @@ from latex_api.infrastructure.db.engine import create_sqlite_engine
 from latex_api.infrastructure.db.tables import metadata
 
 SCHEMA_SQL = REPO_ROOT / "docs" / "schema.sql"
+HEAD = "0002_local_access"
 
 
 def _normalize(sql: str) -> str:
@@ -41,9 +42,9 @@ def test_upgrade_reproduces_reference_ddl(engine, tmp_path: Path) -> None:
     reference.executescript(SCHEMA_SQL.read_text())
     migrated = sqlite3.connect(tmp_path / "db.sqlite")
     expected = _master(reference)
-    assert len(expected) == 17  # 14 tables + 3 indexes (autoindexes excluded)
+    assert len(expected) == 15  # 12 tables + 3 indexes (autoindexes excluded)
     assert _master(migrated) == expected
-    assert migrate.current_revision(engine) == migrate.head_revision() == "0001_initial"
+    assert migrate.current_revision(engine) == migrate.head_revision() == HEAD
 
 
 def test_core_tables_match_migrated_columns(engine) -> None:
@@ -84,7 +85,7 @@ def test_downgrade_and_reupgrade(engine) -> None:
     assert set(names) <= {"alembic_version"}
     migrate.upgrade(engine)
     migrate.upgrade(engine)  # idempotent at head
-    assert migrate.current_revision(engine) == "0001_initial"
+    assert migrate.current_revision(engine) == HEAD
 
 
 def test_restart_keeps_data(tmp_path: Path) -> None:
@@ -116,3 +117,156 @@ def test_backup_uses_consistent_copy(engine, tmp_path: Path) -> None:
     assert copy.execute("PRAGMA integrity_check").fetchone() == ("ok",)
     with pytest.raises(FileExistsError):
         backup_database(tmp_path / "db.sqlite", out)
+
+
+# -- 0001 → 0002: principals and login codes go away (ADR-0006) ------------------------------
+
+PID = "11111111-1111-4111-8111-111111111111"
+BUILD = "22222222-2222-4222-8222-222222222222"
+ARTIFACT = "33333333-3333-4333-8333-333333333333"
+PROPOSAL = "44444444-4444-4444-8444-444444444444"
+P_BROWSER, P_CLI, P_MCP = "p-browser", "p-cli", "p-mcp"
+T = "2026-12-10T10:00:00.000000Z"
+
+
+def _seed_v1(conn) -> None:  # noqa: ANN001 - SQLAlchemy connection
+    def sql(statement: str, *params: object) -> None:
+        conn.exec_driver_sql(statement, params)
+
+    sql(
+        "INSERT INTO project VALUES (?, 'paper', 'paper', 'Paper', 1, ?, ?)",
+        PID,
+        T,
+        T,
+    )
+    sql("INSERT INTO project_settings(project_id) VALUES (?)", PID)
+    for pid, kind, label, project in (
+        (P_BROWSER, "browser", "Browser session", None),
+        (P_CLI, "cli", "dev launcher", None),
+        (P_MCP, "mcp", "claude", PID),
+    ):
+        sql(
+            "INSERT INTO principal VALUES (?, ?, ?, ?, ?, '[\"admin\"]', ?, ?, NULL)",
+            pid,
+            kind,
+            label,
+            project,
+            "hash-" + pid,
+            T,
+            T,
+        )
+    sql("INSERT INTO browser_login_code VALUES ('code-hash', ?, NULL)", T)
+    sql(
+        "INSERT INTO build(id, project_id, root_tex, engine, trigger, status, created_at, "
+        "idempotency_key, principal_id, log_truncated) "
+        "VALUES (?, ?, 'main.tex', 'pdflatex', 'mcp', 'succeeded', ?, 'k1', ?, 0)",
+        BUILD,
+        PID,
+        T,
+        P_MCP,
+    )
+    sql(
+        "INSERT INTO artifact VALUES (?, ?, ?, 'pdf-key', NULL, ?, 10, 1, ?)",
+        ARTIFACT,
+        PID,
+        BUILD,
+        "a" * 64,
+        T,
+    )
+    sql("INSERT INTO last_good_artifact VALUES (?, ?)", PID, ARTIFACT)
+    sql("INSERT INTO editor_lease VALUES (?, 'gen-1', ?, ?, '[\"main.tex\"]')", PID, P_BROWSER, T)
+    sql(
+        "INSERT INTO patch_proposal VALUES (?, ?, ?, 'main.tex', ?, '--- a', ?, 'idem', "
+        "'approved', ?, ?, ?, ?, NULL, NULL)",
+        PROPOSAL,
+        PID,
+        P_MCP,
+        "b" * 64,
+        "c" * 64,
+        T,
+        T,
+        P_BROWSER,
+        T,
+    )
+    for i, principal in enumerate((P_CLI, P_BROWSER, None, P_MCP), start=1):
+        sql(
+            "INSERT INTO audit_event(id, principal_id, project_id, action, outcome, request_id, "
+            "metadata_json, created_at) VALUES (?, ?, ?, 'a', 'success', 'r', '{}', ?)",
+            i * 10,
+            principal,
+            PID,
+            T,
+        )
+
+
+def test_upgrade_from_0001_preserves_data(engine) -> None:
+    migrate.upgrade(engine, "0001_initial")
+    with engine.begin() as conn:
+        _seed_v1(conn)
+    migrate.upgrade(engine)
+    assert migrate.current_revision(engine) == HEAD
+    with engine.connect() as conn:
+
+        def rows(statement: str) -> list[tuple]:
+            return [tuple(r) for r in conn.exec_driver_sql(statement)]
+
+        tables = {r[0] for r in rows("SELECT name FROM sqlite_master WHERE type='table'")}
+        assert not {"principal", "browser_login_code"} & tables
+        assert not [t for t in tables if t.startswith("_old_")]
+        # builds keep their artifacts (artifact cascades from build: never rebuilt)
+        assert rows("SELECT id, client_id, idempotency_key, trigger FROM build") == [
+            (BUILD, P_MCP, "k1", "mcp")
+        ]
+        assert rows("SELECT id, build_id FROM artifact") == [(ARTIFACT, BUILD)]
+        assert rows("SELECT artifact_id FROM last_good_artifact") == [(ARTIFACT,)]
+        # the lease keeps its generation and dirty paths, minus the principal
+        assert rows("SELECT * FROM editor_lease") == [(PID, "gen-1", T, '["main.tex"]')]
+        # proposals: proposer/approver kinds and labels copied, browser -> web
+        assert rows(
+            "SELECT id, client_id, client_kind, client_label, status, approved_by_kind, "
+            "approved_by_label, approved_at, patch_digest FROM patch_proposal"
+        ) == [(PROPOSAL, P_MCP, "mcp", "claude", "approved", "web", "Browser session", T, "c" * 64)]
+        # audit rows keep ids (activity cursor) and get the actor's kind/label
+        assert rows("SELECT id, client_kind, client_label FROM audit_event ORDER BY id") == [
+            (10, "cli", "dev launcher"),
+            (20, "web", "Browser session"),
+            (30, None, None),
+            (40, "mcp", "claude"),
+        ]
+        assert conn.exec_driver_sql("PRAGMA foreign_key_check").all() == []
+        assert conn.exec_driver_sql("PRAGMA integrity_check").scalar() == "ok"
+    # new audit rows continue after the preserved ids
+    with engine.begin() as conn:
+        conn.exec_driver_sql(
+            "INSERT INTO audit_event(client_kind, project_id, action, outcome, request_id, "
+            "metadata_json, created_at) VALUES ('cli', ?, 'b', 'success', 'r', '{}', ?)",
+            (PID, T),
+        )
+        assert conn.exec_driver_sql("SELECT max(id) FROM audit_event").scalar() == 41
+
+
+def test_upgraded_database_matches_reference_ddl(engine, tmp_path: Path) -> None:
+    migrate.upgrade(engine, "0001_initial")
+    with engine.begin() as conn:
+        _seed_v1(conn)
+    migrate.upgrade(engine)
+    reference = sqlite3.connect(tmp_path / "ref.sqlite")
+    reference.executescript(SCHEMA_SQL.read_text())
+    assert _master(sqlite3.connect(tmp_path / "db.sqlite")) == _master(reference)
+
+
+def test_downgrade_to_0001_is_lossy_but_consistent(engine) -> None:
+    migrate.upgrade(engine, "0001_initial")
+    with engine.begin() as conn:
+        _seed_v1(conn)
+    migrate.upgrade(engine)
+    migrate.downgrade(engine, "0001_initial")
+    with engine.connect() as conn:
+        assert conn.exec_driver_sql("SELECT count(*) FROM principal").scalar() == 0
+        assert conn.exec_driver_sql("SELECT count(*) FROM patch_proposal").scalar() == 0
+        assert conn.exec_driver_sql("SELECT count(*) FROM editor_lease").scalar() == 0
+        assert conn.exec_driver_sql("SELECT count(*) FROM audit_event").scalar() == 4
+        assert conn.exec_driver_sql("SELECT principal_id FROM build").scalar() == P_MCP
+        assert conn.exec_driver_sql("PRAGMA foreign_key_check").all() == []
+    migrate.upgrade(engine)
+    assert migrate.current_revision(engine) == HEAD

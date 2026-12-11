@@ -89,7 +89,7 @@ export function proposalWarnings({ proposalBaseHash, buffer, diskHash }: Warning
   return warnings;
 }
 
-/** Display name of whoever proposed (the principal may have been deleted). */
-export function proposerName(proposal: Pick<Proposal, 'proposerLabel' | 'proposerKind' | 'proposerId'>): string {
-  return proposal.proposerLabel ?? proposal.proposerId;
+/** Raw label of whoever proposed, falling back to the kind ("mcp") when no label was sent (tooltips). */
+export function proposerName(proposal: Pick<Proposal, 'proposerLabel' | 'proposerKind'>): string {
+  return proposal.proposerLabel ?? proposal.proposerKind ?? '';
 }

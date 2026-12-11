@@ -36,10 +36,13 @@ DEFAULT_ALLOWED_HOSTS = [
     "127.0.0.1:8080",
     "localhost:8080",
 ]
+# The app's own origins (ADR-0006): the Vite dev server (which proxies /api) and the Docker
+# web proxy. A browser request from any other origin is refused; there is no CORS.
 DEFAULT_ALLOWED_ORIGINS = [
     "http://127.0.0.1:5173",
     "http://localhost:5173",
     "http://127.0.0.1:8080",
+    "http://localhost:8080",
 ]
 
 
@@ -60,7 +63,6 @@ class Settings(BaseSettings):
     artifacts_dir: Path = _DATA / "artifacts"
     requests_dir: Path = _DATA / "requests"
     results_dir: Path = _DATA / "results"
-    bootstrap_file: Path = _DATA / "secrets" / "bootstrap.secret"
     allowed_hosts: Annotated[list[str], NoDecode] = Field(
         default_factory=lambda: list(DEFAULT_ALLOWED_HOSTS)
     )
@@ -74,11 +76,10 @@ class Settings(BaseSettings):
     host: str = "127.0.0.1"
     port: int = Field(default=8000, ge=1, le=65535)
     log_level: str = "INFO"
-    session_ttl_seconds: int = Field(default=7 * 24 * 3600, ge=300)
-    bootstrap_token_ttl_seconds: int = Field(default=90 * 24 * 3600, ge=300)
     ws_heartbeat_seconds: float = Field(default=20.0, gt=0)
-    # concurrent event WebSockets and, separately, LSP WebSockets per principal (TRD §8)
-    ws_max_connections_per_principal: int = Field(default=8, ge=1, le=256)
+    # global caps on concurrent event and LSP WebSockets (there are no principals, ADR-0006)
+    ws_max_event_connections: int = Field(default=32, ge=1, le=1024)
+    ws_max_lsp_connections: int = Field(default=16, ge=1, le=256)
     max_body_bytes: int = Field(default=1024 * 1024, ge=1024)
     # builds (M4/M5)
     build_poll_interval: float = Field(default=0.5, gt=0, le=10)

@@ -9,7 +9,7 @@ class ExitCode(IntEnum):
     OK = 0
     FAILURE = 1  # generic failure
     USAGE = 2  # bad flags / arguments / missing confirmation
-    AUTH = 3  # not logged in, token rejected, forbidden
+    FORBIDDEN = 3  # HTTP 403: cross-origin refusal or a client guard rail (HUMAN_REQUIRED ...)
     NOT_FOUND = 4  # project, file, build, artifact ... does not exist
     CONFLICT = 5  # 409/412/428, refusing to overwrite
     BUILD_FAILED = 6  # the build ran and failed

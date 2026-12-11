@@ -13,7 +13,6 @@ import type { components } from '@latexws/api-client';
 type Schemas = components['schemas'];
 
 export type Health = Schemas['HealthResponse'];
-export type SessionInfo = Schemas['SessionResponse'];
 export type Project = Schemas['Project'];
 export type ProjectSettings = Schemas['ProjectSettings'];
 export type ProjectSettingsPatch = Schemas['ProjectSettingsPatch'];
@@ -138,16 +137,12 @@ export type GitCommitResult = Schemas['GitCommitResult'];
 export type GitIdentity = Schemas['GitIdentity'];
 
 
-/* ---------- agent patch proposals, audit activity, API tokens (generated) ---------- */
+/* ---------- agent patch proposals, audit activity (generated) ---------- */
 export type Proposal = Schemas['Proposal'];
 export type ProposalSummary = Schemas['ProposalSummary'];
 export type ProposalList = Schemas['ProposalList'];
 export type ProposalApproveRequest = Schemas['ProposalApproveRequest'];
 export type ActivityEvent = Schemas['ActivityEvent'];
 export type ActivityList = Schemas['ActivityList'];
-export type PrincipalInfo = Schemas['PrincipalInfo'];
-export type TokenCreateRequest = Schemas['TokenCreateRequest'];
-export type TokenCreated = Schemas['TokenCreated'];
-export type TokenList = Schemas['TokenList'];
-export type TokenScope = PrincipalInfo['scopes'][number];
-export type PrincipalKind = PrincipalInfo['kind'];
+/** Self-declared client kind of a proposer / approver / activity actor. */
+export type ClientKind = NonNullable<ProposalSummary['proposerKind']>;

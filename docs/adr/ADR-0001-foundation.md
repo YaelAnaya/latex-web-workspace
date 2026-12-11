@@ -2,6 +2,14 @@
 
 **Status:** accepted · **Date:** 2026-12-10 · **Scope:** `apps/api`, `packages/contracts` (`api.py`, `events.py`, `errors.py`)
 
+> **Superseded in part by [ADR-0006](ADR-0006-local-no-auth.md) (2026-12-11).** Authentication and
+> authorization were removed in favour of a local-only, same-origin access model. Section 3
+> (authentication, tokens, bootstrap, browser login, sessions, CSRF, scopes, audit of auth failures),
+> the credential parts of sections 1, 4, 6 and 7, and the per-principal WebSocket cap under
+> "Consequences" no longer apply. The text below is kept as the historical record; superseded
+> items are marked inline. Everything else (layering, persistence, paths, events, errors, OpenAPI)
+> still holds.
+
 The spec (TRD, BACKEND_SCHEMA, schema.sql, PRD FR-16, DOCKER_DEPLOYMENT) fixes most of the
 foundation. This ADR records the choices made where it is silent. In each case we picked the
 simplest secure option. Anything here can be revisited by a later ADR.
@@ -19,13 +27,16 @@ simplest secure option. Anything here can be revisited by a later ADR.
   by Alembic, and `tables.py` only describes columns for queries. A test checks that both agree.
 - Authorization runs in application use cases through `Guard.require(ctx, Requirement(...))`.
   Transport only authenticates (extracts the principal) and enforces CSRF/Origin for cookies.
+  *(Superseded by ADR-0006: no principal, no `Guard` scopes; `AccessGuardMiddleware` checks Host,
+  Origin and Sec-Fetch-Site, and use cases keep only the best-effort human-operation checks.)*
 
 ## 2. Persistence
 
 - The initial migration `0001_initial` runs the `CREATE` statements of `docs/schema.sql`
   **verbatim**. A test compares the normalized `sqlite_master` of a migrated database with one
   built from `schema.sql`. `PRAGMA foreign_keys` is applied per connection rather than in the
-  migration.
+  migration. (Since ADR-0006, `docs/schema.sql` describes the head revision `0002_local_access`,
+  which drops the principal/login-code tables; the same test now compares head with it.)
 - Every connection sets `foreign_keys=ON`, `busy_timeout=5000` and `journal_mode=WAL`. The
   sqlite3 driver's legacy implicit transactions are disabled (`isolation_level=None`) and
   SQLAlchemy emits `BEGIN` itself. As a result DDL is transactional and write use cases use
@@ -37,26 +48,28 @@ simplest secure option. Anything here can be revisited by a later ADR.
   sqlite3 backup API (`latexws-api backup --output PATH`). The backup writes a temp file, renames
   it, sets mode 0600 and never overwrites an existing file.
 
-## 3. Authentication and authorization
+## 3. Authentication and authorization (superseded by ADR-0006)
+
+Everything in this section was removed by ADR-0006, including the `principal` and `browser_login_code` tables (migration `0002_local_access`). The Host and Origin allowlists survive in a stricter form (exact `Host`, `Origin`, `Sec-Fetch-Site`, JSON content type, no CORS).
 
 | Topic | Decision |
 |---|---|
-| Token format | `lws_` + 256-bit `token_urlsafe` (CLI/MCP). Browser session `lwss_` + 256 bits. Only `SHA-256(token)` is stored, in `principal.token_hash`, and lookup is by hash. Tokens are high-entropy, so an unsalted fast hash is enough. |
+| Token format (superseded) | `lws_` + 256-bit `token_urlsafe` (CLI/MCP). Browser session `lwss_` + 256 bits. Only `SHA-256(token)` is stored, in `principal.token_hash`, and lookup is by hash. Tokens are high-entropy, so an unsalted fast hash is enough. |
 | Credential transport | A bearer token is accepted only for kinds `cli`/`mcp`. The cookie is accepted only for kind `browser`. If both are present, `Authorization` wins. Tokens are never accepted in a query string, for HTTP or WS. |
-| Human / admin | `human` = kind `browser` or `cli`. `admin` = human **and** the `admin` scope. MCP is never human, so human-only endpoints return 403 `HUMAN_REQUIRED` even when the MCP token has the matching scope. |
-| MCP tokens | The DDL already requires a project binding. The `admin` scope is also rejected (`INVALID_SCOPE`). |
-| Token creation | Final review hardening: token administration (`POST/GET /tokens`, `DELETE /tokens/{id}`), browser login codes and `GET /doctor` need an **unbound** admin human; a project-bound token that holds `admin` gets 403 `PROJECT_OUT_OF_SCOPE` and the denial is audited. `POST /tokens` also refuses to grant scopes the caller lacks (403 `SCOPE_ESCALATION`), never lets a bound caller mint outside its project, and rejects `admin` on any project-bound token (422 `INVALID_SCOPE`, as for MCP). |
-| Bootstrap | `POST /auth/bootstrap` compares the request against the secret in `BOOTSTRAP_FILE` with `hmac.compare_digest`. The file is re-read on every call, so rotation needs no restart. A secret shorter than 32 characters, or a missing file, gives 503 `BOOTSTRAP_UNAVAILABLE`. Bootstrap is **repeatable** while the secret file exists, so a host admin can re-login. Failures are rate-limited in process, per client (10 per 60 s per `peer address + hash(User-Agent)`) with a higher global ceiling (100 per 60 s), and audited. On loopback, or behind the reverse proxy, every client shares one peer address, so the User-Agent is the only discriminator and the global ceiling is the real protection; it is a convenience boundary, not a defence against a hostile local process. The result is a `cli` token with all scopes, unbound, TTL 90 days. |
-| Browser login | `POST /auth/browser-codes` (admin human) issues a 160-bit code with TTL 5–60 s (default 60), stored hashed. `POST /auth/session` consumes it with a conditional `UPDATE … WHERE consumed_at IS NULL AND expires_at > now` inside `BEGIN IMMEDIATE`. It requires an allowed `Origin` (login CSRF) and is rate-limited like bootstrap. |
-| Session | `principal(kind=browser)` with all scopes and TTL 7 days. No sliding renewal. Cookie `latexws_session`: `HttpOnly; SameSite=Strict; Path=/api`, plus `Secure` when the request scheme is https. Plain HTTP on loopback is the documented local exception. |
-| CSRF | `X-CSRF-Token` = base64url(HMAC-SHA256(key = session token, msg = `latexws-csrf-v1`)). It is stateless, recomputed from the HttpOnly cookie and compared in constant time. Every cookie-authenticated mutation also needs an `Origin` header that matches the allowlist exactly. `GET /auth/session` (an addition to the spec table) returns the CSRF token again after a page reload and doubles as "who am I". |
-| Origin / Host | **Any** HTTP or WS request that carries an `Origin` outside `ALLOWED_ORIGINS` is rejected (403 `ORIGIN_NOT_ALLOWED`, or WS close 1008 before accept), whatever its authentication. `Host` must exactly match an `ALLOWED_HOSTS` entry (`host:port`, lowercase), including on `/health`, which protects against DNS rebinding. There is no CORS middleware: the SPA is served same-origin through the proxy or Vite. |
-| Logout | `DELETE /auth/session` (human) revokes the calling principal: a browser session or a CLI token. It also clears the cookie. |
-| Bound tokens | A project-bound principal gets 403 `PROJECT_OUT_OF_SCOPE`, not 404, on other projects and on workspace-wide operations. `GET /projects` returns only its own project. |
-| Token TTL | Created tokens default to 30 days, with a range of 60 s to 365 days. Revocation sets `revoked_at`, and the row is kept for audit. |
-| Unregister | `principal.project_id` has `ON DELETE CASCADE`, so unregistering a project deletes the tokens bound to it, which effectively revokes them. |
+| Human / admin (superseded) | `human` = kind `browser` or `cli`. `admin` = human **and** the `admin` scope. MCP is never human, so human-only endpoints return 403 `HUMAN_REQUIRED` even when the MCP token has the matching scope. |
+| MCP tokens (superseded) | The DDL already requires a project binding. The `admin` scope is also rejected (`INVALID_SCOPE`). |
+| Token creation (superseded) | Final review hardening: token administration (`POST/GET /tokens`, `DELETE /tokens/{id}`), browser login codes and `GET /doctor` need an **unbound** admin human; a project-bound token that holds `admin` gets 403 `PROJECT_OUT_OF_SCOPE` and the denial is audited. `POST /tokens` also refuses to grant scopes the caller lacks (403 `SCOPE_ESCALATION`), never lets a bound caller mint outside its project, and rejects `admin` on any project-bound token (422 `INVALID_SCOPE`, as for MCP). |
+| Bootstrap (superseded) | `POST /auth/bootstrap` compares the request against the secret in `BOOTSTRAP_FILE` with `hmac.compare_digest`. The file is re-read on every call, so rotation needs no restart. A secret shorter than 32 characters, or a missing file, gives 503 `BOOTSTRAP_UNAVAILABLE`. Bootstrap is **repeatable** while the secret file exists, so a host admin can re-login. Failures are rate-limited in process, per client (10 per 60 s per `peer address + hash(User-Agent)`) with a higher global ceiling (100 per 60 s), and audited. On loopback, or behind the reverse proxy, every client shares one peer address, so the User-Agent is the only discriminator and the global ceiling is the real protection; it is a convenience boundary, not a defence against a hostile local process. The result is a `cli` token with all scopes, unbound, TTL 90 days. |
+| Browser login (superseded) | `POST /auth/browser-codes` (admin human) issues a 160-bit code with TTL 5–60 s (default 60), stored hashed. `POST /auth/session` consumes it with a conditional `UPDATE … WHERE consumed_at IS NULL AND expires_at > now` inside `BEGIN IMMEDIATE`. It requires an allowed `Origin` (login CSRF) and is rate-limited like bootstrap. |
+| Session (superseded) | `principal(kind=browser)` with all scopes and TTL 7 days. No sliding renewal. Cookie `latexws_session`: `HttpOnly; SameSite=Strict; Path=/api`, plus `Secure` when the request scheme is https. Plain HTTP on loopback is the documented local exception. |
+| CSRF (superseded) | `X-CSRF-Token` = base64url(HMAC-SHA256(key = session token, msg = `latexws-csrf-v1`)). It is stateless, recomputed from the HttpOnly cookie and compared in constant time. Every cookie-authenticated mutation also needs an `Origin` header that matches the allowlist exactly. `GET /auth/session` (an addition to the spec table) returns the CSRF token again after a page reload and doubles as "who am I". |
+| Origin / Host (partly superseded: now `HOST_NOT_ALLOWED` 400 and `CROSS_ORIGIN_FORBIDDEN` 403) | **Any** HTTP or WS request that carries an `Origin` outside `ALLOWED_ORIGINS` is rejected (403 `ORIGIN_NOT_ALLOWED`, or WS close 1008 before accept), whatever its authentication. `Host` must exactly match an `ALLOWED_HOSTS` entry (`host:port`, lowercase), including on `/health`, which protects against DNS rebinding. There is no CORS middleware: the SPA is served same-origin through the proxy or Vite. |
+| Logout (superseded) | `DELETE /auth/session` (human) revokes the calling principal: a browser session or a CLI token. It also clears the cookie. |
+| Bound tokens (superseded) | A project-bound principal gets 403 `PROJECT_OUT_OF_SCOPE`, not 404, on other projects and on workspace-wide operations. `GET /projects` returns only its own project. |
+| Token TTL (superseded) | Created tokens default to 30 days, with a range of 60 s to 365 days. Revocation sets `revoked_at`, and the row is kept for audit. |
+| Unregister (superseded) | `principal.project_id` has `ON DELETE CASCADE`, so unregistering a project deletes the tokens bound to it, which effectively revokes them. |
 
-Endpoint permissions. Where the spec says "human write", we chose the following:
+Endpoint permissions (superseded by ADR-0006: there are no admin, unbound or scope requirements; "human" now means "not declared `mcp`", `GET /doctor` is public). Where the spec said "human write", we chose the following:
 
 | Endpoint | Requirement |
 |---|---|
@@ -69,7 +82,7 @@ Endpoint permissions. Where the spec says "human write", we chose the following:
 | `PATCH /projects/{id}/settings`, `DELETE /projects/{id}` | human + `files:write` (+ binding) |
 | `PUT /projects/{id}/trust` | admin human (+ binding) |
 
-**Audit.** A security-relevant action that succeeds writes its `audit_event` row in the same
+**Audit** (auth-failure auditing superseded; events now record `client_kind` and `client_label`). A security-relevant action that succeeds writes its `audit_event` row in the same
 transaction as the action. Failures and authorization denials are written in a separate
 transaction. Metadata never contains tokens, codes, secrets or document content. Plain 401
 responses on ordinary endpoints are not audited, to avoid noise. Failures on the auth endpoints
@@ -87,7 +100,7 @@ are audited.
   `X-Frame-Options: DENY` and `Cache-Control: no-store` (unless a route sets its own).
 - Logs are JSON lines on stderr. Uvicorn's access log is disabled in favour of our own, which
   never logs query strings. Redaction covers bearer values, `lws_`/`lwss_` tokens, the session
-  cookie, CSRF headers, and `token=`/`secret=`/`password=` pairs. It also covers any log extra
+  cookie, CSRF headers, and `token=`/`secret=`/`password=` pairs (those credentials no longer exist; redaction is harmless and stays). It also covers any log extra
   whose key looks sensitive.
 - The default request body limit is 1 MiB (`LATEXWS_MAX_BODY_BYTES`). Asset uploads (M2-02) will
   need a per-route override.
@@ -138,9 +151,9 @@ are audited.
   every `LATEXWS_WS_HEARTBEAT_SECONDS` (default 20 s) and `pong` in answer to `ping`. Client
   messages are capped at 4 KiB.
 - Close codes: 1008 for Host or Origin rejection (before accept). After accept, the server sends
-  `{type:"error",code}` and closes with 4401 (unauthenticated), 4403 (forbidden), 4404 (unknown
-  project) or 4400 (protocol). Credentials are re-checked on every heartbeat, so a revoked or
-  expired token ends the stream. A slow consumer whose queue passes 1000 events gets
+  `{type:"error",code}` and closes with 4401 (unauthenticated, superseded: never sent), 4403 (forbidden), 4404 (unknown
+  project) or 4400 (protocol). *(Superseded by ADR-0006: credentials no longer exist, so there is no
+  per-heartbeat re-check; the handshake requires an allowed `Origin`.)* A slow consumer whose queue passes 1000 events gets
   `resync_required`. The stream closes after `project.changed {change:"unregistered"}`.
 - `project.changed.data.change` takes one of: `created`, `registered`, `settings`, `trust`,
   `unregistered`.
@@ -149,9 +162,9 @@ are audited.
 
 - All settings use the `LATEXWS_` env prefix. List settings accept JSON or comma-separated
   values. Paths default to `<repo>/.data/{workspace,state,artifacts,requests,results}` and
-  `.data/secrets/bootstrap.secret` (gitignored). The database is `STATE_DIR/latexws.sqlite`.
+  `.data/secrets/bootstrap.secret` (gitignored; superseded, no secret exists any more). The database is `STATE_DIR/latexws.sqlite`.
 - `DEV_MODE=true` creates `.data/workspace` and `.data/results`, and writes a random bootstrap
-  secret (mode 0600) when the file is missing. It also serves `/api/v1/docs`. Outside dev mode the
+  secret (mode 0600) when the file is missing. It also serves `/api/v1/docs`. (The random bootstrap secret is superseded by ADR-0006.) Outside dev mode the
   API only creates `state`, `artifacts` and `requests`, the volumes it owns read-write.
 - Default `ALLOWED_HOSTS` are `127.0.0.1` and `localhost` on ports `8000`, `5173` and `8080`.
   Default `ALLOWED_ORIGINS` are `http://127.0.0.1:5173`, `http://localhost:5173` and
@@ -174,7 +187,8 @@ are audited.
 
 - WebSockets: each principal may hold at most 8 event sockets and 8 LSP sockets
   (`LATEXWS_WS_MAX_CONNECTIONS_PER_PRINCIPAL`); the next one is closed with 4429
-  `TOO_MANY_CONNECTIONS` (TRD §8 "limit connections").
+  `TOO_MANY_CONNECTIONS` (TRD §8 "limit connections"). *(Superseded by ADR-0006: global caps
+  `LATEXWS_WS_MAX_EVENT_CONNECTIONS` = 32 and `LATEXWS_WS_MAX_LSP_CONNECTIONS` = 16.)*
 - TexLab can read files outside the project that a document includes (`\input{../x}`,
   `\bibliography{/abs}`), and completion may show labels or keys taken from them. The mapping layer
   never returns their locations or contents (locations outside the root are dropped) and drops
@@ -182,9 +196,9 @@ are audited.
   carry no location cannot be attributed to a file, so their *labels* may still appear. Closing
   this fully needs TexLab to be sandboxed (read-only mount of the project only), which is out of
   scope.
-- The rate limiter and event ring live in memory and reset on restart. That is acceptable
+- The rate limiter (auth rate limiting is superseded by ADR-0006) and event ring live in memory and reset on restart. That is acceptable
   because the API runs as a single process (TRD ADR-02).
-- `Secure` cookies behind a TLS proxy depend on uvicorn trusting `X-Forwarded-Proto` from that
+- *(Superseded: there are no cookies.)* `Secure` cookies behind a TLS proxy depend on uvicorn trusting `X-Forwarded-Proto` from that
   proxy (`--forwarded-allow-ips`). Remote or TLS deployment is out of MVP scope.
 - `pydantic` response models with defaults appear as optional in OpenAPI. If TS ergonomics
   suffer, revisit with serialization-mode schemas.

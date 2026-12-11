@@ -2,7 +2,7 @@
   "openapi": "3.1.0",
   "info": {
     "title": "LaTeX Web Workspace API",
-    "description": "Local-first LaTeX workspace API.\n\n**Authentication.** CLI/MCP clients send `Authorization: Bearer <token>`. Browsers use the\nHttpOnly `latexws_session` cookie obtained from `POST /api/v1/auth/session`; every\ncookie-authenticated mutation must also send `X-CSRF-Token` (from the session response)\nand an allowed `Origin`. Tokens are never accepted in query strings.\n\n**Errors** are `application/problem+json` (RFC 9457) with `code`, `requestId` and `retryable`.\n\n**Events.** `WS /api/v1/projects/{projectId}/events` (see `latexws_contracts.events`).\n",
+    "description": "Local-first LaTeX workspace API.\n\n**Access (no authentication, ADR-0006).** The API is reachable only on loopback and from the\napp's own origin. Every request needs an allowed `Host`; a request carrying `Origin` must come\nfrom an allowed origin and `Sec-Fetch-Site` (when sent) must be `same-origin` or `none`\n(403 `CROSS_ORIGIN_FORBIDDEN`); requests that change state must be\n`Content-Type: application/json` (415 `UNSUPPORTED_MEDIA_TYPE`; multipart only for asset\nuploads). No CORS headers are ever sent. Requests without `Origin` (CLI, MCP adapter, curl) are\naccepted: any local process of the user can use the API.\n\n**Client identity (self-declared; audit/UX only, not a security control).** Optional headers\n`X-Latexws-Client: web|cli|mcp` (default `web` with an `Origin`, else `cli`),\n`X-Latexws-Client-Label` (1-100 printable characters) and `X-Latexws-Client-Id` (UUID; scopes\nidempotency keys and proposal ownership). Invalid values → 422 `CLIENT_INVALID`.\n\n**Errors** are `application/problem+json` (RFC 9457) with `code`, `requestId` and `retryable`.\n\n**Events.** `WS /api/v1/projects/{projectId}/events` (allowed `Origin` required; see\n`latexws_contracts.events`).\n",
     "version": "0.2.0"
   },
   "paths": {
@@ -34,6 +34,16 @@
                 }
               }
             }
+          },
+          "403": {
+            "description": "Cross-origin request refused",
+            "content": {
+              "application/problem+json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ProblemDetails"
+                }
+              }
+            }
           }
         }
       }
@@ -44,7 +54,7 @@
           "health"
         ],
         "summary": "Get Doctor",
-        "description": "Admin diagnostics: database, directories, workspace mount, worker and toolchain.",
+        "description": "Diagnostics: database, directories, workspace mount, worker and toolchain (no secrets).",
         "operationId": "getDoctor",
         "responses": {
           "200": {
@@ -57,543 +67,8 @@
               }
             }
           },
-          "401": {
-            "description": "Authentication required",
-            "content": {
-              "application/problem+json": {
-                "schema": {
-                  "$ref": "#/components/schemas/ProblemDetails"
-                }
-              }
-            }
-          },
           "403": {
-            "description": "Forbidden",
-            "content": {
-              "application/problem+json": {
-                "schema": {
-                  "$ref": "#/components/schemas/ProblemDetails"
-                }
-              }
-            }
-          }
-        },
-        "security": [
-          {
-            "bearerAuth": []
-          },
-          {
-            "sessionCookie": []
-          }
-        ]
-      }
-    },
-    "/api/v1/auth/bootstrap": {
-      "post": {
-        "tags": [
-          "auth"
-        ],
-        "summary": "Bootstrap",
-        "description": "Exchange the installation secret (host file) for an admin CLI token, shown once.",
-        "operationId": "bootstrapAdminToken",
-        "requestBody": {
-          "content": {
-            "application/json": {
-              "schema": {
-                "$ref": "#/components/schemas/BootstrapRequest"
-              }
-            }
-          },
-          "required": true
-        },
-        "responses": {
-          "201": {
-            "description": "Successful Response",
-            "content": {
-              "application/json": {
-                "schema": {
-                  "$ref": "#/components/schemas/TokenCreated"
-                }
-              }
-            }
-          },
-          "401": {
-            "description": "Authentication required",
-            "content": {
-              "application/problem+json": {
-                "schema": {
-                  "$ref": "#/components/schemas/ProblemDetails"
-                }
-              }
-            }
-          },
-          "422": {
-            "description": "Invalid input",
-            "content": {
-              "application/problem+json": {
-                "schema": {
-                  "$ref": "#/components/schemas/ProblemDetails"
-                }
-              }
-            }
-          },
-          "429": {
-            "description": "Too many requests",
-            "content": {
-              "application/problem+json": {
-                "schema": {
-                  "$ref": "#/components/schemas/ProblemDetails"
-                }
-              }
-            }
-          },
-          "503": {
-            "description": "Service unavailable",
-            "content": {
-              "application/problem+json": {
-                "schema": {
-                  "$ref": "#/components/schemas/ProblemDetails"
-                }
-              }
-            }
-          }
-        }
-      }
-    },
-    "/api/v1/auth/browser-codes": {
-      "post": {
-        "tags": [
-          "auth"
-        ],
-        "summary": "Create Browser Code",
-        "description": "Admin human only: single-use browser login code (TTL ≤ 60 s).",
-        "operationId": "createBrowserCode",
-        "requestBody": {
-          "content": {
-            "application/json": {
-              "schema": {
-                "$ref": "#/components/schemas/BrowserCodeRequest"
-              }
-            }
-          },
-          "required": true
-        },
-        "responses": {
-          "201": {
-            "description": "Successful Response",
-            "content": {
-              "application/json": {
-                "schema": {
-                  "$ref": "#/components/schemas/BrowserCodeResponse"
-                }
-              }
-            }
-          },
-          "401": {
-            "description": "Authentication required",
-            "content": {
-              "application/problem+json": {
-                "schema": {
-                  "$ref": "#/components/schemas/ProblemDetails"
-                }
-              }
-            }
-          },
-          "403": {
-            "description": "Forbidden",
-            "content": {
-              "application/problem+json": {
-                "schema": {
-                  "$ref": "#/components/schemas/ProblemDetails"
-                }
-              }
-            }
-          },
-          "422": {
-            "description": "Invalid input",
-            "content": {
-              "application/problem+json": {
-                "schema": {
-                  "$ref": "#/components/schemas/ProblemDetails"
-                }
-              }
-            }
-          }
-        },
-        "security": [
-          {
-            "bearerAuth": []
-          },
-          {
-            "sessionCookie": []
-          }
-        ]
-      }
-    },
-    "/api/v1/auth/session": {
-      "get": {
-        "tags": [
-          "auth"
-        ],
-        "summary": "Get Session",
-        "description": "Current principal. For cookie sessions also returns the CSRF token (after reloads).",
-        "operationId": "getSession",
-        "responses": {
-          "200": {
-            "description": "Successful Response",
-            "content": {
-              "application/json": {
-                "schema": {
-                  "$ref": "#/components/schemas/SessionResponse"
-                }
-              }
-            }
-          },
-          "401": {
-            "description": "Authentication required",
-            "content": {
-              "application/problem+json": {
-                "schema": {
-                  "$ref": "#/components/schemas/ProblemDetails"
-                }
-              }
-            }
-          }
-        },
-        "security": [
-          {
-            "bearerAuth": []
-          },
-          {
-            "sessionCookie": []
-          }
-        ]
-      },
-      "post": {
-        "tags": [
-          "auth"
-        ],
-        "summary": "Create Session",
-        "description": "Consume a login code; sets the HttpOnly session cookie and returns the CSRF token.",
-        "operationId": "createSession",
-        "requestBody": {
-          "content": {
-            "application/json": {
-              "schema": {
-                "$ref": "#/components/schemas/SessionCreateRequest"
-              }
-            }
-          },
-          "required": true
-        },
-        "responses": {
-          "201": {
-            "description": "Successful Response",
-            "content": {
-              "application/json": {
-                "schema": {
-                  "$ref": "#/components/schemas/SessionResponse"
-                }
-              }
-            }
-          },
-          "401": {
-            "description": "Authentication required",
-            "content": {
-              "application/problem+json": {
-                "schema": {
-                  "$ref": "#/components/schemas/ProblemDetails"
-                }
-              }
-            }
-          },
-          "403": {
-            "description": "Forbidden",
-            "content": {
-              "application/problem+json": {
-                "schema": {
-                  "$ref": "#/components/schemas/ProblemDetails"
-                }
-              }
-            }
-          },
-          "422": {
-            "description": "Invalid input",
-            "content": {
-              "application/problem+json": {
-                "schema": {
-                  "$ref": "#/components/schemas/ProblemDetails"
-                }
-              }
-            }
-          },
-          "429": {
-            "description": "Too many requests",
-            "content": {
-              "application/problem+json": {
-                "schema": {
-                  "$ref": "#/components/schemas/ProblemDetails"
-                }
-              }
-            }
-          }
-        }
-      },
-      "delete": {
-        "tags": [
-          "auth"
-        ],
-        "summary": "Delete Session",
-        "description": "Log out: revokes the calling session (or CLI token) and clears the cookie.",
-        "operationId": "deleteSession",
-        "responses": {
-          "204": {
-            "description": "Successful Response"
-          },
-          "401": {
-            "description": "Authentication required",
-            "content": {
-              "application/problem+json": {
-                "schema": {
-                  "$ref": "#/components/schemas/ProblemDetails"
-                }
-              }
-            }
-          },
-          "403": {
-            "description": "Forbidden",
-            "content": {
-              "application/problem+json": {
-                "schema": {
-                  "$ref": "#/components/schemas/ProblemDetails"
-                }
-              }
-            }
-          }
-        },
-        "security": [
-          {
-            "bearerAuth": []
-          },
-          {
-            "sessionCookie": []
-          }
-        ]
-      }
-    },
-    "/api/v1/tokens": {
-      "post": {
-        "tags": [
-          "tokens"
-        ],
-        "summary": "Create Token",
-        "description": "Admin human only. The plaintext token is returned once; only its hash is stored.",
-        "operationId": "createToken",
-        "security": [
-          {
-            "bearerAuth": []
-          },
-          {
-            "sessionCookie": []
-          }
-        ],
-        "requestBody": {
-          "required": true,
-          "content": {
-            "application/json": {
-              "schema": {
-                "$ref": "#/components/schemas/TokenCreateRequest"
-              }
-            }
-          }
-        },
-        "responses": {
-          "201": {
-            "description": "Successful Response",
-            "content": {
-              "application/json": {
-                "schema": {
-                  "$ref": "#/components/schemas/TokenCreated"
-                }
-              }
-            }
-          },
-          "401": {
-            "description": "Authentication required",
-            "content": {
-              "application/problem+json": {
-                "schema": {
-                  "$ref": "#/components/schemas/ProblemDetails"
-                }
-              }
-            }
-          },
-          "403": {
-            "description": "Forbidden",
-            "content": {
-              "application/problem+json": {
-                "schema": {
-                  "$ref": "#/components/schemas/ProblemDetails"
-                }
-              }
-            }
-          },
-          "404": {
-            "description": "Not found",
-            "content": {
-              "application/problem+json": {
-                "schema": {
-                  "$ref": "#/components/schemas/ProblemDetails"
-                }
-              }
-            }
-          },
-          "422": {
-            "description": "Invalid input",
-            "content": {
-              "application/problem+json": {
-                "schema": {
-                  "$ref": "#/components/schemas/ProblemDetails"
-                }
-              }
-            }
-          }
-        }
-      },
-      "get": {
-        "tags": [
-          "tokens"
-        ],
-        "summary": "List Tokens",
-        "description": "Token and session metadata (never the token itself).",
-        "operationId": "listTokens",
-        "security": [
-          {
-            "bearerAuth": []
-          },
-          {
-            "sessionCookie": []
-          }
-        ],
-        "parameters": [
-          {
-            "name": "includeRevoked",
-            "in": "query",
-            "required": false,
-            "schema": {
-              "type": "boolean",
-              "default": false,
-              "title": "Includerevoked"
-            }
-          }
-        ],
-        "responses": {
-          "200": {
-            "description": "Successful Response",
-            "content": {
-              "application/json": {
-                "schema": {
-                  "$ref": "#/components/schemas/TokenList"
-                }
-              }
-            }
-          },
-          "401": {
-            "description": "Authentication required",
-            "content": {
-              "application/problem+json": {
-                "schema": {
-                  "$ref": "#/components/schemas/ProblemDetails"
-                }
-              }
-            }
-          },
-          "403": {
-            "description": "Forbidden",
-            "content": {
-              "application/problem+json": {
-                "schema": {
-                  "$ref": "#/components/schemas/ProblemDetails"
-                }
-              }
-            }
-          },
-          "422": {
-            "description": "Invalid input",
-            "content": {
-              "application/problem+json": {
-                "schema": {
-                  "$ref": "#/components/schemas/ProblemDetails"
-                }
-              }
-            }
-          }
-        }
-      }
-    },
-    "/api/v1/tokens/{tokenId}": {
-      "delete": {
-        "tags": [
-          "tokens"
-        ],
-        "summary": "Revoke Token",
-        "operationId": "revokeToken",
-        "security": [
-          {
-            "bearerAuth": []
-          },
-          {
-            "sessionCookie": []
-          }
-        ],
-        "parameters": [
-          {
-            "name": "tokenId",
-            "in": "path",
-            "required": true,
-            "schema": {
-              "type": "string",
-              "format": "uuid",
-              "title": "Tokenid"
-            }
-          }
-        ],
-        "responses": {
-          "204": {
-            "description": "Successful Response"
-          },
-          "401": {
-            "description": "Authentication required",
-            "content": {
-              "application/problem+json": {
-                "schema": {
-                  "$ref": "#/components/schemas/ProblemDetails"
-                }
-              }
-            }
-          },
-          "403": {
-            "description": "Forbidden",
-            "content": {
-              "application/problem+json": {
-                "schema": {
-                  "$ref": "#/components/schemas/ProblemDetails"
-                }
-              }
-            }
-          },
-          "404": {
-            "description": "Not found",
-            "content": {
-              "application/problem+json": {
-                "schema": {
-                  "$ref": "#/components/schemas/ProblemDetails"
-                }
-              }
-            }
-          },
-          "422": {
-            "description": "Invalid input",
+            "description": "Cross-origin request refused",
             "content": {
               "application/problem+json": {
                 "schema": {
@@ -613,14 +88,6 @@
         "summary": "List Workspace Directories",
         "description": "Subdirectories of the workspace root (no symlinks, no reserved names).",
         "operationId": "listWorkspaceDirectories",
-        "security": [
-          {
-            "bearerAuth": []
-          },
-          {
-            "sessionCookie": []
-          }
-        ],
         "parameters": [
           {
             "name": "parent",
@@ -674,16 +141,6 @@
               }
             }
           },
-          "401": {
-            "description": "Authentication required",
-            "content": {
-              "application/problem+json": {
-                "schema": {
-                  "$ref": "#/components/schemas/ProblemDetails"
-                }
-              }
-            }
-          },
           "403": {
             "description": "Forbidden",
             "content": {
@@ -733,16 +190,8 @@
           "projects"
         ],
         "summary": "List Projects",
-        "description": "Registered projects. A project-bound token sees only its project.",
+        "description": "Registered projects.",
         "operationId": "listProjects",
-        "security": [
-          {
-            "bearerAuth": []
-          },
-          {
-            "sessionCookie": []
-          }
-        ],
         "parameters": [
           {
             "name": "cursor",
@@ -785,16 +234,6 @@
               }
             }
           },
-          "401": {
-            "description": "Authentication required",
-            "content": {
-              "application/problem+json": {
-                "schema": {
-                  "$ref": "#/components/schemas/ProblemDetails"
-                }
-              }
-            }
-          },
           "403": {
             "description": "Forbidden",
             "content": {
@@ -824,14 +263,6 @@
         "summary": "Create Project",
         "description": "Register an existing directory, or create one from a template (new or empty dir).",
         "operationId": "createProject",
-        "security": [
-          {
-            "bearerAuth": []
-          },
-          {
-            "sessionCookie": []
-          }
-        ],
         "requestBody": {
           "required": true,
           "content": {
@@ -849,16 +280,6 @@
               "application/json": {
                 "schema": {
                   "$ref": "#/components/schemas/Project"
-                }
-              }
-            }
-          },
-          "401": {
-            "description": "Authentication required",
-            "content": {
-              "application/problem+json": {
-                "schema": {
-                  "$ref": "#/components/schemas/ProblemDetails"
                 }
               }
             }
@@ -912,6 +333,16 @@
                 }
               }
             }
+          },
+          "415": {
+            "description": "Content-Type must be application/json",
+            "content": {
+              "application/problem+json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ProblemDetails"
+                }
+              }
+            }
           }
         }
       }
@@ -923,14 +354,6 @@
         ],
         "summary": "Get Project",
         "operationId": "getProject",
-        "security": [
-          {
-            "bearerAuth": []
-          },
-          {
-            "sessionCookie": []
-          }
-        ],
         "parameters": [
           {
             "name": "projectId",
@@ -950,16 +373,6 @@
               "application/json": {
                 "schema": {
                   "$ref": "#/components/schemas/Project"
-                }
-              }
-            }
-          },
-          "401": {
-            "description": "Authentication required",
-            "content": {
-              "application/problem+json": {
-                "schema": {
-                  "$ref": "#/components/schemas/ProblemDetails"
                 }
               }
             }
@@ -1003,14 +416,6 @@
         "summary": "Delete Project",
         "description": "Unregister the project. Files on disk are never deleted.",
         "operationId": "deleteProject",
-        "security": [
-          {
-            "bearerAuth": []
-          },
-          {
-            "sessionCookie": []
-          }
-        ],
         "parameters": [
           {
             "name": "projectId",
@@ -1026,16 +431,6 @@
         "responses": {
           "204": {
             "description": "Successful Response"
-          },
-          "401": {
-            "description": "Authentication required",
-            "content": {
-              "application/problem+json": {
-                "schema": {
-                  "$ref": "#/components/schemas/ProblemDetails"
-                }
-              }
-            }
           },
           "403": {
             "description": "Forbidden",
@@ -1066,6 +461,16 @@
                 }
               }
             }
+          },
+          "415": {
+            "description": "Content-Type must be application/json",
+            "content": {
+              "application/problem+json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ProblemDetails"
+                }
+              }
+            }
           }
         }
       }
@@ -1078,14 +483,6 @@
         "summary": "Update Project Settings",
         "description": "Partial update; only fields present in the body change (``rootTex: null`` clears).",
         "operationId": "updateProjectSettings",
-        "security": [
-          {
-            "bearerAuth": []
-          },
-          {
-            "sessionCookie": []
-          }
-        ],
         "parameters": [
           {
             "name": "projectId",
@@ -1119,16 +516,6 @@
               }
             }
           },
-          "401": {
-            "description": "Authentication required",
-            "content": {
-              "application/problem+json": {
-                "schema": {
-                  "$ref": "#/components/schemas/ProblemDetails"
-                }
-              }
-            }
-          },
           "403": {
             "description": "Forbidden",
             "content": {
@@ -1158,6 +545,16 @@
                 }
               }
             }
+          },
+          "415": {
+            "description": "Content-Type must be application/json",
+            "content": {
+              "application/problem+json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ProblemDetails"
+                }
+              }
+            }
           }
         }
       }
@@ -1168,16 +565,8 @@
           "projects"
         ],
         "summary": "Set Project Trust",
-        "description": "Admin human only. Trust gates builds, LSP and Git (later milestones).",
+        "description": "Web UI or CLI only (an explicit human action). Trust gates builds, LSP and Git.",
         "operationId": "setProjectTrust",
-        "security": [
-          {
-            "bearerAuth": []
-          },
-          {
-            "sessionCookie": []
-          }
-        ],
         "parameters": [
           {
             "name": "projectId",
@@ -1211,16 +600,6 @@
               }
             }
           },
-          "401": {
-            "description": "Authentication required",
-            "content": {
-              "application/problem+json": {
-                "schema": {
-                  "$ref": "#/components/schemas/ProblemDetails"
-                }
-              }
-            }
-          },
           "403": {
             "description": "Forbidden",
             "content": {
@@ -1250,6 +629,16 @@
                 }
               }
             }
+          },
+          "415": {
+            "description": "Content-Type must be application/json",
+            "content": {
+              "application/problem+json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ProblemDetails"
+                }
+              }
+            }
           }
         }
       }
@@ -1260,16 +649,8 @@
           "builds"
         ],
         "summary": "Create Build",
-        "description": "Queue a build of the saved files (trusted projects; `builds:run`).\n\nRequests coalesce into the project's queued build. Repeating a request with the same\n`Idempotency-Key` returns the same build; a different payload with that key is a 409.\nCLI/MCP get 409 `DIRTY_DOCUMENT` while the editor has unsaved changes unless `savedOnly`.",
+        "description": "Queue a build of the saved files (trusted projects only).\n\nRequests coalesce into the project's queued build. Repeating a request with the same\n`Idempotency-Key` returns the same build; a different payload with that key is a 409.\nCLI/MCP get 409 `DIRTY_DOCUMENT` while the editor has unsaved changes unless `savedOnly`.",
         "operationId": "createBuild",
-        "security": [
-          {
-            "bearerAuth": []
-          },
-          {
-            "sessionCookie": []
-          }
-        ],
         "parameters": [
           {
             "name": "projectId",
@@ -1327,16 +708,6 @@
               }
             }
           },
-          "401": {
-            "description": "Authentication required",
-            "content": {
-              "application/problem+json": {
-                "schema": {
-                  "$ref": "#/components/schemas/ProblemDetails"
-                }
-              }
-            }
-          },
           "403": {
             "description": "Forbidden",
             "content": {
@@ -1376,6 +747,16 @@
                 }
               }
             }
+          },
+          "415": {
+            "description": "Content-Type must be application/json",
+            "content": {
+              "application/problem+json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ProblemDetails"
+                }
+              }
+            }
           }
         }
       },
@@ -1386,14 +767,6 @@
         "summary": "List Builds",
         "description": "Builds of the project, newest first, plus the worker availability.",
         "operationId": "listBuilds",
-        "security": [
-          {
-            "bearerAuth": []
-          },
-          {
-            "sessionCookie": []
-          }
-        ],
         "parameters": [
           {
             "name": "projectId",
@@ -1446,16 +819,6 @@
               }
             }
           },
-          "401": {
-            "description": "Authentication required",
-            "content": {
-              "application/problem+json": {
-                "schema": {
-                  "$ref": "#/components/schemas/ProblemDetails"
-                }
-              }
-            }
-          },
           "403": {
             "description": "Forbidden",
             "content": {
@@ -1496,14 +859,6 @@
         ],
         "summary": "Get Build",
         "operationId": "getBuild",
-        "security": [
-          {
-            "bearerAuth": []
-          },
-          {
-            "sessionCookie": []
-          }
-        ],
         "parameters": [
           {
             "name": "projectId",
@@ -1533,16 +888,6 @@
               "application/json": {
                 "schema": {
                   "$ref": "#/components/schemas/Build"
-                }
-              }
-            }
-          },
-          "401": {
-            "description": "Authentication required",
-            "content": {
-              "application/problem+json": {
-                "schema": {
-                  "$ref": "#/components/schemas/ProblemDetails"
                 }
               }
             }
@@ -1588,14 +933,6 @@
         "summary": "Cancel Build",
         "description": "Cancel a queued or running build (idempotent; finished builds are returned as is).",
         "operationId": "cancelBuild",
-        "security": [
-          {
-            "bearerAuth": []
-          },
-          {
-            "sessionCookie": []
-          }
-        ],
         "parameters": [
           {
             "name": "projectId",
@@ -1629,16 +966,6 @@
               }
             }
           },
-          "401": {
-            "description": "Authentication required",
-            "content": {
-              "application/problem+json": {
-                "schema": {
-                  "$ref": "#/components/schemas/ProblemDetails"
-                }
-              }
-            }
-          },
           "403": {
             "description": "Forbidden",
             "content": {
@@ -1668,6 +995,16 @@
                 }
               }
             }
+          },
+          "415": {
+            "description": "Content-Type must be application/json",
+            "content": {
+              "application/problem+json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ProblemDetails"
+                }
+              }
+            }
           }
         }
       }
@@ -1680,14 +1017,6 @@
         "summary": "Get Build Logs",
         "description": "Incremental log by byte offset (live while running, cached afterwards).",
         "operationId": "getBuildLogs",
-        "security": [
-          {
-            "bearerAuth": []
-          },
-          {
-            "sessionCookie": []
-          }
-        ],
         "parameters": [
           {
             "name": "projectId",
@@ -1744,16 +1073,6 @@
               }
             }
           },
-          "401": {
-            "description": "Authentication required",
-            "content": {
-              "application/problem+json": {
-                "schema": {
-                  "$ref": "#/components/schemas/ProblemDetails"
-                }
-              }
-            }
-          },
           "403": {
             "description": "Forbidden",
             "content": {
@@ -1795,14 +1114,6 @@
         "summary": "List Diagnostics",
         "description": "Diagnostics of the project, merged from both sources by default (`source=all`).\n\n`build` items come from `buildId` (default: the latest finished build) and carry `stale`\nwhen the file changed since that build's snapshot. `lsp` items are the language server's\ncurrent diagnostics per file (live, so `buildId` does not apply to them; empty when the\nserver has published none). `source=build` or `source=lsp` selects one of them.",
         "operationId": "listDiagnostics",
-        "security": [
-          {
-            "bearerAuth": []
-          },
-          {
-            "sessionCookie": []
-          }
-        ],
         "parameters": [
           {
             "name": "projectId",
@@ -1875,16 +1186,6 @@
               }
             }
           },
-          "401": {
-            "description": "Authentication required",
-            "content": {
-              "application/problem+json": {
-                "schema": {
-                  "$ref": "#/components/schemas/ProblemDetails"
-                }
-              }
-            }
-          },
           "403": {
             "description": "Forbidden",
             "content": {
@@ -1926,14 +1227,6 @@
         "summary": "Get Latest Artifact",
         "description": "The last valid PDF of the project and whether sources changed since its build.",
         "operationId": "getLatestArtifact",
-        "security": [
-          {
-            "bearerAuth": []
-          },
-          {
-            "sessionCookie": []
-          }
-        ],
         "parameters": [
           {
             "name": "projectId",
@@ -1953,16 +1246,6 @@
               "application/json": {
                 "schema": {
                   "$ref": "#/components/schemas/LatestArtifact"
-                }
-              }
-            }
-          },
-          "401": {
-            "description": "Authentication required",
-            "content": {
-              "application/problem+json": {
-                "schema": {
-                  "$ref": "#/components/schemas/ProblemDetails"
                 }
               }
             }
@@ -2008,14 +1291,6 @@
         "summary": "Get Artifact Pdf",
         "description": "Authenticated PDF with `Range`/206 and a strong immutable ETag (the PDF sha256).",
         "operationId": "getArtifactPdf",
-        "security": [
-          {
-            "bearerAuth": []
-          },
-          {
-            "sessionCookie": []
-          }
-        ],
         "parameters": [
           {
             "name": "projectId",
@@ -2063,16 +1338,6 @@
           },
           "304": {
             "description": "Not modified (ETag matches)"
-          },
-          "401": {
-            "description": "Authentication required",
-            "content": {
-              "application/problem+json": {
-                "schema": {
-                  "$ref": "#/components/schemas/ProblemDetails"
-                }
-              }
-            }
           },
           "403": {
             "description": "Forbidden",
@@ -2123,14 +1388,6 @@
         "summary": "Head Artifact Pdf",
         "description": "Same status and headers as the GET (ETag, Content-Length, Accept-Ranges), no body.",
         "operationId": "headArtifactPdf",
-        "security": [
-          {
-            "bearerAuth": []
-          },
-          {
-            "sessionCookie": []
-          }
-        ],
         "parameters": [
           {
             "name": "projectId",
@@ -2172,16 +1429,6 @@
           },
           "304": {
             "description": "Not modified (ETag matches)"
-          },
-          "401": {
-            "description": "Authentication required",
-            "content": {
-              "application/problem+json": {
-                "schema": {
-                  "$ref": "#/components/schemas/ProblemDetails"
-                }
-              }
-            }
           },
           "403": {
             "description": "Forbidden",
@@ -2234,14 +1481,6 @@
         "summary": "Sync Artifact",
         "description": "SyncTeX forward (source position → PDF boxes) or inverse (PDF point → sources).\n\nForward requires `diskHash` to equal the hash recorded for that file in the build\n(409 `SYNC_STALE` otherwise). Inverse locations carry the snapshot `diskHash` so the\nclient can tell whether its buffer still matches before jumping.",
         "operationId": "syncArtifact",
-        "security": [
-          {
-            "bearerAuth": []
-          },
-          {
-            "sessionCookie": []
-          }
-        ],
         "parameters": [
           {
             "name": "projectId",
@@ -2315,16 +1554,6 @@
               }
             }
           },
-          "401": {
-            "description": "Authentication required",
-            "content": {
-              "application/problem+json": {
-                "schema": {
-                  "$ref": "#/components/schemas/ProblemDetails"
-                }
-              }
-            }
-          },
           "403": {
             "description": "Forbidden",
             "content": {
@@ -2374,6 +1603,16 @@
                 }
               }
             }
+          },
+          "415": {
+            "description": "Content-Type must be application/json",
+            "content": {
+              "application/problem+json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ProblemDetails"
+                }
+              }
+            }
           }
         }
       }
@@ -2386,14 +1625,6 @@
         "summary": "List Files",
         "description": "One directory level: directories first, natural order; symlinks and ``.git``/``.latexws``\nare never listed, LaTeX auxiliary outputs only with ``includeAux=true``.",
         "operationId": "listFiles",
-        "security": [
-          {
-            "bearerAuth": []
-          },
-          {
-            "sessionCookie": []
-          }
-        ],
         "parameters": [
           {
             "name": "projectId",
@@ -2467,16 +1698,6 @@
               }
             }
           },
-          "401": {
-            "description": "Authentication required",
-            "content": {
-              "application/problem+json": {
-                "schema": {
-                  "$ref": "#/components/schemas/ProblemDetails"
-                }
-              }
-            }
-          },
           "403": {
             "description": "Forbidden",
             "content": {
@@ -2526,14 +1747,6 @@
         "summary": "Create File",
         "description": "Create a directory or upload an asset (multipart). Never overwrites an existing entry.\nText files are created with ``PUT …/document`` and ``If-None-Match: *``. The browser editor\nsends its lease ``generation`` (``409 LEASE_CONFLICT`` while another tab holds the lease).",
         "operationId": "createFile",
-        "security": [
-          {
-            "bearerAuth": []
-          },
-          {
-            "sessionCookie": []
-          }
-        ],
         "parameters": [
           {
             "name": "projectId",
@@ -2563,16 +1776,6 @@
               "application/json": {
                 "schema": {
                   "$ref": "#/components/schemas/FileEntry"
-                }
-              }
-            }
-          },
-          "401": {
-            "description": "Authentication required",
-            "content": {
-              "application/problem+json": {
-                "schema": {
-                  "$ref": "#/components/schemas/ProblemDetails"
                 }
               }
             }
@@ -2636,6 +1839,16 @@
                 }
               }
             }
+          },
+          "415": {
+            "description": "Content-Type must be application/json",
+            "content": {
+              "application/problem+json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ProblemDetails"
+                }
+              }
+            }
           }
         }
       },
@@ -2646,14 +1859,6 @@
         "summary": "Delete File",
         "description": "Delete a file (``expectedHash`` = diskHash) or a directory tree (``expectedHash`` =\nmanifest hash). Requires ``confirm=true``. Browser: ``generation`` of the lease holder;\n``409 DRAFT_RECOVERY_PENDING`` while a path below holds another session's recovery draft.",
         "operationId": "deleteFile",
-        "security": [
-          {
-            "bearerAuth": []
-          },
-          {
-            "sessionCookie": []
-          }
-        ],
         "parameters": [
           {
             "name": "projectId",
@@ -2726,16 +1931,6 @@
           "204": {
             "description": "Successful Response"
           },
-          "401": {
-            "description": "Authentication required",
-            "content": {
-              "application/problem+json": {
-                "schema": {
-                  "$ref": "#/components/schemas/ProblemDetails"
-                }
-              }
-            }
-          },
           "403": {
             "description": "Forbidden",
             "content": {
@@ -2805,6 +2000,16 @@
                 }
               }
             }
+          },
+          "415": {
+            "description": "Content-Type must be application/json",
+            "content": {
+              "application/problem+json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ProblemDetails"
+                }
+              }
+            }
           }
         }
       }
@@ -2817,14 +2022,6 @@
         "summary": "Get File Manifest",
         "description": "Precondition hash for rename/delete: ``diskHash`` of a file, or the manifest hash of a\ndirectory (every entry below it, including hidden ones, with file hashes).",
         "operationId": "getFileManifest",
-        "security": [
-          {
-            "bearerAuth": []
-          },
-          {
-            "sessionCookie": []
-          }
-        ],
         "parameters": [
           {
             "name": "projectId",
@@ -2855,16 +2052,6 @@
               "application/json": {
                 "schema": {
                   "$ref": "#/components/schemas/FileManifest"
-                }
-              }
-            }
-          },
-          "401": {
-            "description": "Authentication required",
-            "content": {
-              "application/problem+json": {
-                "schema": {
-                  "$ref": "#/components/schemas/ProblemDetails"
                 }
               }
             }
@@ -2920,14 +2107,6 @@
         "summary": "Rename File",
         "description": "Rename/move without overwriting. Files need ``baseHash``, directories ``manifestHash``.\nBrowser: ``generation`` of the lease holder; ``409 DRAFT_RECOVERY_PENDING`` while a path\nbelow holds another session's recovery draft.",
         "operationId": "renameFile",
-        "security": [
-          {
-            "bearerAuth": []
-          },
-          {
-            "sessionCookie": []
-          }
-        ],
         "parameters": [
           {
             "name": "projectId",
@@ -2957,16 +2136,6 @@
               "application/json": {
                 "schema": {
                   "$ref": "#/components/schemas/FileEntry"
-                }
-              }
-            }
-          },
-          "401": {
-            "description": "Authentication required",
-            "content": {
-              "application/problem+json": {
-                "schema": {
-                  "$ref": "#/components/schemas/ProblemDetails"
                 }
               }
             }
@@ -3040,6 +2209,16 @@
                 }
               }
             }
+          },
+          "415": {
+            "description": "Content-Type must be application/json",
+            "content": {
+              "application/problem+json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ProblemDetails"
+                }
+              }
+            }
           }
         }
       }
@@ -3052,14 +2231,6 @@
         "summary": "Get Asset",
         "description": "Bounded download with a safe content type allowlist, ``nosniff`` and a strong ETag.",
         "operationId": "getAsset",
-        "security": [
-          {
-            "bearerAuth": []
-          },
-          {
-            "sessionCookie": []
-          }
-        ],
         "parameters": [
           {
             "name": "projectId",
@@ -3115,16 +2286,6 @@
           },
           "304": {
             "description": "Not modified (If-None-Match)"
-          },
-          "401": {
-            "description": "Authentication required",
-            "content": {
-              "application/problem+json": {
-                "schema": {
-                  "$ref": "#/components/schemas/ProblemDetails"
-                }
-              }
-            }
           },
           "403": {
             "description": "Forbidden",
@@ -3187,14 +2348,6 @@
         "summary": "Get Document",
         "description": "UTF-8 text with ``\\n`` line endings plus the original ``eol``/``bom``. The strong\n``ETag`` is the SHA-256 of the exact bytes on disk. Binary or non-UTF-8 files return\n``422 UNSUPPORTED_ENCODING`` and are never rewritten.",
         "operationId": "getDocument",
-        "security": [
-          {
-            "bearerAuth": []
-          },
-          {
-            "sessionCookie": []
-          }
-        ],
         "parameters": [
           {
             "name": "projectId",
@@ -3231,16 +2384,6 @@
           },
           "304": {
             "description": "Not modified (If-None-Match)"
-          },
-          "401": {
-            "description": "Authentication required",
-            "content": {
-              "application/problem+json": {
-                "schema": {
-                  "$ref": "#/components/schemas/ProblemDetails"
-                }
-              }
-            }
           },
           "403": {
             "description": "Forbidden",
@@ -3301,14 +2444,6 @@
         "summary": "Put Document",
         "description": "Atomic compare-and-swap save. ``428`` without a precondition, ``412`` (with\n``currentHash``) when the file changed, ``409 DIRTY_DOCUMENT`` for CLI writes while the\neditor has unsaved changes or a draft, ``409 LEASE_CONFLICT`` for a tab without the lease.",
         "operationId": "putDocument",
-        "security": [
-          {
-            "bearerAuth": []
-          },
-          {
-            "sessionCookie": []
-          }
-        ],
         "parameters": [
           {
             "name": "projectId",
@@ -3388,16 +2523,6 @@
               }
             }
           },
-          "401": {
-            "description": "Authentication required",
-            "content": {
-              "application/problem+json": {
-                "schema": {
-                  "$ref": "#/components/schemas/ProblemDetails"
-                }
-              }
-            }
-          },
           "403": {
             "description": "Forbidden",
             "content": {
@@ -3477,6 +2602,16 @@
                 }
               }
             }
+          },
+          "415": {
+            "description": "Content-Type must be application/json",
+            "content": {
+              "application/problem+json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ProblemDetails"
+                }
+              }
+            }
           }
         }
       }
@@ -3489,14 +2624,6 @@
         "summary": "Get Lease",
         "description": "Whether some tab currently holds the editing lease (the generation is not disclosed).",
         "operationId": "getLease",
-        "security": [
-          {
-            "bearerAuth": []
-          },
-          {
-            "sessionCookie": []
-          }
-        ],
         "parameters": [
           {
             "name": "projectId",
@@ -3516,16 +2643,6 @@
               "application/json": {
                 "schema": {
                   "$ref": "#/components/schemas/LeaseStatus"
-                }
-              }
-            }
-          },
-          "401": {
-            "description": "Authentication required",
-            "content": {
-              "application/problem+json": {
-                "schema": {
-                  "$ref": "#/components/schemas/ProblemDetails"
                 }
               }
             }
@@ -3569,14 +2686,6 @@
         "summary": "Acquire Lease",
         "description": "Acquire the per-project editing lease (new generation). ``409 LEASE_HELD`` while another\ntab holds it, unless ``takeover=true``. Renew every ``heartbeatSeconds``; it expires after\n``ttlSeconds``.",
         "operationId": "acquireLease",
-        "security": [
-          {
-            "bearerAuth": []
-          },
-          {
-            "sessionCookie": []
-          }
-        ],
         "parameters": [
           {
             "name": "projectId",
@@ -3610,16 +2719,6 @@
               }
             }
           },
-          "401": {
-            "description": "Authentication required",
-            "content": {
-              "application/problem+json": {
-                "schema": {
-                  "$ref": "#/components/schemas/ProblemDetails"
-                }
-              }
-            }
-          },
           "403": {
             "description": "Forbidden",
             "content": {
@@ -3659,6 +2758,16 @@
                 }
               }
             }
+          },
+          "415": {
+            "description": "Content-Type must be application/json",
+            "content": {
+              "application/problem+json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ProblemDetails"
+                }
+              }
+            }
           }
         }
       },
@@ -3669,14 +2778,6 @@
         "summary": "Renew Lease",
         "description": "Heartbeat: extend the lease and report dirty paths. ``409 LEASE_LOST`` if taken over.",
         "operationId": "renewLease",
-        "security": [
-          {
-            "bearerAuth": []
-          },
-          {
-            "sessionCookie": []
-          }
-        ],
         "parameters": [
           {
             "name": "projectId",
@@ -3710,16 +2811,6 @@
               }
             }
           },
-          "401": {
-            "description": "Authentication required",
-            "content": {
-              "application/problem+json": {
-                "schema": {
-                  "$ref": "#/components/schemas/ProblemDetails"
-                }
-              }
-            }
-          },
           "403": {
             "description": "Forbidden",
             "content": {
@@ -3759,6 +2850,16 @@
                 }
               }
             }
+          },
+          "415": {
+            "description": "Content-Type must be application/json",
+            "content": {
+              "application/problem+json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ProblemDetails"
+                }
+              }
+            }
           }
         }
       },
@@ -3768,14 +2869,6 @@
         ],
         "summary": "Release Lease",
         "operationId": "releaseLease",
-        "security": [
-          {
-            "bearerAuth": []
-          },
-          {
-            "sessionCookie": []
-          }
-        ],
         "parameters": [
           {
             "name": "projectId",
@@ -3803,16 +2896,6 @@
           "204": {
             "description": "Successful Response"
           },
-          "401": {
-            "description": "Authentication required",
-            "content": {
-              "application/problem+json": {
-                "schema": {
-                  "$ref": "#/components/schemas/ProblemDetails"
-                }
-              }
-            }
-          },
           "403": {
             "description": "Forbidden",
             "content": {
@@ -3852,6 +2935,16 @@
                 }
               }
             }
+          },
+          "415": {
+            "description": "Content-Type must be application/json",
+            "content": {
+              "application/problem+json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ProblemDetails"
+                }
+              }
+            }
           }
         }
       }
@@ -3864,14 +2957,6 @@
         "summary": "List Drafts",
         "description": "Recovery drafts with the current ``diskHash`` for comparison. ``text`` is included only\nwhen ``path`` selects a single draft.",
         "operationId": "listDrafts",
-        "security": [
-          {
-            "bearerAuth": []
-          },
-          {
-            "sessionCookie": []
-          }
-        ],
         "parameters": [
           {
             "name": "projectId",
@@ -3909,16 +2994,6 @@
               "application/json": {
                 "schema": {
                   "$ref": "#/components/schemas/DraftList"
-                }
-              }
-            }
-          },
-          "401": {
-            "description": "Authentication required",
-            "content": {
-              "application/problem+json": {
-                "schema": {
-                  "$ref": "#/components/schemas/ProblemDetails"
                 }
               }
             }
@@ -3962,14 +3037,6 @@
         "summary": "Put Draft",
         "description": "Store an unsaved buffer. ``409 DRAFT_VERSION_STALE`` for an older ``bufferVersion`` of\nthe same generation; ``409 DRAFT_RECOVERY_PENDING`` (with ``pendingDraft``) while a draft of\nanother generation exists for the path and ``supersede`` does not name it exactly;\n``409 DRAFT_QUOTA_EXCEEDED`` beyond the project quota.",
         "operationId": "putDraft",
-        "security": [
-          {
-            "bearerAuth": []
-          },
-          {
-            "sessionCookie": []
-          }
-        ],
         "parameters": [
           {
             "name": "projectId",
@@ -3999,16 +3066,6 @@
               "application/json": {
                 "schema": {
                   "$ref": "#/components/schemas/Draft"
-                }
-              }
-            }
-          },
-          "401": {
-            "description": "Authentication required",
-            "content": {
-              "application/problem+json": {
-                "schema": {
-                  "$ref": "#/components/schemas/ProblemDetails"
                 }
               }
             }
@@ -4062,6 +3119,16 @@
                 }
               }
             }
+          },
+          "415": {
+            "description": "Content-Type must be application/json",
+            "content": {
+              "application/problem+json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ProblemDetails"
+                }
+              }
+            }
           }
         }
       },
@@ -4072,14 +3139,6 @@
         "summary": "Delete Draft",
         "description": "Delete only if the stored draft has this generation and a version ``<= bufferVersion``\n(``409 DRAFT_VERSION_MISMATCH`` otherwise).",
         "operationId": "deleteDraft",
-        "security": [
-          {
-            "bearerAuth": []
-          },
-          {
-            "sessionCookie": []
-          }
-        ],
         "parameters": [
           {
             "name": "projectId",
@@ -4128,16 +3187,6 @@
           "204": {
             "description": "Successful Response"
           },
-          "401": {
-            "description": "Authentication required",
-            "content": {
-              "application/problem+json": {
-                "schema": {
-                  "$ref": "#/components/schemas/ProblemDetails"
-                }
-              }
-            }
-          },
           "403": {
             "description": "Forbidden",
             "content": {
@@ -4177,6 +3226,16 @@
                 }
               }
             }
+          },
+          "415": {
+            "description": "Content-Type must be application/json",
+            "content": {
+              "application/problem+json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ProblemDetails"
+                }
+              }
+            }
           }
         }
       }
@@ -4188,14 +3247,6 @@
         ],
         "summary": "Get Session",
         "operationId": "getEditorSession",
-        "security": [
-          {
-            "bearerAuth": []
-          },
-          {
-            "sessionCookie": []
-          }
-        ],
         "parameters": [
           {
             "name": "projectId",
@@ -4215,16 +3266,6 @@
               "application/json": {
                 "schema": {
                   "$ref": "#/components/schemas/SessionState"
-                }
-              }
-            }
-          },
-          "401": {
-            "description": "Authentication required",
-            "content": {
-              "application/problem+json": {
-                "schema": {
-                  "$ref": "#/components/schemas/ProblemDetails"
                 }
               }
             }
@@ -4268,14 +3309,6 @@
         "summary": "Put Session",
         "description": "Replace tabs (array order), active file, layout and viewer state.",
         "operationId": "putEditorSession",
-        "security": [
-          {
-            "bearerAuth": []
-          },
-          {
-            "sessionCookie": []
-          }
-        ],
         "parameters": [
           {
             "name": "projectId",
@@ -4305,16 +3338,6 @@
               "application/json": {
                 "schema": {
                   "$ref": "#/components/schemas/SessionState"
-                }
-              }
-            }
-          },
-          "401": {
-            "description": "Authentication required",
-            "content": {
-              "application/problem+json": {
-                "schema": {
-                  "$ref": "#/components/schemas/ProblemDetails"
                 }
               }
             }
@@ -4358,6 +3381,16 @@
                 }
               }
             }
+          },
+          "415": {
+            "description": "Content-Type must be application/json",
+            "content": {
+              "application/problem+json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ProblemDetails"
+                }
+              }
+            }
           }
         }
       }
@@ -4370,14 +3403,6 @@
         "summary": "Get Bibliography",
         "description": "Entries of every saved ``.bib`` file in the project (cached by file hash), sorted by key.\n``query`` is a case-insensitive AND of terms over key/author/title/year/type. Warnings cover\nmalformed entries, duplicate keys across the whole ``.bib`` set and unreadable files.",
         "operationId": "getBibliography",
-        "security": [
-          {
-            "bearerAuth": []
-          },
-          {
-            "sessionCookie": []
-          }
-        ],
         "parameters": [
           {
             "name": "projectId",
@@ -4441,16 +3466,6 @@
               }
             }
           },
-          "401": {
-            "description": "Authentication required",
-            "content": {
-              "application/problem+json": {
-                "schema": {
-                  "$ref": "#/components/schemas/ProblemDetails"
-                }
-              }
-            }
-          },
           "403": {
             "description": "Forbidden",
             "content": {
@@ -4500,16 +3515,8 @@
           "proposals"
         ],
         "summary": "List Proposals",
-        "description": "Newest first (without diff text). Humans with `project:read` see every proposal;\nagents (`patches:propose`/`patches:apply`) see only their own.",
+        "description": "Newest first (without diff text). Callers declaring `mcp` see only the proposals of\ntheir own client (`X-Latexws-Client-Id`); the web UI and CLI see all.",
         "operationId": "listProposals",
-        "security": [
-          {
-            "bearerAuth": []
-          },
-          {
-            "sessionCookie": []
-          }
-        ],
         "parameters": [
           {
             "name": "projectId",
@@ -4582,16 +3589,6 @@
               }
             }
           },
-          "401": {
-            "description": "Authentication required",
-            "content": {
-              "application/problem+json": {
-                "schema": {
-                  "$ref": "#/components/schemas/ProblemDetails"
-                }
-              }
-            }
-          },
           "403": {
             "description": "Forbidden",
             "content": {
@@ -4629,16 +3626,8 @@
           "proposals"
         ],
         "summary": "Create Proposal",
-        "description": "Store a patch proposal for one existing text file; nothing is written to disk.\n\nRequires `patches:propose` and an `Idempotency-Key` (same key + payload → the same\nproposal with 200; a different payload → 409 `IDEMPOTENCY_KEY_REUSED`). `412\nBASE_HASH_STALE` (with `currentHash`) when the file changed; `413 PATCH_TOO_LARGE`; `422\nPATCH_*` for malformed or disallowed diffs and hunks that do not apply exactly.",
+        "description": "Store a patch proposal for one existing text file; nothing is written to disk.\n\nRequires an `Idempotency-Key`, scoped to the calling client (same key + payload → the same\nproposal with 200; a different payload → 409 `IDEMPOTENCY_KEY_REUSED`). `412\nBASE_HASH_STALE` (with `currentHash`) when the file changed; `413 PATCH_TOO_LARGE`; `422\nPATCH_*` for malformed or disallowed diffs and hunks that do not apply exactly.",
         "operationId": "createProposal",
-        "security": [
-          {
-            "bearerAuth": []
-          },
-          {
-            "sessionCookie": []
-          }
-        ],
         "parameters": [
           {
             "name": "projectId",
@@ -4697,16 +3686,6 @@
               "application/json": {
                 "schema": {
                   "$ref": "#/components/schemas/Proposal"
-                }
-              }
-            }
-          },
-          "401": {
-            "description": "Authentication required",
-            "content": {
-              "application/problem+json": {
-                "schema": {
-                  "$ref": "#/components/schemas/ProblemDetails"
                 }
               }
             }
@@ -4770,6 +3749,16 @@
                 }
               }
             }
+          },
+          "415": {
+            "description": "Content-Type must be application/json",
+            "content": {
+              "application/problem+json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ProblemDetails"
+                }
+              }
+            }
           }
         }
       }
@@ -4780,16 +3769,8 @@
           "proposals"
         ],
         "summary": "Get Proposal",
-        "description": "Diff, digest and status. Visible to the proposer and to humans with `project:read`.",
+        "description": "Diff, digest and status. Callers declaring `mcp` only see their own client's proposals.",
         "operationId": "getProposal",
-        "security": [
-          {
-            "bearerAuth": []
-          },
-          {
-            "sessionCookie": []
-          }
-        ],
         "parameters": [
           {
             "name": "projectId",
@@ -4819,16 +3800,6 @@
               "application/json": {
                 "schema": {
                   "$ref": "#/components/schemas/Proposal"
-                }
-              }
-            }
-          },
-          "401": {
-            "description": "Authentication required",
-            "content": {
-              "application/problem+json": {
-                "schema": {
-                  "$ref": "#/components/schemas/ProblemDetails"
                 }
               }
             }
@@ -4872,16 +3843,8 @@
           "proposals"
         ],
         "summary": "Approve Proposal",
-        "description": "Human only (browser session or human CLI; MCP gets 403 `HUMAN_REQUIRED`) with\n`files:write`. The reviewed `digest`/`baseHash` must match; the proposer cannot approve\nits own proposal. Starts a new 15-minute window for the apply step.",
+        "description": "Web UI or CLI only (a caller declaring `mcp` gets 403 `HUMAN_REQUIRED`). The reviewed\n`digest`/`baseHash` must match; the proposing client cannot approve its own proposal\n(`SELF_APPROVAL_FORBIDDEN`). Starts a new 15-minute window for the apply step. These\nchecks rely on self-declared client identity (ADR-0006): guard rails, not a boundary.",
         "operationId": "approveProposal",
-        "security": [
-          {
-            "bearerAuth": []
-          },
-          {
-            "sessionCookie": []
-          }
-        ],
         "parameters": [
           {
             "name": "projectId",
@@ -4925,16 +3888,6 @@
               }
             }
           },
-          "401": {
-            "description": "Authentication required",
-            "content": {
-              "application/problem+json": {
-                "schema": {
-                  "$ref": "#/components/schemas/ProblemDetails"
-                }
-              }
-            }
-          },
           "403": {
             "description": "Forbidden",
             "content": {
@@ -4974,6 +3927,16 @@
                 }
               }
             }
+          },
+          "415": {
+            "description": "Content-Type must be application/json",
+            "content": {
+              "application/problem+json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ProblemDetails"
+                }
+              }
+            }
           }
         }
       }
@@ -4984,16 +3947,8 @@
           "proposals"
         ],
         "summary": "Reject Proposal",
-        "description": "Human only. Rejects a pending proposal and purges its diff text.",
+        "description": "Web UI or CLI only. Rejects a pending proposal and purges its diff text.",
         "operationId": "rejectProposal",
-        "security": [
-          {
-            "bearerAuth": []
-          },
-          {
-            "sessionCookie": []
-          }
-        ],
         "parameters": [
           {
             "name": "projectId",
@@ -5027,16 +3982,6 @@
               }
             }
           },
-          "401": {
-            "description": "Authentication required",
-            "content": {
-              "application/problem+json": {
-                "schema": {
-                  "$ref": "#/components/schemas/ProblemDetails"
-                }
-              }
-            }
-          },
           "403": {
             "description": "Forbidden",
             "content": {
@@ -5076,6 +4021,16 @@
                 }
               }
             }
+          },
+          "415": {
+            "description": "Content-Type must be application/json",
+            "content": {
+              "application/problem+json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ProblemDetails"
+                }
+              }
+            }
           }
         }
       }
@@ -5086,16 +4041,8 @@
           "proposals"
         ],
         "summary": "Apply Proposal",
-        "description": "Apply an approved proposal (`patches:apply`, same principal as the proposer, approved\ndigest). 409 `DIRTY_DOCUMENT` while the editor has unsaved changes/drafts for the file\n(retry later), 409 `PROPOSAL_CONFLICT` if the file no longer has `baseHash`. Returns the\nproposal with `status: applied` and `resultHash`; retrying after success returns it again.",
+        "description": "Apply an approved proposal: same client as the proposer (`X-Latexws-Client-Id`, else\n403 `PROPOSAL_CLIENT_MISMATCH`) and the approved digest. 409 `DIRTY_DOCUMENT` while the\neditor has unsaved changes/drafts for the file (retry later), 409 `PROPOSAL_CONFLICT` if\nthe file no longer has `baseHash`. Returns the proposal with `status: applied` and\n`resultHash`; retrying after success returns it again.",
         "operationId": "applyProposal",
-        "security": [
-          {
-            "bearerAuth": []
-          },
-          {
-            "sessionCookie": []
-          }
-        ],
         "parameters": [
           {
             "name": "projectId",
@@ -5135,16 +4082,6 @@
               "application/json": {
                 "schema": {
                   "$ref": "#/components/schemas/Proposal"
-                }
-              }
-            }
-          },
-          "401": {
-            "description": "Authentication required",
-            "content": {
-              "application/problem+json": {
-                "schema": {
-                  "$ref": "#/components/schemas/ProblemDetails"
                 }
               }
             }
@@ -5198,6 +4135,16 @@
                 }
               }
             }
+          },
+          "415": {
+            "description": "Content-Type must be application/json",
+            "content": {
+              "application/problem+json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ProblemDetails"
+                }
+              }
+            }
           }
         }
       }
@@ -5208,16 +4155,8 @@
           "activity"
         ],
         "summary": "List Activity",
-        "description": "Audit events of the project, newest first (human with `project:read`). Metadata only:\nnever tokens, secrets or document/diff content.",
+        "description": "Audit events of the project, newest first, with the self-declared client of each\naction. Metadata only: never document or diff content.",
         "operationId": "listActivity",
-        "security": [
-          {
-            "bearerAuth": []
-          },
-          {
-            "sessionCookie": []
-          }
-        ],
         "parameters": [
           {
             "name": "projectId",
@@ -5270,16 +4209,6 @@
               }
             }
           },
-          "401": {
-            "description": "Authentication required",
-            "content": {
-              "application/problem+json": {
-                "schema": {
-                  "$ref": "#/components/schemas/ProblemDetails"
-                }
-              }
-            }
-          },
           "403": {
             "description": "Forbidden",
             "content": {
@@ -5319,16 +4248,8 @@
           "git"
         ],
         "summary": "Get Git Status",
-        "description": "Branch, HEAD and staged/unstaged/untracked/conflicted entries (`git:read`, trusted).\n\n`repository: false` when there is no repository at the project root. 409\n`GIT_CONFIG_UNSAFE` (problem member `unsafeKeys`) when the repository configuration\ndefines anything Git would execute.",
+        "description": "Branch, HEAD and staged/unstaged/untracked/conflicted entries (trusted projects only).\n\n`repository: false` when there is no repository at the project root. 409\n`GIT_CONFIG_UNSAFE` (problem member `unsafeKeys`) when the repository configuration\ndefines anything Git would execute.",
         "operationId": "getGitStatus",
-        "security": [
-          {
-            "bearerAuth": []
-          },
-          {
-            "sessionCookie": []
-          }
-        ],
         "parameters": [
           {
             "name": "projectId",
@@ -5348,16 +4269,6 @@
               "application/json": {
                 "schema": {
                   "$ref": "#/components/schemas/GitStatus"
-                }
-              }
-            }
-          },
-          "401": {
-            "description": "Authentication required",
-            "content": {
-              "application/problem+json": {
-                "schema": {
-                  "$ref": "#/components/schemas/ProblemDetails"
                 }
               }
             }
@@ -5423,14 +4334,6 @@
         "summary": "Get Git Diff",
         "description": "Unified diff of one path: index vs HEAD (`staged=true`) or worktree vs index.\nUntracked files are shown as new. Capped at 512 KiB (`truncated`); binary marked.",
         "operationId": "getGitDiff",
-        "security": [
-          {
-            "bearerAuth": []
-          },
-          {
-            "sessionCookie": []
-          }
-        ],
         "parameters": [
           {
             "name": "projectId",
@@ -5471,16 +4374,6 @@
               "application/json": {
                 "schema": {
                   "$ref": "#/components/schemas/GitDiff"
-                }
-              }
-            }
-          },
-          "401": {
-            "description": "Authentication required",
-            "content": {
-              "application/problem+json": {
-                "schema": {
-                  "$ref": "#/components/schemas/ProblemDetails"
                 }
               }
             }
@@ -5546,14 +4439,6 @@
         "summary": "Get Git Log",
         "description": "Most recent commits reachable from HEAD (empty before the first commit).",
         "operationId": "getGitLog",
-        "security": [
-          {
-            "bearerAuth": []
-          },
-          {
-            "sessionCookie": []
-          }
-        ],
         "parameters": [
           {
             "name": "projectId",
@@ -5585,16 +4470,6 @@
               "application/json": {
                 "schema": {
                   "$ref": "#/components/schemas/GitLog"
-                }
-              }
-            }
-          },
-          "401": {
-            "description": "Authentication required",
-            "content": {
-              "application/problem+json": {
-                "schema": {
-                  "$ref": "#/components/schemas/ProblemDetails"
                 }
               }
             }
@@ -5658,16 +4533,8 @@
           "git"
         ],
         "summary": "Init Git Repository",
-        "description": "Create a repository at the project root (`git:write` human, trusted). 409\n`GIT_REPOSITORY_EXISTS` / `GIT_PARENT_REPOSITORY` (inside another repository).",
+        "description": "Create a repository at the project root (web UI or CLI, trusted project). 409\n`GIT_REPOSITORY_EXISTS` / `GIT_PARENT_REPOSITORY` (inside another repository).",
         "operationId": "initGitRepository",
-        "security": [
-          {
-            "bearerAuth": []
-          },
-          {
-            "sessionCookie": []
-          }
-        ],
         "parameters": [
           {
             "name": "projectId",
@@ -5687,16 +4554,6 @@
               "application/json": {
                 "schema": {
                   "$ref": "#/components/schemas/GitStatus"
-                }
-              }
-            }
-          },
-          "401": {
-            "description": "Authentication required",
-            "content": {
-              "application/problem+json": {
-                "schema": {
-                  "$ref": "#/components/schemas/ProblemDetails"
                 }
               }
             }
@@ -5743,6 +4600,16 @@
           },
           "503": {
             "description": "Service unavailable",
+            "content": {
+              "application/problem+json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ProblemDetails"
+                }
+              }
+            }
+          },
+          "415": {
+            "description": "Content-Type must be application/json",
             "content": {
               "application/problem+json": {
                 "schema": {
@@ -5762,14 +4629,6 @@
         "summary": "Stage Git Paths",
         "description": "`git add -- <paths>` (literal paths). Stages what is on disk, not unsaved buffers.",
         "operationId": "stageGitPaths",
-        "security": [
-          {
-            "bearerAuth": []
-          },
-          {
-            "sessionCookie": []
-          }
-        ],
         "parameters": [
           {
             "name": "projectId",
@@ -5799,16 +4658,6 @@
               "application/json": {
                 "schema": {
                   "$ref": "#/components/schemas/GitStatus"
-                }
-              }
-            }
-          },
-          "401": {
-            "description": "Authentication required",
-            "content": {
-              "application/problem+json": {
-                "schema": {
-                  "$ref": "#/components/schemas/ProblemDetails"
                 }
               }
             }
@@ -5855,6 +4704,16 @@
           },
           "503": {
             "description": "Service unavailable",
+            "content": {
+              "application/problem+json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ProblemDetails"
+                }
+              }
+            }
+          },
+          "415": {
+            "description": "Content-Type must be application/json",
             "content": {
               "application/problem+json": {
                 "schema": {
@@ -5874,14 +4733,6 @@
         "summary": "Unstage Git Paths",
         "description": "`git restore --staged -- <paths>` (`rm --cached` before the first commit); the\nworking tree is never touched.",
         "operationId": "unstageGitPaths",
-        "security": [
-          {
-            "bearerAuth": []
-          },
-          {
-            "sessionCookie": []
-          }
-        ],
         "parameters": [
           {
             "name": "projectId",
@@ -5911,16 +4762,6 @@
               "application/json": {
                 "schema": {
                   "$ref": "#/components/schemas/GitStatus"
-                }
-              }
-            }
-          },
-          "401": {
-            "description": "Authentication required",
-            "content": {
-              "application/problem+json": {
-                "schema": {
-                  "$ref": "#/components/schemas/ProblemDetails"
                 }
               }
             }
@@ -5974,6 +4815,16 @@
                 }
               }
             }
+          },
+          "415": {
+            "description": "Content-Type must be application/json",
+            "content": {
+              "application/problem+json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ProblemDetails"
+                }
+              }
+            }
           }
         }
       }
@@ -5986,14 +4837,6 @@
         "summary": "Commit Git",
         "description": "Commit the index (no amend, hooks neutralized). 409 `GIT_STATUS_CHANGED` (problem\nmember `currentStatusToken`) if the stage changed since `expectedStatusToken`;\n`GIT_IDENTITY_REQUIRED`, `GIT_NOTHING_STAGED`, `GIT_DETACHED_HEAD`, `GIT_CONFLICTS`,\n`GIT_OPERATION_IN_PROGRESS`, `GIT_PROPOSAL_PENDING` (problem member `paths`: staged files\nwith an unresolved patch proposal).",
         "operationId": "commitGit",
-        "security": [
-          {
-            "bearerAuth": []
-          },
-          {
-            "sessionCookie": []
-          }
-        ],
         "parameters": [
           {
             "name": "projectId",
@@ -6027,16 +4870,6 @@
               }
             }
           },
-          "401": {
-            "description": "Authentication required",
-            "content": {
-              "application/problem+json": {
-                "schema": {
-                  "$ref": "#/components/schemas/ProblemDetails"
-                }
-              }
-            }
-          },
           "403": {
             "description": "Forbidden",
             "content": {
@@ -6086,6 +4919,16 @@
                 }
               }
             }
+          },
+          "415": {
+            "description": "Content-Type must be application/json",
+            "content": {
+              "application/problem+json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ProblemDetails"
+                }
+              }
+            }
           }
         }
       }
@@ -6109,16 +4952,6 @@
               }
             }
           },
-          "401": {
-            "description": "Authentication required",
-            "content": {
-              "application/problem+json": {
-                "schema": {
-                  "$ref": "#/components/schemas/ProblemDetails"
-                }
-              }
-            }
-          },
           "403": {
             "description": "Forbidden",
             "content": {
@@ -6129,22 +4962,14 @@
               }
             }
           }
-        },
-        "security": [
-          {
-            "bearerAuth": []
-          },
-          {
-            "sessionCookie": []
-          }
-        ]
+        }
       },
       "put": {
         "tags": [
           "git"
         ],
         "summary": "Set Git Identity",
-        "description": "Set or clear (`identity: null`) the app-wide commit identity (`git:write` human).",
+        "description": "Set or clear (`identity: null`) the app-wide commit identity (web UI or CLI).",
         "operationId": "setGitIdentity",
         "requestBody": {
           "content": {
@@ -6163,16 +4988,6 @@
               "application/json": {
                 "schema": {
                   "$ref": "#/components/schemas/GitIdentitySetting"
-                }
-              }
-            }
-          },
-          "401": {
-            "description": "Authentication required",
-            "content": {
-              "application/problem+json": {
-                "schema": {
-                  "$ref": "#/components/schemas/ProblemDetails"
                 }
               }
             }
@@ -6196,16 +5011,18 @@
                 }
               }
             }
-          }
-        },
-        "security": [
-          {
-            "bearerAuth": []
           },
-          {
-            "sessionCookie": []
+          "415": {
+            "description": "Content-Type must be application/json",
+            "content": {
+              "application/problem+json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ProblemDetails"
+                }
+              }
+            }
           }
-        ]
+        }
       }
     }
   },
@@ -6225,23 +5042,12 @@
             "type": "string",
             "title": "Outcome"
           },
-          "principalId": {
-            "anyOf": [
-              {
-                "type": "string"
-              },
-              {
-                "type": "null"
-              }
-            ],
-            "title": "Principalid"
-          },
-          "principalKind": {
+          "clientKind": {
             "anyOf": [
               {
                 "type": "string",
                 "enum": [
-                  "browser",
+                  "web",
                   "cli",
                   "mcp"
                 ]
@@ -6250,9 +5056,10 @@
                 "type": "null"
               }
             ],
-            "title": "Principalkind"
+            "title": "Clientkind",
+            "description": "Self-declared caller; null for system"
           },
-          "principalLabel": {
+          "clientLabel": {
             "anyOf": [
               {
                 "type": "string"
@@ -6261,7 +5068,7 @@
                 "type": "null"
               }
             ],
-            "title": "Principallabel"
+            "title": "Clientlabel"
           },
           "requestId": {
             "type": "string",
@@ -6283,15 +5090,14 @@
           "id",
           "action",
           "outcome",
-          "principalId",
-          "principalKind",
-          "principalLabel",
+          "clientKind",
+          "clientLabel",
           "requestId",
           "metadata",
           "createdAt"
         ],
         "title": "ActivityEvent",
-        "description": "One audit row (metadata only: never tokens, secrets or document content)."
+        "description": "One audit row (metadata only: never document content)."
       },
       "ActivityList": {
         "properties": {
@@ -6658,63 +5464,6 @@
           "kind"
         ],
         "title": "Body_createFile"
-      },
-      "BootstrapRequest": {
-        "properties": {
-          "secret": {
-            "type": "string",
-            "maxLength": 4096,
-            "minLength": 1,
-            "title": "Secret",
-            "description": "Installation secret"
-          },
-          "label": {
-            "type": "string",
-            "maxLength": 100,
-            "minLength": 1,
-            "title": "Label",
-            "default": "bootstrap admin"
-          }
-        },
-        "additionalProperties": false,
-        "type": "object",
-        "required": [
-          "secret"
-        ],
-        "title": "BootstrapRequest"
-      },
-      "BrowserCodeRequest": {
-        "properties": {
-          "ttlSeconds": {
-            "type": "integer",
-            "maximum": 60.0,
-            "minimum": 5.0,
-            "title": "Ttlseconds",
-            "default": 60
-          }
-        },
-        "additionalProperties": false,
-        "type": "object",
-        "title": "BrowserCodeRequest"
-      },
-      "BrowserCodeResponse": {
-        "properties": {
-          "code": {
-            "type": "string",
-            "title": "Code"
-          },
-          "expiresAt": {
-            "type": "string",
-            "format": "date-time",
-            "title": "Expiresat"
-          }
-        },
-        "type": "object",
-        "required": [
-          "code",
-          "expiresAt"
-        ],
-        "title": "BrowserCodeResponse"
       },
       "Build": {
         "properties": {
@@ -8532,89 +7281,6 @@
         ],
         "title": "Position"
       },
-      "PrincipalInfo": {
-        "properties": {
-          "id": {
-            "type": "string",
-            "title": "Id"
-          },
-          "kind": {
-            "type": "string",
-            "enum": [
-              "browser",
-              "cli",
-              "mcp"
-            ],
-            "title": "Kind"
-          },
-          "label": {
-            "type": "string",
-            "title": "Label"
-          },
-          "projectId": {
-            "anyOf": [
-              {
-                "type": "string"
-              },
-              {
-                "type": "null"
-              }
-            ],
-            "title": "Projectid"
-          },
-          "scopes": {
-            "items": {
-              "type": "string",
-              "enum": [
-                "project:read",
-                "files:write",
-                "builds:read",
-                "builds:run",
-                "git:read",
-                "git:write",
-                "patches:propose",
-                "patches:apply",
-                "admin"
-              ]
-            },
-            "type": "array",
-            "title": "Scopes"
-          },
-          "createdAt": {
-            "type": "string",
-            "format": "date-time",
-            "title": "Createdat"
-          },
-          "expiresAt": {
-            "type": "string",
-            "format": "date-time",
-            "title": "Expiresat"
-          },
-          "revokedAt": {
-            "anyOf": [
-              {
-                "type": "string",
-                "format": "date-time"
-              },
-              {
-                "type": "null"
-              }
-            ],
-            "title": "Revokedat"
-          }
-        },
-        "type": "object",
-        "required": [
-          "id",
-          "kind",
-          "label",
-          "projectId",
-          "scopes",
-          "createdAt",
-          "expiresAt"
-        ],
-        "title": "PrincipalInfo"
-      },
       "Project": {
         "properties": {
           "id": {
@@ -8917,16 +7583,12 @@
             ],
             "title": "Status"
           },
-          "proposerId": {
-            "type": "string",
-            "title": "Proposerid"
-          },
           "proposerKind": {
             "anyOf": [
               {
                 "type": "string",
                 "enum": [
-                  "browser",
+                  "web",
                   "cli",
                   "mcp"
                 ]
@@ -8936,7 +7598,7 @@
               }
             ],
             "title": "Proposerkind",
-            "description": "null if the principal is gone"
+            "description": "Self-declared kind of the proposer"
           },
           "proposerLabel": {
             "anyOf": [
@@ -8983,7 +7645,23 @@
             "title": "Expiresat",
             "description": "Deadline for approval (pending) or apply (approved)"
           },
-          "approvedBy": {
+          "approvedByKind": {
+            "anyOf": [
+              {
+                "type": "string",
+                "enum": [
+                  "web",
+                  "cli",
+                  "mcp"
+                ]
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Approvedbykind"
+          },
+          "approvedByLabel": {
             "anyOf": [
               {
                 "type": "string"
@@ -8992,7 +7670,7 @@
                 "type": "null"
               }
             ],
-            "title": "Approvedby"
+            "title": "Approvedbylabel"
           },
           "approvedAt": {
             "anyOf": [
@@ -9051,7 +7729,6 @@
           "baseHash",
           "digest",
           "status",
-          "proposerId",
           "proposerKind",
           "proposerLabel",
           "additions",
@@ -9157,7 +7834,7 @@
           "items"
         ],
         "title": "ProposalList",
-        "description": "Newest first. Humans with ``project:read`` see all; other principals only their own."
+        "description": "Newest first. Callers declaring ``mcp`` see only their own client's proposals."
       },
       "ProposalSummary": {
         "properties": {
@@ -9195,16 +7872,12 @@
             ],
             "title": "Status"
           },
-          "proposerId": {
-            "type": "string",
-            "title": "Proposerid"
-          },
           "proposerKind": {
             "anyOf": [
               {
                 "type": "string",
                 "enum": [
-                  "browser",
+                  "web",
                   "cli",
                   "mcp"
                 ]
@@ -9214,7 +7887,7 @@
               }
             ],
             "title": "Proposerkind",
-            "description": "null if the principal is gone"
+            "description": "Self-declared kind of the proposer"
           },
           "proposerLabel": {
             "anyOf": [
@@ -9261,7 +7934,23 @@
             "title": "Expiresat",
             "description": "Deadline for approval (pending) or apply (approved)"
           },
-          "approvedBy": {
+          "approvedByKind": {
+            "anyOf": [
+              {
+                "type": "string",
+                "enum": [
+                  "web",
+                  "cli",
+                  "mcp"
+                ]
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Approvedbykind"
+          },
+          "approvedByLabel": {
             "anyOf": [
               {
                 "type": "string"
@@ -9270,7 +7959,7 @@
                 "type": "null"
               }
             ],
-            "title": "Approvedby"
+            "title": "Approvedbylabel"
           },
           "approvedAt": {
             "anyOf": [
@@ -9317,7 +8006,6 @@
           "baseHash",
           "digest",
           "status",
-          "proposerId",
           "proposerKind",
           "proposerLabel",
           "additions",
@@ -9342,46 +8030,6 @@
           "end"
         ],
         "title": "Range"
-      },
-      "SessionCreateRequest": {
-        "properties": {
-          "code": {
-            "type": "string",
-            "maxLength": 256,
-            "minLength": 1,
-            "title": "Code"
-          }
-        },
-        "additionalProperties": false,
-        "type": "object",
-        "required": [
-          "code"
-        ],
-        "title": "SessionCreateRequest"
-      },
-      "SessionResponse": {
-        "properties": {
-          "principal": {
-            "$ref": "#/components/schemas/PrincipalInfo"
-          },
-          "csrfToken": {
-            "anyOf": [
-              {
-                "type": "string"
-              },
-              {
-                "type": "null"
-              }
-            ],
-            "title": "Csrftoken",
-            "description": "Send as X-CSRF-Token on cookie-authenticated mutations; null for bearer"
-          }
-        },
-        "type": "object",
-        "required": [
-          "principal"
-        ],
-        "title": "SessionResponse"
       },
       "SessionState": {
         "properties": {
@@ -9614,103 +8262,6 @@
         ],
         "title": "SyncLocationsResult"
       },
-      "TokenCreateRequest": {
-        "properties": {
-          "kind": {
-            "type": "string",
-            "enum": [
-              "cli",
-              "mcp"
-            ],
-            "title": "Kind"
-          },
-          "label": {
-            "type": "string",
-            "maxLength": 100,
-            "minLength": 1,
-            "title": "Label"
-          },
-          "scopes": {
-            "items": {
-              "type": "string",
-              "enum": [
-                "project:read",
-                "files:write",
-                "builds:read",
-                "builds:run",
-                "git:read",
-                "git:write",
-                "patches:propose",
-                "patches:apply",
-                "admin"
-              ]
-            },
-            "type": "array",
-            "minItems": 1,
-            "title": "Scopes"
-          },
-          "projectId": {
-            "anyOf": [
-              {
-                "type": "string"
-              },
-              {
-                "type": "null"
-              }
-            ],
-            "title": "Projectid"
-          },
-          "ttlSeconds": {
-            "type": "integer",
-            "maximum": 31536000.0,
-            "minimum": 60.0,
-            "title": "Ttlseconds",
-            "default": 2592000
-          }
-        },
-        "additionalProperties": false,
-        "type": "object",
-        "required": [
-          "kind",
-          "label",
-          "scopes"
-        ],
-        "title": "TokenCreateRequest"
-      },
-      "TokenCreated": {
-        "properties": {
-          "token": {
-            "type": "string",
-            "title": "Token"
-          },
-          "principal": {
-            "$ref": "#/components/schemas/PrincipalInfo"
-          }
-        },
-        "type": "object",
-        "required": [
-          "token",
-          "principal"
-        ],
-        "title": "TokenCreated",
-        "description": "The plaintext ``token`` is returned exactly once and never stored."
-      },
-      "TokenList": {
-        "properties": {
-          "items": {
-            "items": {
-              "$ref": "#/components/schemas/PrincipalInfo"
-            },
-            "type": "array",
-            "title": "Items"
-          }
-        },
-        "type": "object",
-        "required": [
-          "items"
-        ],
-        "title": "TokenList"
-      },
       "WorkerStatus": {
         "properties": {
           "available": {
@@ -9929,19 +8480,6 @@
         ],
         "title": "ProblemDetails",
         "type": "object"
-      }
-    },
-    "securitySchemes": {
-      "bearerAuth": {
-        "type": "http",
-        "description": "Opaque CLI/MCP token (`Authorization: Bearer lws_…`).",
-        "scheme": "bearer"
-      },
-      "sessionCookie": {
-        "type": "apiKey",
-        "description": "Browser session cookie (HttpOnly, SameSite=Strict). Mutations also require `X-CSRF-Token` and an allowed `Origin`.",
-        "in": "cookie",
-        "name": "latexws_session"
       }
     }
   }

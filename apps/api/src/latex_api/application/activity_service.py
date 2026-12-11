@@ -9,7 +9,6 @@ from __future__ import annotations
 import base64
 from collections.abc import Sequence
 
-from latex_api.domain.auth import Requirement, Scope
 from latex_api.domain.errors import InvalidInput
 from latex_api.domain.ports import UnitOfWorkFactory
 from latex_api.domain.proposals import ActivityRecord
@@ -45,11 +44,7 @@ class ActivityService:
     def list_activity(
         self, ctx: CallContext, project_id: str, *, cursor: str | None, limit: int
     ) -> tuple[Sequence[ActivityRecord], str | None]:
-        self._guard.require(
-            ctx,
-            Requirement(scopes=(Scope.PROJECT_READ,), human=True, project_id=project_id),
-            action="activity.read",
-        )
+        self._guard.require_human(ctx, action="activity.read", project_id=project_id)
         before = _decode_cursor(cursor) if cursor else None
         with self._uow() as uow:
             load_project(uow, project_id)

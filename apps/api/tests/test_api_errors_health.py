@@ -3,7 +3,7 @@ from __future__ import annotations
 import json
 import logging
 
-from api_helpers import REPO_ROOT, SECRET, assert_problem, bearer
+from api_helpers import CLI, REPO_ROOT, assert_problem
 from fastapi import APIRouter
 from fastapi.testclient import TestClient
 
@@ -27,21 +27,26 @@ def test_request_id_propagation(client: TestClient) -> None:
     assert len(r.headers["x-request-id"]) == 36
 
 
-def test_doctor_requires_admin(client: TestClient, admin_token, make_token, settings) -> None:
-    assert_problem(client.get("/api/v1/doctor"), 401, "AUTH_REQUIRED")
-    reader = make_token(scopes=["project:read"])
-    assert_problem(client.get("/api/v1/doctor", headers=bearer(reader)), 403, "ADMIN_REQUIRED")
-    r = client.get("/api/v1/doctor", headers=bearer(admin_token))
+def test_doctor_is_public_and_hides_paths(client: TestClient, tmp_path, settings) -> None:
+    r = client.get("/api/v1/doctor")  # no identity headers at all
     assert r.status_code == 200
     checks = {c["name"]: c for c in r.json()["checks"]}
     assert checks["database"]["status"] == "ok"
     assert checks["workspace"]["status"] == "ok"
     assert checks["state_dir"]["status"] == "ok"
     assert checks["worker"]["status"] == "unknown"
-    assert SECRET not in r.text and str(settings.bootstrap_file) not in r.text
+    assert str(tmp_path) not in r.text
+    for directory in (
+        settings.workspace_dir,
+        settings.state_dir,
+        settings.artifacts_dir,
+        settings.requests_dir,
+        settings.results_dir,
+    ):
+        assert str(directory) not in r.text
 
 
-def test_doctor_reads_worker_heartbeat(client: TestClient, admin_token, settings) -> None:
+def test_doctor_reads_worker_heartbeat(client: TestClient, settings) -> None:
     from datetime import UTC, datetime
 
     hb_dir = settings.results_dir / "_worker"
@@ -60,30 +65,34 @@ def test_doctor_reads_worker_heartbeat(client: TestClient, admin_token, settings
             }
         )
     )
-    checks = {
-        c["name"]: c
-        for c in client.get("/api/v1/doctor", headers=bearer(admin_token)).json()["checks"]
-    }
+    checks = {c["name"]: c for c in client.get("/api/v1/doctor").json()["checks"]}
     assert checks["worker"]["status"] == "ok"
     assert checks["toolchain"]["status"] == "warn"
     assert "biber=missing" in checks["toolchain"]["detail"]
 
 
-def test_doctor_reports_missing_workspace(client, admin_token, settings) -> None:
+def test_doctor_reports_missing_workspace(client, settings) -> None:
     settings.workspace_dir.rmdir()
-    r = client.get("/api/v1/doctor", headers=bearer(admin_token)).json()
+    r = client.get("/api/v1/doctor").json()
     assert r["status"] == "error"
     assert {c["name"]: c["status"] for c in r["checks"]}["workspace"] == "error"
 
 
-def test_unknown_route_and_method_are_problems(client: TestClient, admin_token) -> None:
+def test_unknown_route_and_method_are_problems(client: TestClient) -> None:
     assert_problem(client.get("/api/v1/nope"), 404, "NOT_FOUND")
-    assert_problem(client.put("/api/v1/health"), 405, "METHOD_NOT_ALLOWED")
+    json_headers = {"Content-Type": "application/json"}
+    assert_problem(client.put("/api/v1/health", headers=json_headers), 405, "METHOD_NOT_ALLOWED")
+
+
+def test_mutations_require_json_content_type(client: TestClient) -> None:
+    assert_problem(client.post("/api/v1/projects", headers=CLI), 415, "UNSUPPORTED_MEDIA_TYPE")
 
 
 def test_malformed_json_is_problem(client: TestClient) -> None:
     r = client.post(
-        "/api/v1/auth/bootstrap", content=b"{not json", headers={"content-type": "application/json"}
+        "/api/v1/projects",
+        content=b"{not json",
+        headers={**CLI, "content-type": "application/json"},
     )
     assert_problem(r, 422, "VALIDATION_FAILED")
 
@@ -91,7 +100,7 @@ def test_malformed_json_is_problem(client: TestClient) -> None:
 def test_body_too_large(client: TestClient, settings) -> None:
     big = b"x" * (settings.max_body_bytes + 1)
     r = client.post(
-        "/api/v1/auth/bootstrap", content=big, headers={"content-type": "application/json"}
+        "/api/v1/projects", content=big, headers={**CLI, "content-type": "application/json"}
     )
     assert_problem(r, 413, "PAYLOAD_TOO_LARGE")
 
@@ -148,14 +157,6 @@ def test_openapi_operation_ids_and_committed_file() -> None:
     assert {
         "getHealth",
         "getDoctor",
-        "bootstrapAdminToken",
-        "createBrowserCode",
-        "createSession",
-        "getSession",
-        "deleteSession",
-        "createToken",
-        "listTokens",
-        "revokeToken",
         "listWorkspaceDirectories",
         "listProjects",
         "createProject",
@@ -164,6 +165,8 @@ def test_openapi_operation_ids_and_committed_file() -> None:
         "setProjectTrust",
         "deleteProject",
     } <= ops  # later milestones add operations; they assert their own ids
+    assert not {"bootstrapAdminToken", "createSession", "createToken", "listTokens"} & ops
+    assert not [p for p in schema["paths"] if p.startswith(("/api/v1/auth", "/api/v1/tokens"))]
     assert "HTTPValidationError" not in schema["components"]["schemas"]
     committed = REPO_ROOT / "packages" / "api-client" / "openapi.json"
     assert json.loads(committed.read_text()) == schema, (

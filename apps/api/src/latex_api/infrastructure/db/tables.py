@@ -42,33 +42,12 @@ app_setting = Table(
     Column("updated_at", Text, nullable=False),
 )
 
-principal = Table(
-    "principal",
-    metadata,
-    Column("id", Text, primary_key=True),
-    Column("kind", Text, nullable=False),
-    Column("label", Text, nullable=False),
-    Column("project_id", Text),
-    Column("token_hash", Text, nullable=False),
-    Column("scopes_json", Text, nullable=False),
-    Column("created_at", Text, nullable=False),
-    Column("expires_at", Text, nullable=False),
-    Column("revoked_at", Text),
-)
-
-browser_login_code = Table(
-    "browser_login_code",
-    metadata,
-    Column("code_hash", Text, primary_key=True),
-    Column("expires_at", Text, nullable=False),
-    Column("consumed_at", Text),
-)
-
 audit_event = Table(
     "audit_event",
     metadata,
     Column("id", Integer, primary_key=True, autoincrement=True),
-    Column("principal_id", Text),
+    Column("client_kind", Text),
+    Column("client_label", Text),
     Column("project_id", Text),
     Column("action", Text, nullable=False),
     Column("outcome", Text, nullable=False),
@@ -91,7 +70,7 @@ build = Table(
     Column("created_at", Text, nullable=False),
     Column("started_at", Text),
     Column("idempotency_key", Text),
-    Column("principal_id", Text),
+    Column("client_id", Text),
     Column("finished_at", Text),
     Column("exit_code", Integer),
     Column("error_code", Text),
@@ -163,7 +142,6 @@ editor_lease = Table(
     metadata,
     Column("project_id", Text, primary_key=True),
     Column("generation", Text, nullable=False),
-    Column("principal_id", Text, nullable=False),
     Column("expires_at", Text, nullable=False),
     Column("dirty_paths_json", Text, nullable=False),
 )
@@ -175,7 +153,9 @@ patch_proposal = Table(
     metadata,
     Column("id", Text, primary_key=True),
     Column("project_id", Text, nullable=False),
-    Column("proposer_id", Text, nullable=False),
+    Column("client_id", Text, nullable=False),
+    Column("client_kind", Text),
+    Column("client_label", Text),
     Column("relative_path", Text, nullable=False),
     Column("base_hash", Text, nullable=False),
     Column("patch_text", Text, nullable=False),
@@ -184,7 +164,8 @@ patch_proposal = Table(
     Column("status", Text, nullable=False),
     Column("created_at", Text, nullable=False),
     Column("expires_at", Text, nullable=False),
-    Column("approved_by", Text),
+    Column("approved_by_kind", Text),
+    Column("approved_by_label", Text),
     Column("approved_at", Text),
     Column("applied_at", Text),
     Column("result_hash", Text),

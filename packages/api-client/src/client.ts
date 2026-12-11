@@ -1,5 +1,4 @@
 import createClient, { type Client, type Middleware } from 'openapi-fetch';
-import { CSRF_HEADER, createCsrfStore, isMutation, type CsrfStore } from './csrf';
 import { ApiError, networkError, responseToApiError } from './errors';
 import type { paths } from './schema';
 
@@ -7,9 +6,23 @@ export interface ApiClientOptions {
   /** Origin-relative by default: the SPA and API share one origin (Vite proxy / web proxy). */
   baseUrl?: string;
   fetch?: typeof globalThis.fetch;
-  csrf?: CsrfStore;
-  /** Called for every 401 so the app can route to /login. */
-  onUnauthorized?: (error: ApiError) => void;
+}
+
+/** Self-declared client identity (audit/UX only, not a security control). */
+export const CLIENT_HEADER = 'X-Latexws-Client';
+export const CLIENT_KIND = 'web';
+
+const SAFE_METHODS: ReadonlySet<string> = new Set(['GET', 'HEAD', 'OPTIONS']);
+
+export function isMutation(method: string): boolean {
+  return !SAFE_METHODS.has(method.toUpperCase());
+}
+
+/** Headers every browser request to the local API must carry (see ADR-0006). */
+export function clientHeaders(method = 'GET'): Record<string, string> {
+  const headers: Record<string, string> = { [CLIENT_HEADER]: CLIENT_KIND };
+  if (isMutation(method)) headers['Content-Type'] = 'application/json';
+  return headers;
 }
 
 export interface RequestOptions {
@@ -24,14 +37,13 @@ export interface ApiClient {
   /** Typed client generated from openapi.json. Non-2xx responses throw ApiError. */
   typed: Client<paths>;
   /**
-   * Untyped JSON request with the same CSRF/credential/error semantics. Used for
+   * Untyped JSON request with the same header/credential/error semantics. Used for
    * routes not yet present in the generated schema; replace call sites with
    * `typed` once apps/api exports the real openapi.json.
    */
   request<T>(path: string, options?: RequestOptions): Promise<T>;
   /** Raw fetch (for binary endpoints such as PDF artifacts); throws ApiError on failure. */
   fetchRaw(path: string, init?: RequestInit): Promise<Response>;
-  csrf: CsrfStore;
 }
 
 function buildUrl(baseUrl: string, path: string, query?: RequestOptions['query']): string {
@@ -49,19 +61,25 @@ export function createApiClient(options: ApiClientOptions = {}): ApiClient {
   // openapi-fetch needs an absolute URL to build Request objects; in the browser
   // that is the SPA's own origin (single-origin deployment, TRD §8).
   const baseUrl = options.baseUrl ?? globalThis.location?.origin ?? '';
-  const csrf = options.csrf ?? createCsrfStore();
   const baseFetch = options.fetch ?? ((...args: Parameters<typeof fetch>) => globalThis.fetch(...args));
 
   const fail = (error: ApiError): never => {
-    if (error.status === 401) options.onUnauthorized?.(error);
     throw error;
   };
 
-  /** Shared transport: same-origin cookies, CSRF on mutations, problem+json errors. */
+  /**
+   * Shared transport: identifies the client (`X-Latexws-Client: web`), forces a JSON
+   * content type on every mutation (even body-less ones; the API rejects anything else
+   * with 415) and maps problem+json errors. FormData uploads keep the browser-generated
+   * multipart boundary.
+   */
   const send = async (input: Request): Promise<Response> => {
     const headers = new Headers(input.headers);
-    const token = csrf.get();
-    if (token && isMutation(input.method) && !headers.has(CSRF_HEADER)) headers.set(CSRF_HEADER, token);
+    headers.set(CLIENT_HEADER, CLIENT_KIND);
+    const contentType = headers.get('Content-Type') ?? '';
+    if (isMutation(input.method) && !contentType.toLowerCase().startsWith('multipart/form-data')) {
+      headers.set('Content-Type', 'application/json');
+    }
     let response: Response;
     try {
       response = await baseFetch(new Request(input, { headers, credentials: 'same-origin' }));
@@ -113,5 +131,5 @@ export function createApiClient(options: ApiClientOptions = {}): ApiClient {
     }
   };
 
-  return { typed, request, fetchRaw, csrf };
+  return { typed, request, fetchRaw };
 }

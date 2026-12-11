@@ -2,17 +2,15 @@ from __future__ import annotations
 
 from dataclasses import dataclass
 
-from latex_api.domain.auth import Principal
+from latex_api.domain.clients import Client
 
 
 @dataclass(frozen=True, slots=True)
 class CallContext:
-    """Who is calling and the request correlation id (for audit).
+    """Who says they are calling (self-declared, see ADR-0006) and the request id (for audit).
 
-    ``client_key`` is an opaque per-client identity (peer address + User-Agent digest) used only
-    to scope rate limiting of unauthenticated attempts; it is never persisted or shown.
+    ``client`` is ``None`` for system transitions (expiry, startup reconciliation).
     """
 
-    principal: Principal | None
+    client: Client | None
     request_id: str
-    client_key: str | None = None

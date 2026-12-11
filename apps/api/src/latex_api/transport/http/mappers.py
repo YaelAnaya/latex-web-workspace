@@ -5,20 +5,6 @@ from __future__ import annotations
 from latexws_contracts import api as dto
 
 from latex_api.application.projects_service import ProjectView
-from latex_api.domain.auth import Principal
-
-
-def principal_info(p: Principal) -> dto.PrincipalInfo:
-    return dto.PrincipalInfo(
-        id=p.id,
-        kind=p.kind.value,
-        label=p.label,
-        project_id=p.project_id,
-        scopes=sorted(s.value for s in p.scopes),  # type: ignore[misc]
-        created_at=p.created_at,
-        expires_at=p.expires_at,
-        revoked_at=p.revoked_at,
-    )
 
 
 def project_dto(view: ProjectView) -> dto.Project:

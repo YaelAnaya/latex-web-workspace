@@ -1,4 +1,7 @@
-/** Thin REST client for test setup (admin CLI token from globalSetup; talks to the API directly). */
+/**
+ * Thin REST client for test setup. There is no authentication: requests carry no Origin and no
+ * client header, i.e. they look like the CLI on the same machine. Mutations declare JSON.
+ */
 import crypto from 'node:crypto';
 import fs from 'node:fs';
 import path from 'node:path';
@@ -28,12 +31,6 @@ export class ApiError extends Error {
   }
 }
 
-export function adminToken(): string {
-  const token = process.env.E2E_ADMIN_TOKEN;
-  if (!token) throw new Error('E2E_ADMIN_TOKEN missing: globalSetup did not run');
-  return token;
-}
-
 export function workspaceDir(): string {
   const dir = process.env.E2E_WORKSPACE;
   if (!dir) throw new Error('E2E_WORKSPACE missing: globalSetup did not run');
@@ -44,10 +41,9 @@ export async function api<T = unknown>(
   method: string,
   route: string,
   body?: unknown,
-  opts: { token?: string; headers?: Record<string, string>; expect?: number[] } = {},
+  opts: { headers?: Record<string, string>; expect?: number[] } = {},
 ): Promise<T> {
-  const headers: Record<string, string> = { Authorization: `Bearer ${opts.token ?? adminToken()}`, ...opts.headers };
-  if (body !== undefined) headers['Content-Type'] = 'application/json';
+  const headers: Record<string, string> = { ...mutationHeaders(method), ...opts.headers };
   const res = await fetch(`${API_ORIGIN}/api/v1${route}`, {
     method,
     headers,
@@ -66,9 +62,8 @@ export async function api<T = unknown>(
 }
 
 /** Raw status for negative tests. */
-export async function apiStatus(method: string, route: string, body?: unknown, token?: string): Promise<{ status: number; body: unknown }> {
-  const headers: Record<string, string> = { Authorization: `Bearer ${token ?? adminToken()}` };
-  if (body !== undefined) headers['Content-Type'] = 'application/json';
+export async function apiStatus(method: string, route: string, body?: unknown, extraHeaders: Record<string, string> = {}): Promise<{ status: number; body: unknown }> {
+  const headers: Record<string, string> = { ...mutationHeaders(method), ...extraHeaders };
   const res = await fetch(`${API_ORIGIN}/api/v1${route}`, { method, headers, body: body === undefined ? undefined : JSON.stringify(body) });
   const text = await res.text();
   let parsed: unknown = text;
@@ -80,10 +75,20 @@ export async function apiStatus(method: string, route: string, body?: unknown, t
   return { status: res.status, body: parsed };
 }
 
-export async function mintBrowserCode(ttlSeconds = 60): Promise<string> {
-  const { code } = await api<{ code: string }>('POST', '/auth/browser-codes', { ttlSeconds });
-  return code;
+/** The API requires `Content-Type: application/json` on every mutation, even body-less ones. */
+function mutationHeaders(method: string): Record<string, string> {
+  return ['GET', 'HEAD', 'OPTIONS'].includes(method.toUpperCase()) ? {} : { 'Content-Type': 'application/json' };
 }
+
+/** Fixed per-suite id the "MCP adapter" sends (the real adapter uses one random UUID per process). */
+export const MCP_CLIENT_ID = '7d0c2b1e-5a4f-4c53-9b8e-2f3a6d1c9e10';
+
+/** Headers of an MCP agent: self-declared kind, per-process id and label (audit only, not auth). */
+export const MCP_HEADERS: Record<string, string> = {
+  'X-Latexws-Client': 'mcp',
+  'X-Latexws-Client-Id': MCP_CLIENT_ID,
+  'X-Latexws-Client-Label': 'e2e agent',
+};
 
 let counter = 0;
 /** Unique, readable directory name per test. */

@@ -59,8 +59,8 @@ RUN apt-get update \
         ca-certificates \
     && rm -rf /var/lib/apt/lists/* /var/cache/apt/* /usr/share/man /usr/share/info
 
-# Fixed identity so volume and bind-mount ownership can be prepared by the administrative
-# bootstrap. No login shell, no home directory.
+# Fixed identity so volume and bind-mount ownership can be prepared by the host
+# administrator. No login shell, no home directory.
 ARG WORKER_UID=10001
 ARG WORKER_GID=10001
 RUN groupadd --system --gid "${WORKER_GID}" latexws \

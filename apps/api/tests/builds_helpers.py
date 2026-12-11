@@ -16,7 +16,7 @@ from datetime import UTC, datetime, timedelta
 from pathlib import Path
 from typing import Any
 
-from api_helpers import REPO_ROOT, bearer
+from api_helpers import CLI, REPO_ROOT
 from fastapi.testclient import TestClient
 from latexws_contracts import spool
 
@@ -63,7 +63,6 @@ def make_pdf(pages: int = 1) -> bytes:
 
 def setup_project(
     client: TestClient,
-    admin_token: str,
     workspace: Path,
     fixture: str = "thesis",
     *,
@@ -73,22 +72,18 @@ def setup_project(
 ) -> str:
     name = name or fixture
     shutil.copytree(FIXTURES / fixture, workspace / name)
-    r = client.post(
-        "/api/v1/projects", json={"rootRelativePath": name}, headers=bearer(admin_token)
-    )
+    r = client.post("/api/v1/projects", json={"rootRelativePath": name}, headers=CLI)
     assert r.status_code == 201, r.text
     project_id = r.json()["id"]
     if trusted:
         r = client.put(
             f"/api/v1/projects/{project_id}/trust",
             json={"trusted": True},
-            headers=bearer(admin_token),
+            headers=CLI,
         )
         assert r.status_code == 200, r.text
     if settings:
-        r = client.patch(
-            f"/api/v1/projects/{project_id}/settings", json=settings, headers=bearer(admin_token)
-        )
+        r = client.patch(f"/api/v1/projects/{project_id}/settings", json=settings, headers=CLI)
         assert r.status_code == 200, r.text
     return project_id
 

@@ -33,121 +33,12 @@ export interface paths {
         };
         /**
          * Get Doctor
-         * @description Admin diagnostics: database, directories, workspace mount, worker and toolchain.
+         * @description Diagnostics: database, directories, workspace mount, worker and toolchain (no secrets).
          */
         get: operations["getDoctor"];
         put?: never;
         post?: never;
         delete?: never;
-        options?: never;
-        head?: never;
-        patch?: never;
-        trace?: never;
-    };
-    "/api/v1/auth/bootstrap": {
-        parameters: {
-            query?: never;
-            header?: never;
-            path?: never;
-            cookie?: never;
-        };
-        get?: never;
-        put?: never;
-        /**
-         * Bootstrap
-         * @description Exchange the installation secret (host file) for an admin CLI token, shown once.
-         */
-        post: operations["bootstrapAdminToken"];
-        delete?: never;
-        options?: never;
-        head?: never;
-        patch?: never;
-        trace?: never;
-    };
-    "/api/v1/auth/browser-codes": {
-        parameters: {
-            query?: never;
-            header?: never;
-            path?: never;
-            cookie?: never;
-        };
-        get?: never;
-        put?: never;
-        /**
-         * Create Browser Code
-         * @description Admin human only: single-use browser login code (TTL ≤ 60 s).
-         */
-        post: operations["createBrowserCode"];
-        delete?: never;
-        options?: never;
-        head?: never;
-        patch?: never;
-        trace?: never;
-    };
-    "/api/v1/auth/session": {
-        parameters: {
-            query?: never;
-            header?: never;
-            path?: never;
-            cookie?: never;
-        };
-        /**
-         * Get Session
-         * @description Current principal. For cookie sessions also returns the CSRF token (after reloads).
-         */
-        get: operations["getSession"];
-        put?: never;
-        /**
-         * Create Session
-         * @description Consume a login code; sets the HttpOnly session cookie and returns the CSRF token.
-         */
-        post: operations["createSession"];
-        /**
-         * Delete Session
-         * @description Log out: revokes the calling session (or CLI token) and clears the cookie.
-         */
-        delete: operations["deleteSession"];
-        options?: never;
-        head?: never;
-        patch?: never;
-        trace?: never;
-    };
-    "/api/v1/tokens": {
-        parameters: {
-            query?: never;
-            header?: never;
-            path?: never;
-            cookie?: never;
-        };
-        /**
-         * List Tokens
-         * @description Token and session metadata (never the token itself).
-         */
-        get: operations["listTokens"];
-        put?: never;
-        /**
-         * Create Token
-         * @description Admin human only. The plaintext token is returned once; only its hash is stored.
-         */
-        post: operations["createToken"];
-        delete?: never;
-        options?: never;
-        head?: never;
-        patch?: never;
-        trace?: never;
-    };
-    "/api/v1/tokens/{tokenId}": {
-        parameters: {
-            query?: never;
-            header?: never;
-            path?: never;
-            cookie?: never;
-        };
-        get?: never;
-        put?: never;
-        post?: never;
-        /** Revoke Token */
-        delete: operations["revokeToken"];
         options?: never;
         head?: never;
         patch?: never;
@@ -182,7 +73,7 @@ export interface paths {
         };
         /**
          * List Projects
-         * @description Registered projects. A project-bound token sees only its project.
+         * @description Registered projects.
          */
         get: operations["listProjects"];
         put?: never;
@@ -248,7 +139,7 @@ export interface paths {
         get?: never;
         /**
          * Set Project Trust
-         * @description Admin human only. Trust gates builds, LSP and Git (later milestones).
+         * @description Web UI or CLI only (an explicit human action). Trust gates builds, LSP and Git.
          */
         put: operations["setProjectTrust"];
         post?: never;
@@ -273,7 +164,7 @@ export interface paths {
         put?: never;
         /**
          * Create Build
-         * @description Queue a build of the saved files (trusted projects; `builds:run`).
+         * @description Queue a build of the saved files (trusted projects only).
          *
          *     Requests coalesce into the project's queued build. Repeating a request with the same
          *     `Idempotency-Key` returns the same build; a different payload with that key is a 409.
@@ -676,8 +567,8 @@ export interface paths {
         };
         /**
          * List Proposals
-         * @description Newest first (without diff text). Humans with `project:read` see every proposal;
-         *     agents (`patches:propose`/`patches:apply`) see only their own.
+         * @description Newest first (without diff text). Callers declaring `mcp` see only the proposals of
+         *     their own client (`X-Latexws-Client-Id`); the web UI and CLI see all.
          */
         get: operations["listProposals"];
         put?: never;
@@ -685,7 +576,7 @@ export interface paths {
          * Create Proposal
          * @description Store a patch proposal for one existing text file; nothing is written to disk.
          *
-         *     Requires `patches:propose` and an `Idempotency-Key` (same key + payload → the same
+         *     Requires an `Idempotency-Key`, scoped to the calling client (same key + payload → the same
          *     proposal with 200; a different payload → 409 `IDEMPOTENCY_KEY_REUSED`). `412
          *     BASE_HASH_STALE` (with `currentHash`) when the file changed; `413 PATCH_TOO_LARGE`; `422
          *     PATCH_*` for malformed or disallowed diffs and hunks that do not apply exactly.
@@ -706,7 +597,7 @@ export interface paths {
         };
         /**
          * Get Proposal
-         * @description Diff, digest and status. Visible to the proposer and to humans with `project:read`.
+         * @description Diff, digest and status. Callers declaring `mcp` only see their own client's proposals.
          */
         get: operations["getProposal"];
         put?: never;
@@ -728,9 +619,10 @@ export interface paths {
         put?: never;
         /**
          * Approve Proposal
-         * @description Human only (browser session or human CLI; MCP gets 403 `HUMAN_REQUIRED`) with
-         *     `files:write`. The reviewed `digest`/`baseHash` must match; the proposer cannot approve
-         *     its own proposal. Starts a new 15-minute window for the apply step.
+         * @description Web UI or CLI only (a caller declaring `mcp` gets 403 `HUMAN_REQUIRED`). The reviewed
+         *     `digest`/`baseHash` must match; the proposing client cannot approve its own proposal
+         *     (`SELF_APPROVAL_FORBIDDEN`). Starts a new 15-minute window for the apply step. These
+         *     checks rely on self-declared client identity (ADR-0006): guard rails, not a boundary.
          */
         post: operations["approveProposal"];
         delete?: never;
@@ -750,7 +642,7 @@ export interface paths {
         put?: never;
         /**
          * Reject Proposal
-         * @description Human only. Rejects a pending proposal and purges its diff text.
+         * @description Web UI or CLI only. Rejects a pending proposal and purges its diff text.
          */
         post: operations["rejectProposal"];
         delete?: never;
@@ -770,10 +662,11 @@ export interface paths {
         put?: never;
         /**
          * Apply Proposal
-         * @description Apply an approved proposal (`patches:apply`, same principal as the proposer, approved
-         *     digest). 409 `DIRTY_DOCUMENT` while the editor has unsaved changes/drafts for the file
-         *     (retry later), 409 `PROPOSAL_CONFLICT` if the file no longer has `baseHash`. Returns the
-         *     proposal with `status: applied` and `resultHash`; retrying after success returns it again.
+         * @description Apply an approved proposal: same client as the proposer (`X-Latexws-Client-Id`, else
+         *     403 `PROPOSAL_CLIENT_MISMATCH`) and the approved digest. 409 `DIRTY_DOCUMENT` while the
+         *     editor has unsaved changes/drafts for the file (retry later), 409 `PROPOSAL_CONFLICT` if
+         *     the file no longer has `baseHash`. Returns the proposal with `status: applied` and
+         *     `resultHash`; retrying after success returns it again.
          */
         post: operations["applyProposal"];
         delete?: never;
@@ -791,8 +684,8 @@ export interface paths {
         };
         /**
          * List Activity
-         * @description Audit events of the project, newest first (human with `project:read`). Metadata only:
-         *     never tokens, secrets or document/diff content.
+         * @description Audit events of the project, newest first, with the self-declared client of each
+         *     action. Metadata only: never document or diff content.
          */
         get: operations["listActivity"];
         put?: never;
@@ -812,7 +705,7 @@ export interface paths {
         };
         /**
          * Get Git Status
-         * @description Branch, HEAD and staged/unstaged/untracked/conflicted entries (`git:read`, trusted).
+         * @description Branch, HEAD and staged/unstaged/untracked/conflicted entries (trusted projects only).
          *
          *     `repository: false` when there is no repository at the project root. 409
          *     `GIT_CONFIG_UNSAFE` (problem member `unsafeKeys`) when the repository configuration
@@ -879,7 +772,7 @@ export interface paths {
         put?: never;
         /**
          * Init Git Repository
-         * @description Create a repository at the project root (`git:write` human, trusted). 409
+         * @description Create a repository at the project root (web UI or CLI, trusted project). 409
          *     `GIT_REPOSITORY_EXISTS` / `GIT_PARENT_REPOSITORY` (inside another repository).
          */
         post: operations["initGitRepository"];
@@ -968,7 +861,7 @@ export interface paths {
         get: operations["getGitIdentity"];
         /**
          * Set Git Identity
-         * @description Set or clear (`identity: null`) the app-wide commit identity (`git:write` human).
+         * @description Set or clear (`identity: null`) the app-wide commit identity (web UI or CLI).
          */
         put: operations["setGitIdentity"];
         post?: never;
@@ -984,7 +877,7 @@ export interface components {
     schemas: {
         /**
          * ActivityEvent
-         * @description One audit row (metadata only: never tokens, secrets or document content).
+         * @description One audit row (metadata only: never document content).
          */
         ActivityEvent: {
             /** Id */
@@ -993,12 +886,13 @@ export interface components {
             action: string;
             /** Outcome */
             outcome: string;
-            /** Principalid */
-            principalId: string | null;
-            /** Principalkind */
-            principalKind: ("browser" | "cli" | "mcp") | null;
-            /** Principallabel */
-            principalLabel: string | null;
+            /**
+             * Clientkind
+             * @description Self-declared caller; null for system
+             */
+            clientKind: ("web" | "cli" | "mcp") | null;
+            /** Clientlabel */
+            clientLabel: string | null;
             /** Requestid */
             requestId: string;
             /** Metadata */
@@ -1152,37 +1046,6 @@ export interface components {
              * @description Editor lease generation (browser)
              */
             generation?: string | null;
-        };
-        /** BootstrapRequest */
-        BootstrapRequest: {
-            /**
-             * Secret
-             * @description Installation secret
-             */
-            secret: string;
-            /**
-             * Label
-             * @default bootstrap admin
-             */
-            label: string;
-        };
-        /** BrowserCodeRequest */
-        BrowserCodeRequest: {
-            /**
-             * Ttlseconds
-             * @default 60
-             */
-            ttlSeconds: number;
-        };
-        /** BrowserCodeResponse */
-        BrowserCodeResponse: {
-            /** Code */
-            code: string;
-            /**
-             * Expiresat
-             * Format: date-time
-             */
-            expiresAt: string;
         };
         /** Build */
         Build: {
@@ -1930,34 +1793,6 @@ export interface components {
             /** Character */
             character: number;
         };
-        /** PrincipalInfo */
-        PrincipalInfo: {
-            /** Id */
-            id: string;
-            /**
-             * Kind
-             * @enum {string}
-             */
-            kind: "browser" | "cli" | "mcp";
-            /** Label */
-            label: string;
-            /** Projectid */
-            projectId: string | null;
-            /** Scopes */
-            scopes: ("project:read" | "files:write" | "builds:read" | "builds:run" | "git:read" | "git:write" | "patches:propose" | "patches:apply" | "admin")[];
-            /**
-             * Createdat
-             * Format: date-time
-             */
-            createdAt: string;
-            /**
-             * Expiresat
-             * Format: date-time
-             */
-            expiresAt: string;
-            /** Revokedat */
-            revokedAt?: string | null;
-        };
         /** Project */
         Project: {
             /** Id */
@@ -2059,13 +1894,11 @@ export interface components {
              * @enum {string}
              */
             status: "pending" | "approved" | "rejected" | "expired" | "applying" | "applied" | "conflict" | "interrupted";
-            /** Proposerid */
-            proposerId: string;
             /**
              * Proposerkind
-             * @description null if the principal is gone
+             * @description Self-declared kind of the proposer
              */
-            proposerKind: ("browser" | "cli" | "mcp") | null;
+            proposerKind: ("web" | "cli" | "mcp") | null;
             /** Proposerlabel */
             proposerLabel: string | null;
             /**
@@ -2086,8 +1919,10 @@ export interface components {
              * @description Deadline for approval (pending) or apply (approved)
              */
             expiresAt: string;
-            /** Approvedby */
-            approvedBy?: string | null;
+            /** Approvedbykind */
+            approvedByKind?: ("web" | "cli" | "mcp") | null;
+            /** Approvedbylabel */
+            approvedByLabel?: string | null;
             /** Approvedat */
             approvedAt?: string | null;
             /** Appliedat */
@@ -2141,7 +1976,7 @@ export interface components {
         };
         /**
          * ProposalList
-         * @description Newest first. Humans with ``project:read`` see all; other principals only their own.
+         * @description Newest first. Callers declaring ``mcp`` see only their own client's proposals.
          */
         ProposalList: {
             /** Items */
@@ -2166,13 +2001,11 @@ export interface components {
              * @enum {string}
              */
             status: "pending" | "approved" | "rejected" | "expired" | "applying" | "applied" | "conflict" | "interrupted";
-            /** Proposerid */
-            proposerId: string;
             /**
              * Proposerkind
-             * @description null if the principal is gone
+             * @description Self-declared kind of the proposer
              */
-            proposerKind: ("browser" | "cli" | "mcp") | null;
+            proposerKind: ("web" | "cli" | "mcp") | null;
             /** Proposerlabel */
             proposerLabel: string | null;
             /**
@@ -2193,8 +2026,10 @@ export interface components {
              * @description Deadline for approval (pending) or apply (approved)
              */
             expiresAt: string;
-            /** Approvedby */
-            approvedBy?: string | null;
+            /** Approvedbykind */
+            approvedByKind?: ("web" | "cli" | "mcp") | null;
+            /** Approvedbylabel */
+            approvedByLabel?: string | null;
             /** Approvedat */
             approvedAt?: string | null;
             /** Appliedat */
@@ -2209,20 +2044,6 @@ export interface components {
         Range: {
             start: components["schemas"]["Position"];
             end: components["schemas"]["Position"];
-        };
-        /** SessionCreateRequest */
-        SessionCreateRequest: {
-            /** Code */
-            code: string;
-        };
-        /** SessionResponse */
-        SessionResponse: {
-            principal: components["schemas"]["PrincipalInfo"];
-            /**
-             * Csrftoken
-             * @description Send as X-CSRF-Token on cookie-authenticated mutations; null for bearer
-             */
-            csrfToken?: string | null;
         };
         /** SessionState */
         SessionState: {
@@ -2317,39 +2138,6 @@ export interface components {
             artifactId: string;
             /** Locations */
             locations: components["schemas"]["SyncLocation"][];
-        };
-        /** TokenCreateRequest */
-        TokenCreateRequest: {
-            /**
-             * Kind
-             * @enum {string}
-             */
-            kind: "cli" | "mcp";
-            /** Label */
-            label: string;
-            /** Scopes */
-            scopes: ("project:read" | "files:write" | "builds:read" | "builds:run" | "git:read" | "git:write" | "patches:propose" | "patches:apply" | "admin")[];
-            /** Projectid */
-            projectId?: string | null;
-            /**
-             * Ttlseconds
-             * @default 2592000
-             */
-            ttlSeconds: number;
-        };
-        /**
-         * TokenCreated
-         * @description The plaintext ``token`` is returned exactly once and never stored.
-         */
-        TokenCreated: {
-            /** Token */
-            token: string;
-            principal: components["schemas"]["PrincipalInfo"];
-        };
-        /** TokenList */
-        TokenList: {
-            /** Items */
-            items: components["schemas"]["PrincipalInfo"][];
         };
         /** WorkerStatus */
         WorkerStatus: {
@@ -2469,6 +2257,15 @@ export interface operations {
                     "application/json": components["schemas"]["HealthResponse"];
                 };
             };
+            /** @description Cross-origin request refused */
+            403: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/problem+json": components["schemas"]["ProblemDetails"];
+                };
+            };
             /** @description Not ready */
             503: {
                 headers: {
@@ -2498,418 +2295,8 @@ export interface operations {
                     "application/json": components["schemas"]["DoctorResponse"];
                 };
             };
-            /** @description Authentication required */
-            401: {
-                headers: {
-                    [name: string]: unknown;
-                };
-                content: {
-                    "application/problem+json": components["schemas"]["ProblemDetails"];
-                };
-            };
-            /** @description Forbidden */
+            /** @description Cross-origin request refused */
             403: {
-                headers: {
-                    [name: string]: unknown;
-                };
-                content: {
-                    "application/problem+json": components["schemas"]["ProblemDetails"];
-                };
-            };
-        };
-    };
-    bootstrapAdminToken: {
-        parameters: {
-            query?: never;
-            header?: never;
-            path?: never;
-            cookie?: never;
-        };
-        requestBody: {
-            content: {
-                "application/json": components["schemas"]["BootstrapRequest"];
-            };
-        };
-        responses: {
-            /** @description Successful Response */
-            201: {
-                headers: {
-                    [name: string]: unknown;
-                };
-                content: {
-                    "application/json": components["schemas"]["TokenCreated"];
-                };
-            };
-            /** @description Authentication required */
-            401: {
-                headers: {
-                    [name: string]: unknown;
-                };
-                content: {
-                    "application/problem+json": components["schemas"]["ProblemDetails"];
-                };
-            };
-            /** @description Invalid input */
-            422: {
-                headers: {
-                    [name: string]: unknown;
-                };
-                content: {
-                    "application/problem+json": components["schemas"]["ProblemDetails"];
-                };
-            };
-            /** @description Too many requests */
-            429: {
-                headers: {
-                    [name: string]: unknown;
-                };
-                content: {
-                    "application/problem+json": components["schemas"]["ProblemDetails"];
-                };
-            };
-            /** @description Service unavailable */
-            503: {
-                headers: {
-                    [name: string]: unknown;
-                };
-                content: {
-                    "application/problem+json": components["schemas"]["ProblemDetails"];
-                };
-            };
-        };
-    };
-    createBrowserCode: {
-        parameters: {
-            query?: never;
-            header?: never;
-            path?: never;
-            cookie?: never;
-        };
-        requestBody: {
-            content: {
-                "application/json": components["schemas"]["BrowserCodeRequest"];
-            };
-        };
-        responses: {
-            /** @description Successful Response */
-            201: {
-                headers: {
-                    [name: string]: unknown;
-                };
-                content: {
-                    "application/json": components["schemas"]["BrowserCodeResponse"];
-                };
-            };
-            /** @description Authentication required */
-            401: {
-                headers: {
-                    [name: string]: unknown;
-                };
-                content: {
-                    "application/problem+json": components["schemas"]["ProblemDetails"];
-                };
-            };
-            /** @description Forbidden */
-            403: {
-                headers: {
-                    [name: string]: unknown;
-                };
-                content: {
-                    "application/problem+json": components["schemas"]["ProblemDetails"];
-                };
-            };
-            /** @description Invalid input */
-            422: {
-                headers: {
-                    [name: string]: unknown;
-                };
-                content: {
-                    "application/problem+json": components["schemas"]["ProblemDetails"];
-                };
-            };
-        };
-    };
-    getSession: {
-        parameters: {
-            query?: never;
-            header?: never;
-            path?: never;
-            cookie?: never;
-        };
-        requestBody?: never;
-        responses: {
-            /** @description Successful Response */
-            200: {
-                headers: {
-                    [name: string]: unknown;
-                };
-                content: {
-                    "application/json": components["schemas"]["SessionResponse"];
-                };
-            };
-            /** @description Authentication required */
-            401: {
-                headers: {
-                    [name: string]: unknown;
-                };
-                content: {
-                    "application/problem+json": components["schemas"]["ProblemDetails"];
-                };
-            };
-        };
-    };
-    createSession: {
-        parameters: {
-            query?: never;
-            header?: never;
-            path?: never;
-            cookie?: never;
-        };
-        requestBody: {
-            content: {
-                "application/json": components["schemas"]["SessionCreateRequest"];
-            };
-        };
-        responses: {
-            /** @description Successful Response */
-            201: {
-                headers: {
-                    [name: string]: unknown;
-                };
-                content: {
-                    "application/json": components["schemas"]["SessionResponse"];
-                };
-            };
-            /** @description Authentication required */
-            401: {
-                headers: {
-                    [name: string]: unknown;
-                };
-                content: {
-                    "application/problem+json": components["schemas"]["ProblemDetails"];
-                };
-            };
-            /** @description Forbidden */
-            403: {
-                headers: {
-                    [name: string]: unknown;
-                };
-                content: {
-                    "application/problem+json": components["schemas"]["ProblemDetails"];
-                };
-            };
-            /** @description Invalid input */
-            422: {
-                headers: {
-                    [name: string]: unknown;
-                };
-                content: {
-                    "application/problem+json": components["schemas"]["ProblemDetails"];
-                };
-            };
-            /** @description Too many requests */
-            429: {
-                headers: {
-                    [name: string]: unknown;
-                };
-                content: {
-                    "application/problem+json": components["schemas"]["ProblemDetails"];
-                };
-            };
-        };
-    };
-    deleteSession: {
-        parameters: {
-            query?: never;
-            header?: never;
-            path?: never;
-            cookie?: never;
-        };
-        requestBody?: never;
-        responses: {
-            /** @description Successful Response */
-            204: {
-                headers: {
-                    [name: string]: unknown;
-                };
-                content?: never;
-            };
-            /** @description Authentication required */
-            401: {
-                headers: {
-                    [name: string]: unknown;
-                };
-                content: {
-                    "application/problem+json": components["schemas"]["ProblemDetails"];
-                };
-            };
-            /** @description Forbidden */
-            403: {
-                headers: {
-                    [name: string]: unknown;
-                };
-                content: {
-                    "application/problem+json": components["schemas"]["ProblemDetails"];
-                };
-            };
-        };
-    };
-    listTokens: {
-        parameters: {
-            query?: {
-                includeRevoked?: boolean;
-            };
-            header?: never;
-            path?: never;
-            cookie?: never;
-        };
-        requestBody?: never;
-        responses: {
-            /** @description Successful Response */
-            200: {
-                headers: {
-                    [name: string]: unknown;
-                };
-                content: {
-                    "application/json": components["schemas"]["TokenList"];
-                };
-            };
-            /** @description Authentication required */
-            401: {
-                headers: {
-                    [name: string]: unknown;
-                };
-                content: {
-                    "application/problem+json": components["schemas"]["ProblemDetails"];
-                };
-            };
-            /** @description Forbidden */
-            403: {
-                headers: {
-                    [name: string]: unknown;
-                };
-                content: {
-                    "application/problem+json": components["schemas"]["ProblemDetails"];
-                };
-            };
-            /** @description Invalid input */
-            422: {
-                headers: {
-                    [name: string]: unknown;
-                };
-                content: {
-                    "application/problem+json": components["schemas"]["ProblemDetails"];
-                };
-            };
-        };
-    };
-    createToken: {
-        parameters: {
-            query?: never;
-            header?: never;
-            path?: never;
-            cookie?: never;
-        };
-        requestBody: {
-            content: {
-                "application/json": components["schemas"]["TokenCreateRequest"];
-            };
-        };
-        responses: {
-            /** @description Successful Response */
-            201: {
-                headers: {
-                    [name: string]: unknown;
-                };
-                content: {
-                    "application/json": components["schemas"]["TokenCreated"];
-                };
-            };
-            /** @description Authentication required */
-            401: {
-                headers: {
-                    [name: string]: unknown;
-                };
-                content: {
-                    "application/problem+json": components["schemas"]["ProblemDetails"];
-                };
-            };
-            /** @description Forbidden */
-            403: {
-                headers: {
-                    [name: string]: unknown;
-                };
-                content: {
-                    "application/problem+json": components["schemas"]["ProblemDetails"];
-                };
-            };
-            /** @description Not found */
-            404: {
-                headers: {
-                    [name: string]: unknown;
-                };
-                content: {
-                    "application/problem+json": components["schemas"]["ProblemDetails"];
-                };
-            };
-            /** @description Invalid input */
-            422: {
-                headers: {
-                    [name: string]: unknown;
-                };
-                content: {
-                    "application/problem+json": components["schemas"]["ProblemDetails"];
-                };
-            };
-        };
-    };
-    revokeToken: {
-        parameters: {
-            query?: never;
-            header?: never;
-            path: {
-                tokenId: string;
-            };
-            cookie?: never;
-        };
-        requestBody?: never;
-        responses: {
-            /** @description Successful Response */
-            204: {
-                headers: {
-                    [name: string]: unknown;
-                };
-                content?: never;
-            };
-            /** @description Authentication required */
-            401: {
-                headers: {
-                    [name: string]: unknown;
-                };
-                content: {
-                    "application/problem+json": components["schemas"]["ProblemDetails"];
-                };
-            };
-            /** @description Forbidden */
-            403: {
-                headers: {
-                    [name: string]: unknown;
-                };
-                content: {
-                    "application/problem+json": components["schemas"]["ProblemDetails"];
-                };
-            };
-            /** @description Not found */
-            404: {
-                headers: {
-                    [name: string]: unknown;
-                };
-                content: {
-                    "application/problem+json": components["schemas"]["ProblemDetails"];
-                };
-            };
-            /** @description Invalid input */
-            422: {
                 headers: {
                     [name: string]: unknown;
                 };
@@ -2939,15 +2326,6 @@ export interface operations {
                 };
                 content: {
                     "application/json": components["schemas"]["WorkspaceDirectoryList"];
-                };
-            };
-            /** @description Authentication required */
-            401: {
-                headers: {
-                    [name: string]: unknown;
-                };
-                content: {
-                    "application/problem+json": components["schemas"]["ProblemDetails"];
                 };
             };
             /** @description Forbidden */
@@ -3009,15 +2387,6 @@ export interface operations {
                     "application/json": components["schemas"]["ProjectList"];
                 };
             };
-            /** @description Authentication required */
-            401: {
-                headers: {
-                    [name: string]: unknown;
-                };
-                content: {
-                    "application/problem+json": components["schemas"]["ProblemDetails"];
-                };
-            };
             /** @description Forbidden */
             403: {
                 headers: {
@@ -3060,15 +2429,6 @@ export interface operations {
                     "application/json": components["schemas"]["Project"];
                 };
             };
-            /** @description Authentication required */
-            401: {
-                headers: {
-                    [name: string]: unknown;
-                };
-                content: {
-                    "application/problem+json": components["schemas"]["ProblemDetails"];
-                };
-            };
             /** @description Forbidden */
             403: {
                 headers: {
@@ -3089,6 +2449,15 @@ export interface operations {
             };
             /** @description Conflict */
             409: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/problem+json": components["schemas"]["ProblemDetails"];
+                };
+            };
+            /** @description Content-Type must be application/json */
+            415: {
                 headers: {
                     [name: string]: unknown;
                 };
@@ -3134,15 +2503,6 @@ export interface operations {
                 };
                 content: {
                     "application/json": components["schemas"]["Project"];
-                };
-            };
-            /** @description Authentication required */
-            401: {
-                headers: {
-                    [name: string]: unknown;
-                };
-                content: {
-                    "application/problem+json": components["schemas"]["ProblemDetails"];
                 };
             };
             /** @description Forbidden */
@@ -3192,15 +2552,6 @@ export interface operations {
                 };
                 content?: never;
             };
-            /** @description Authentication required */
-            401: {
-                headers: {
-                    [name: string]: unknown;
-                };
-                content: {
-                    "application/problem+json": components["schemas"]["ProblemDetails"];
-                };
-            };
             /** @description Forbidden */
             403: {
                 headers: {
@@ -3212,6 +2563,15 @@ export interface operations {
             };
             /** @description Not found */
             404: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/problem+json": components["schemas"]["ProblemDetails"];
+                };
+            };
+            /** @description Content-Type must be application/json */
+            415: {
                 headers: {
                     [name: string]: unknown;
                 };
@@ -3254,15 +2614,6 @@ export interface operations {
                     "application/json": components["schemas"]["Project"];
                 };
             };
-            /** @description Authentication required */
-            401: {
-                headers: {
-                    [name: string]: unknown;
-                };
-                content: {
-                    "application/problem+json": components["schemas"]["ProblemDetails"];
-                };
-            };
             /** @description Forbidden */
             403: {
                 headers: {
@@ -3274,6 +2625,15 @@ export interface operations {
             };
             /** @description Not found */
             404: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/problem+json": components["schemas"]["ProblemDetails"];
+                };
+            };
+            /** @description Content-Type must be application/json */
+            415: {
                 headers: {
                     [name: string]: unknown;
                 };
@@ -3316,15 +2676,6 @@ export interface operations {
                     "application/json": components["schemas"]["Project"];
                 };
             };
-            /** @description Authentication required */
-            401: {
-                headers: {
-                    [name: string]: unknown;
-                };
-                content: {
-                    "application/problem+json": components["schemas"]["ProblemDetails"];
-                };
-            };
             /** @description Forbidden */
             403: {
                 headers: {
@@ -3336,6 +2687,15 @@ export interface operations {
             };
             /** @description Not found */
             404: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/problem+json": components["schemas"]["ProblemDetails"];
+                };
+            };
+            /** @description Content-Type must be application/json */
+            415: {
                 headers: {
                     [name: string]: unknown;
                 };
@@ -3375,15 +2735,6 @@ export interface operations {
                 };
                 content: {
                     "application/json": components["schemas"]["BuildList"];
-                };
-            };
-            /** @description Authentication required */
-            401: {
-                headers: {
-                    [name: string]: unknown;
-                };
-                content: {
-                    "application/problem+json": components["schemas"]["ProblemDetails"];
                 };
             };
             /** @description Forbidden */
@@ -3441,15 +2792,6 @@ export interface operations {
                     "application/json": components["schemas"]["Build"];
                 };
             };
-            /** @description Authentication required */
-            401: {
-                headers: {
-                    [name: string]: unknown;
-                };
-                content: {
-                    "application/problem+json": components["schemas"]["ProblemDetails"];
-                };
-            };
             /** @description Forbidden */
             403: {
                 headers: {
@@ -3470,6 +2812,15 @@ export interface operations {
             };
             /** @description Conflict */
             409: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/problem+json": components["schemas"]["ProblemDetails"];
+                };
+            };
+            /** @description Content-Type must be application/json */
+            415: {
                 headers: {
                     [name: string]: unknown;
                 };
@@ -3507,15 +2858,6 @@ export interface operations {
                 };
                 content: {
                     "application/json": components["schemas"]["Build"];
-                };
-            };
-            /** @description Authentication required */
-            401: {
-                headers: {
-                    [name: string]: unknown;
-                };
-                content: {
-                    "application/problem+json": components["schemas"]["ProblemDetails"];
                 };
             };
             /** @description Forbidden */
@@ -3568,15 +2910,6 @@ export interface operations {
                     "application/json": components["schemas"]["Build"];
                 };
             };
-            /** @description Authentication required */
-            401: {
-                headers: {
-                    [name: string]: unknown;
-                };
-                content: {
-                    "application/problem+json": components["schemas"]["ProblemDetails"];
-                };
-            };
             /** @description Forbidden */
             403: {
                 headers: {
@@ -3588,6 +2921,15 @@ export interface operations {
             };
             /** @description Not found */
             404: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/problem+json": components["schemas"]["ProblemDetails"];
+                };
+            };
+            /** @description Content-Type must be application/json */
+            415: {
                 headers: {
                     [name: string]: unknown;
                 };
@@ -3628,15 +2970,6 @@ export interface operations {
                 };
                 content: {
                     "application/json": components["schemas"]["LogChunk"];
-                };
-            };
-            /** @description Authentication required */
-            401: {
-                headers: {
-                    [name: string]: unknown;
-                };
-                content: {
-                    "application/problem+json": components["schemas"]["ProblemDetails"];
                 };
             };
             /** @description Forbidden */
@@ -3692,15 +3025,6 @@ export interface operations {
                     "application/json": components["schemas"]["DiagnosticList"];
                 };
             };
-            /** @description Authentication required */
-            401: {
-                headers: {
-                    [name: string]: unknown;
-                };
-                content: {
-                    "application/problem+json": components["schemas"]["ProblemDetails"];
-                };
-            };
             /** @description Forbidden */
             403: {
                 headers: {
@@ -3748,15 +3072,6 @@ export interface operations {
                 };
                 content: {
                     "application/json": components["schemas"]["LatestArtifact"];
-                };
-            };
-            /** @description Authentication required */
-            401: {
-                headers: {
-                    [name: string]: unknown;
-                };
-                content: {
-                    "application/problem+json": components["schemas"]["ProblemDetails"];
                 };
             };
             /** @description Forbidden */
@@ -3826,15 +3141,6 @@ export interface operations {
                     [name: string]: unknown;
                 };
                 content?: never;
-            };
-            /** @description Authentication required */
-            401: {
-                headers: {
-                    [name: string]: unknown;
-                };
-                content: {
-                    "application/problem+json": components["schemas"]["ProblemDetails"];
-                };
             };
             /** @description Forbidden */
             403: {
@@ -3909,15 +3215,6 @@ export interface operations {
                 };
                 content?: never;
             };
-            /** @description Authentication required */
-            401: {
-                headers: {
-                    [name: string]: unknown;
-                };
-                content: {
-                    "application/problem+json": components["schemas"]["ProblemDetails"];
-                };
-            };
             /** @description Forbidden */
             403: {
                 headers: {
@@ -3981,15 +3278,6 @@ export interface operations {
                     "application/json": components["schemas"]["SyncBoxesResult"] | components["schemas"]["SyncLocationsResult"];
                 };
             };
-            /** @description Authentication required */
-            401: {
-                headers: {
-                    [name: string]: unknown;
-                };
-                content: {
-                    "application/problem+json": components["schemas"]["ProblemDetails"];
-                };
-            };
             /** @description Forbidden */
             403: {
                 headers: {
@@ -4010,6 +3298,15 @@ export interface operations {
             };
             /** @description Conflict */
             409: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/problem+json": components["schemas"]["ProblemDetails"];
+                };
+            };
+            /** @description Content-Type must be application/json */
+            415: {
                 headers: {
                     [name: string]: unknown;
                 };
@@ -4060,15 +3357,6 @@ export interface operations {
                 };
                 content: {
                     "application/json": components["schemas"]["FileList"];
-                };
-            };
-            /** @description Authentication required */
-            401: {
-                headers: {
-                    [name: string]: unknown;
-                };
-                content: {
-                    "application/problem+json": components["schemas"]["ProblemDetails"];
                 };
             };
             /** @description Forbidden */
@@ -4133,15 +3421,6 @@ export interface operations {
                     "application/json": components["schemas"]["FileEntry"];
                 };
             };
-            /** @description Authentication required */
-            401: {
-                headers: {
-                    [name: string]: unknown;
-                };
-                content: {
-                    "application/problem+json": components["schemas"]["ProblemDetails"];
-                };
-            };
             /** @description Forbidden */
             403: {
                 headers: {
@@ -4171,6 +3450,15 @@ export interface operations {
             };
             /** @description Payload too large */
             413: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/problem+json": components["schemas"]["ProblemDetails"];
+                };
+            };
+            /** @description Content-Type must be application/json */
+            415: {
                 headers: {
                     [name: string]: unknown;
                 };
@@ -4221,15 +3509,6 @@ export interface operations {
                 };
                 content?: never;
             };
-            /** @description Authentication required */
-            401: {
-                headers: {
-                    [name: string]: unknown;
-                };
-                content: {
-                    "application/problem+json": components["schemas"]["ProblemDetails"];
-                };
-            };
             /** @description Forbidden */
             403: {
                 headers: {
@@ -4259,6 +3538,15 @@ export interface operations {
             };
             /** @description Precondition failed */
             412: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/problem+json": components["schemas"]["ProblemDetails"];
+                };
+            };
+            /** @description Content-Type must be application/json */
+            415: {
                 headers: {
                     [name: string]: unknown;
                 };
@@ -4315,15 +3603,6 @@ export interface operations {
                 };
                 content: {
                     "application/json": components["schemas"]["FileManifest"];
-                };
-            };
-            /** @description Authentication required */
-            401: {
-                headers: {
-                    [name: string]: unknown;
-                };
-                content: {
-                    "application/problem+json": components["schemas"]["ProblemDetails"];
                 };
             };
             /** @description Forbidden */
@@ -4388,15 +3667,6 @@ export interface operations {
                     "application/json": components["schemas"]["FileEntry"];
                 };
             };
-            /** @description Authentication required */
-            401: {
-                headers: {
-                    [name: string]: unknown;
-                };
-                content: {
-                    "application/problem+json": components["schemas"]["ProblemDetails"];
-                };
-            };
             /** @description Forbidden */
             403: {
                 headers: {
@@ -4426,6 +3696,15 @@ export interface operations {
             };
             /** @description Precondition failed */
             412: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/problem+json": components["schemas"]["ProblemDetails"];
+                };
+            };
+            /** @description Content-Type must be application/json */
+            415: {
                 headers: {
                     [name: string]: unknown;
                 };
@@ -4493,15 +3772,6 @@ export interface operations {
                     [name: string]: unknown;
                 };
                 content?: never;
-            };
-            /** @description Authentication required */
-            401: {
-                headers: {
-                    [name: string]: unknown;
-                };
-                content: {
-                    "application/problem+json": components["schemas"]["ProblemDetails"];
-                };
             };
             /** @description Forbidden */
             403: {
@@ -4578,15 +3848,6 @@ export interface operations {
                     [name: string]: unknown;
                 };
                 content?: never;
-            };
-            /** @description Authentication required */
-            401: {
-                headers: {
-                    [name: string]: unknown;
-                };
-                content: {
-                    "application/problem+json": components["schemas"]["ProblemDetails"];
-                };
             };
             /** @description Forbidden */
             403: {
@@ -4673,15 +3934,6 @@ export interface operations {
                     "application/json": components["schemas"]["DocumentWriteResult"];
                 };
             };
-            /** @description Authentication required */
-            401: {
-                headers: {
-                    [name: string]: unknown;
-                };
-                content: {
-                    "application/problem+json": components["schemas"]["ProblemDetails"];
-                };
-            };
             /** @description Forbidden */
             403: {
                 headers: {
@@ -4720,6 +3972,15 @@ export interface operations {
             };
             /** @description Payload too large */
             413: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/problem+json": components["schemas"]["ProblemDetails"];
+                };
+            };
+            /** @description Content-Type must be application/json */
+            415: {
                 headers: {
                     [name: string]: unknown;
                 };
@@ -4776,15 +4037,6 @@ export interface operations {
                     "application/json": components["schemas"]["LeaseStatus"];
                 };
             };
-            /** @description Authentication required */
-            401: {
-                headers: {
-                    [name: string]: unknown;
-                };
-                content: {
-                    "application/problem+json": components["schemas"]["ProblemDetails"];
-                };
-            };
             /** @description Forbidden */
             403: {
                 headers: {
@@ -4838,15 +4090,6 @@ export interface operations {
                     "application/json": components["schemas"]["Lease"];
                 };
             };
-            /** @description Authentication required */
-            401: {
-                headers: {
-                    [name: string]: unknown;
-                };
-                content: {
-                    "application/problem+json": components["schemas"]["ProblemDetails"];
-                };
-            };
             /** @description Forbidden */
             403: {
                 headers: {
@@ -4867,6 +4110,15 @@ export interface operations {
             };
             /** @description Conflict */
             409: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/problem+json": components["schemas"]["ProblemDetails"];
+                };
+            };
+            /** @description Content-Type must be application/json */
+            415: {
                 headers: {
                     [name: string]: unknown;
                 };
@@ -4909,15 +4161,6 @@ export interface operations {
                     "application/json": components["schemas"]["Lease"];
                 };
             };
-            /** @description Authentication required */
-            401: {
-                headers: {
-                    [name: string]: unknown;
-                };
-                content: {
-                    "application/problem+json": components["schemas"]["ProblemDetails"];
-                };
-            };
             /** @description Forbidden */
             403: {
                 headers: {
@@ -4938,6 +4181,15 @@ export interface operations {
             };
             /** @description Conflict */
             409: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/problem+json": components["schemas"]["ProblemDetails"];
+                };
+            };
+            /** @description Content-Type must be application/json */
+            415: {
                 headers: {
                     [name: string]: unknown;
                 };
@@ -4976,15 +4228,6 @@ export interface operations {
                 };
                 content?: never;
             };
-            /** @description Authentication required */
-            401: {
-                headers: {
-                    [name: string]: unknown;
-                };
-                content: {
-                    "application/problem+json": components["schemas"]["ProblemDetails"];
-                };
-            };
             /** @description Forbidden */
             403: {
                 headers: {
@@ -5005,6 +4248,15 @@ export interface operations {
             };
             /** @description Conflict */
             409: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/problem+json": components["schemas"]["ProblemDetails"];
+                };
+            };
+            /** @description Content-Type must be application/json */
+            415: {
                 headers: {
                     [name: string]: unknown;
                 };
@@ -5043,15 +4295,6 @@ export interface operations {
                 };
                 content: {
                     "application/json": components["schemas"]["DraftList"];
-                };
-            };
-            /** @description Authentication required */
-            401: {
-                headers: {
-                    [name: string]: unknown;
-                };
-                content: {
-                    "application/problem+json": components["schemas"]["ProblemDetails"];
                 };
             };
             /** @description Forbidden */
@@ -5107,15 +4350,6 @@ export interface operations {
                     "application/json": components["schemas"]["Draft"];
                 };
             };
-            /** @description Authentication required */
-            401: {
-                headers: {
-                    [name: string]: unknown;
-                };
-                content: {
-                    "application/problem+json": components["schemas"]["ProblemDetails"];
-                };
-            };
             /** @description Forbidden */
             403: {
                 headers: {
@@ -5145,6 +4379,15 @@ export interface operations {
             };
             /** @description Payload too large */
             413: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/problem+json": components["schemas"]["ProblemDetails"];
+                };
+            };
+            /** @description Content-Type must be application/json */
+            415: {
                 headers: {
                     [name: string]: unknown;
                 };
@@ -5185,15 +4428,6 @@ export interface operations {
                 };
                 content?: never;
             };
-            /** @description Authentication required */
-            401: {
-                headers: {
-                    [name: string]: unknown;
-                };
-                content: {
-                    "application/problem+json": components["schemas"]["ProblemDetails"];
-                };
-            };
             /** @description Forbidden */
             403: {
                 headers: {
@@ -5214,6 +4448,15 @@ export interface operations {
             };
             /** @description Conflict */
             409: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/problem+json": components["schemas"]["ProblemDetails"];
+                };
+            };
+            /** @description Content-Type must be application/json */
+            415: {
                 headers: {
                     [name: string]: unknown;
                 };
@@ -5250,15 +4493,6 @@ export interface operations {
                 };
                 content: {
                     "application/json": components["schemas"]["SessionState"];
-                };
-            };
-            /** @description Authentication required */
-            401: {
-                headers: {
-                    [name: string]: unknown;
-                };
-                content: {
-                    "application/problem+json": components["schemas"]["ProblemDetails"];
                 };
             };
             /** @description Forbidden */
@@ -5314,15 +4548,6 @@ export interface operations {
                     "application/json": components["schemas"]["SessionState"];
                 };
             };
-            /** @description Authentication required */
-            401: {
-                headers: {
-                    [name: string]: unknown;
-                };
-                content: {
-                    "application/problem+json": components["schemas"]["ProblemDetails"];
-                };
-            };
             /** @description Forbidden */
             403: {
                 headers: {
@@ -5343,6 +4568,15 @@ export interface operations {
             };
             /** @description Payload too large */
             413: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/problem+json": components["schemas"]["ProblemDetails"];
+                };
+            };
+            /** @description Content-Type must be application/json */
+            415: {
                 headers: {
                     [name: string]: unknown;
                 };
@@ -5383,15 +4617,6 @@ export interface operations {
                 };
                 content: {
                     "application/json": components["schemas"]["BibliographyIndex"];
-                };
-            };
-            /** @description Authentication required */
-            401: {
-                headers: {
-                    [name: string]: unknown;
-                };
-                content: {
-                    "application/problem+json": components["schemas"]["ProblemDetails"];
                 };
             };
             /** @description Forbidden */
@@ -5454,15 +4679,6 @@ export interface operations {
                 };
                 content: {
                     "application/json": components["schemas"]["ProposalList"];
-                };
-            };
-            /** @description Authentication required */
-            401: {
-                headers: {
-                    [name: string]: unknown;
-                };
-                content: {
-                    "application/problem+json": components["schemas"]["ProblemDetails"];
                 };
             };
             /** @description Forbidden */
@@ -5530,15 +4746,6 @@ export interface operations {
                     "application/json": components["schemas"]["Proposal"];
                 };
             };
-            /** @description Authentication required */
-            401: {
-                headers: {
-                    [name: string]: unknown;
-                };
-                content: {
-                    "application/problem+json": components["schemas"]["ProblemDetails"];
-                };
-            };
             /** @description Forbidden */
             403: {
                 headers: {
@@ -5584,6 +4791,15 @@ export interface operations {
                     "application/problem+json": components["schemas"]["ProblemDetails"];
                 };
             };
+            /** @description Content-Type must be application/json */
+            415: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/problem+json": components["schemas"]["ProblemDetails"];
+                };
+            };
             /** @description Invalid input */
             422: {
                 headers: {
@@ -5614,15 +4830,6 @@ export interface operations {
                 };
                 content: {
                     "application/json": components["schemas"]["Proposal"];
-                };
-            };
-            /** @description Authentication required */
-            401: {
-                headers: {
-                    [name: string]: unknown;
-                };
-                content: {
-                    "application/problem+json": components["schemas"]["ProblemDetails"];
                 };
             };
             /** @description Forbidden */
@@ -5679,15 +4886,6 @@ export interface operations {
                     "application/json": components["schemas"]["Proposal"];
                 };
             };
-            /** @description Authentication required */
-            401: {
-                headers: {
-                    [name: string]: unknown;
-                };
-                content: {
-                    "application/problem+json": components["schemas"]["ProblemDetails"];
-                };
-            };
             /** @description Forbidden */
             403: {
                 headers: {
@@ -5708,6 +4906,15 @@ export interface operations {
             };
             /** @description Conflict */
             409: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/problem+json": components["schemas"]["ProblemDetails"];
+                };
+            };
+            /** @description Content-Type must be application/json */
+            415: {
                 headers: {
                     [name: string]: unknown;
                 };
@@ -5747,15 +4954,6 @@ export interface operations {
                     "application/json": components["schemas"]["Proposal"];
                 };
             };
-            /** @description Authentication required */
-            401: {
-                headers: {
-                    [name: string]: unknown;
-                };
-                content: {
-                    "application/problem+json": components["schemas"]["ProblemDetails"];
-                };
-            };
             /** @description Forbidden */
             403: {
                 headers: {
@@ -5776,6 +4974,15 @@ export interface operations {
             };
             /** @description Conflict */
             409: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/problem+json": components["schemas"]["ProblemDetails"];
+                };
+            };
+            /** @description Content-Type must be application/json */
+            415: {
                 headers: {
                     [name: string]: unknown;
                 };
@@ -5819,15 +5026,6 @@ export interface operations {
                     "application/json": components["schemas"]["Proposal"];
                 };
             };
-            /** @description Authentication required */
-            401: {
-                headers: {
-                    [name: string]: unknown;
-                };
-                content: {
-                    "application/problem+json": components["schemas"]["ProblemDetails"];
-                };
-            };
             /** @description Forbidden */
             403: {
                 headers: {
@@ -5848,6 +5046,15 @@ export interface operations {
             };
             /** @description Conflict */
             409: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/problem+json": components["schemas"]["ProblemDetails"];
+                };
+            };
+            /** @description Content-Type must be application/json */
+            415: {
                 headers: {
                     [name: string]: unknown;
                 };
@@ -5898,15 +5105,6 @@ export interface operations {
                     "application/json": components["schemas"]["ActivityList"];
                 };
             };
-            /** @description Authentication required */
-            401: {
-                headers: {
-                    [name: string]: unknown;
-                };
-                content: {
-                    "application/problem+json": components["schemas"]["ProblemDetails"];
-                };
-            };
             /** @description Forbidden */
             403: {
                 headers: {
@@ -5954,15 +5152,6 @@ export interface operations {
                 };
                 content: {
                     "application/json": components["schemas"]["GitStatus"];
-                };
-            };
-            /** @description Authentication required */
-            401: {
-                headers: {
-                    [name: string]: unknown;
-                };
-                content: {
-                    "application/problem+json": components["schemas"]["ProblemDetails"];
                 };
             };
             /** @description Forbidden */
@@ -6035,15 +5224,6 @@ export interface operations {
                     "application/json": components["schemas"]["GitDiff"];
                 };
             };
-            /** @description Authentication required */
-            401: {
-                headers: {
-                    [name: string]: unknown;
-                };
-                content: {
-                    "application/problem+json": components["schemas"]["ProblemDetails"];
-                };
-            };
             /** @description Forbidden */
             403: {
                 headers: {
@@ -6113,15 +5293,6 @@ export interface operations {
                     "application/json": components["schemas"]["GitLog"];
                 };
             };
-            /** @description Authentication required */
-            401: {
-                headers: {
-                    [name: string]: unknown;
-                };
-                content: {
-                    "application/problem+json": components["schemas"]["ProblemDetails"];
-                };
-            };
             /** @description Forbidden */
             403: {
                 headers: {
@@ -6189,15 +5360,6 @@ export interface operations {
                     "application/json": components["schemas"]["GitStatus"];
                 };
             };
-            /** @description Authentication required */
-            401: {
-                headers: {
-                    [name: string]: unknown;
-                };
-                content: {
-                    "application/problem+json": components["schemas"]["ProblemDetails"];
-                };
-            };
             /** @description Forbidden */
             403: {
                 headers: {
@@ -6218,6 +5380,15 @@ export interface operations {
             };
             /** @description Conflict */
             409: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/problem+json": components["schemas"]["ProblemDetails"];
+                };
+            };
+            /** @description Content-Type must be application/json */
+            415: {
                 headers: {
                     [name: string]: unknown;
                 };
@@ -6269,15 +5440,6 @@ export interface operations {
                     "application/json": components["schemas"]["GitStatus"];
                 };
             };
-            /** @description Authentication required */
-            401: {
-                headers: {
-                    [name: string]: unknown;
-                };
-                content: {
-                    "application/problem+json": components["schemas"]["ProblemDetails"];
-                };
-            };
             /** @description Forbidden */
             403: {
                 headers: {
@@ -6298,6 +5460,15 @@ export interface operations {
             };
             /** @description Conflict */
             409: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/problem+json": components["schemas"]["ProblemDetails"];
+                };
+            };
+            /** @description Content-Type must be application/json */
+            415: {
                 headers: {
                     [name: string]: unknown;
                 };
@@ -6349,15 +5520,6 @@ export interface operations {
                     "application/json": components["schemas"]["GitStatus"];
                 };
             };
-            /** @description Authentication required */
-            401: {
-                headers: {
-                    [name: string]: unknown;
-                };
-                content: {
-                    "application/problem+json": components["schemas"]["ProblemDetails"];
-                };
-            };
             /** @description Forbidden */
             403: {
                 headers: {
@@ -6378,6 +5540,15 @@ export interface operations {
             };
             /** @description Conflict */
             409: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/problem+json": components["schemas"]["ProblemDetails"];
+                };
+            };
+            /** @description Content-Type must be application/json */
+            415: {
                 headers: {
                     [name: string]: unknown;
                 };
@@ -6429,15 +5600,6 @@ export interface operations {
                     "application/json": components["schemas"]["GitCommitResult"];
                 };
             };
-            /** @description Authentication required */
-            401: {
-                headers: {
-                    [name: string]: unknown;
-                };
-                content: {
-                    "application/problem+json": components["schemas"]["ProblemDetails"];
-                };
-            };
             /** @description Forbidden */
             403: {
                 headers: {
@@ -6458,6 +5620,15 @@ export interface operations {
             };
             /** @description Conflict */
             409: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/problem+json": components["schemas"]["ProblemDetails"];
+                };
+            };
+            /** @description Content-Type must be application/json */
+            415: {
                 headers: {
                     [name: string]: unknown;
                 };
@@ -6503,15 +5674,6 @@ export interface operations {
                     "application/json": components["schemas"]["GitIdentitySetting"];
                 };
             };
-            /** @description Authentication required */
-            401: {
-                headers: {
-                    [name: string]: unknown;
-                };
-                content: {
-                    "application/problem+json": components["schemas"]["ProblemDetails"];
-                };
-            };
             /** @description Forbidden */
             403: {
                 headers: {
@@ -6545,8 +5707,8 @@ export interface operations {
                     "application/json": components["schemas"]["GitIdentitySetting"];
                 };
             };
-            /** @description Authentication required */
-            401: {
+            /** @description Forbidden */
+            403: {
                 headers: {
                     [name: string]: unknown;
                 };
@@ -6554,8 +5716,8 @@ export interface operations {
                     "application/problem+json": components["schemas"]["ProblemDetails"];
                 };
             };
-            /** @description Forbidden */
-            403: {
+            /** @description Content-Type must be application/json */
+            415: {
                 headers: {
                     [name: string]: unknown;
                 };

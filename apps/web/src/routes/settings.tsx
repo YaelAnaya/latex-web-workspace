@@ -1,14 +1,8 @@
-import { useMutation, useQueryClient } from '@tanstack/react-query';
-import { useNavigate } from '@tanstack/react-router';
-import { LogOutIcon } from 'lucide-react';
 import { useTranslation } from 'react-i18next';
 import { PageHeader } from '@/components/app/PageHeader';
-import { Button } from '@/components/ui/button';
-import { Field, FieldContent, FieldDescription, FieldGroup, FieldLabel, FieldLegend, FieldSet, FieldTitle } from '@/components/ui/field';
+import { Field, FieldDescription, FieldGroup, FieldLabel, FieldLegend, FieldSet } from '@/components/ui/field';
 import { Select, SelectContent, SelectGroup, SelectItem, SelectTrigger, SelectValue } from '@/components/ui/select';
-import { IntegrationsSettings } from '@/features/integrations/components/IntegrationsSettings';
-import { api } from '@/lib/api';
-import { logout } from '@/lib/auth';
+import { AgentsSettings } from '@/features/integrations/components/AgentsSettings';
 import { isLanguage, LANGUAGES } from '@/lib/i18n';
 import { EDITOR_FONT_SIZE, THEMES, usePreferencesStore, type ThemePreference } from '@/stores/preferences-store';
 
@@ -45,13 +39,6 @@ export function SettingsPage() {
                   </SelectGroup>
                 </SelectContent>
               </Select>
-            </Field>
-            <Field orientation="horizontal">
-              <FieldContent>
-                <FieldTitle>{t('settings.signOut')}</FieldTitle>
-                <FieldDescription>{t('settings.signOutDescription')}</FieldDescription>
-              </FieldContent>
-              <SignOutButton />
             </Field>
           </FieldGroup>
         </FieldSet>
@@ -109,28 +96,10 @@ export function SettingsPage() {
         </FieldSet>
 
         <FieldSet>
-          <FieldLegend>{t('settings.sections.integrations')}</FieldLegend>
-          <IntegrationsSettings />
+          <FieldLegend>{t('settings.sections.agents')}</FieldLegend>
+          <AgentsSettings />
         </FieldSet>
       </main>
     </div>
-  );
-}
-
-/** Revokes the browser session (DELETE /auth/session) and returns to /login. */
-function SignOutButton() {
-  const { t } = useTranslation();
-  const queryClient = useQueryClient();
-  const navigate = useNavigate();
-  const signOut = useMutation({
-    mutationFn: () => logout(api, queryClient),
-    // Even if the request failed the local session state is gone: show the login form.
-    onSettled: () => void navigate({ to: '/login' }),
-  });
-  return (
-    <Button variant="outline" disabled={signOut.isPending} onClick={() => signOut.mutate()}>
-      <LogOutIcon data-icon="inline-start" />
-      {t('settings.signOut')}
-    </Button>
   );
 }

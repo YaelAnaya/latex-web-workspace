@@ -20,7 +20,6 @@ from collections.abc import Callable
 from dataclasses import dataclass
 from typing import TYPE_CHECKING
 
-from latex_api.domain.auth import Requirement, Scope
 from latex_api.domain.errors import InvalidInput, PayloadTooLarge
 from latex_api.domain.files import FileKind, ProjectFilesystem, natural_key, sha256_hex
 from latex_api.domain.ports import UnitOfWorkFactory
@@ -225,11 +224,6 @@ class BibliographyService:
         cursor: str | None,
         limit: int,
     ) -> BibliographyPage:
-        self._guard.require(
-            ctx,
-            Requirement(scopes=(Scope.PROJECT_READ,), project_id=project_id),
-            action="bibliography.index",
-        )
         after = _decode_cursor(cursor) if cursor else None
         limit = max(1, min(limit, MAX_PAGE))
         with self._uow() as uow:

@@ -104,7 +104,7 @@ class Build:
     started_at: datetime | None = None
     finished_at: datetime | None = None
     idempotency_key: str | None = None
-    principal_id: str | None = None
+    client_id: str | None = None  # client key (idempotency scope), see domain.clients
     exit_code: int | None = None
     error_code: str | None = None
     manifest_key: str | None = None
@@ -244,7 +244,7 @@ class SyncAnswer:
 class BuildRepository(Protocol):
     def get(self, project_id: str, build_id: str) -> Build | None: ...
     def get_any(self, build_id: str) -> Build | None: ...
-    def find_idempotent(self, project_id: str, principal_id: str, key: str) -> Build | None: ...
+    def find_idempotent(self, project_id: str, client_id: str, key: str) -> Build | None: ...
     def queued_for_project(self, project_id: str) -> Build | None: ...
     def add(self, build: Build) -> None: ...
     def upgrade_queued(
@@ -252,7 +252,7 @@ class BuildRepository(Protocol):
         build_id: str,
         *,
         trigger: BuildTrigger,
-        principal_id: str | None,
+        client_id: str | None,
         idempotency_key: str | None,
         root_tex: str,
         engine: Engine,

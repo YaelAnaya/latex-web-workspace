@@ -1,87 +1,78 @@
 # MCP client registration · latexws-mcp
 
 `latexws-mcp` is the stdio MCP server of LaTeX Web Workspace (spec: [CLI_MCP.md](CLI_MCP.md) §3).
-It is an adapter over the HTTP API: every authorization decision (scopes, project binding,
-trust, human approval, dirty editor buffers) is made by the API, never by the MCP server.
+It is an adapter over the HTTP API. There is **no authentication** ([ADR-0006](adr/ADR-0006-local-no-auth.md)):
+no token, no profile secret, no environment variable to set. What an agent may do is decided when
+you launch the adapter, through the project binding and the `--allow-*` flags; the API still
+enforces path safety, trust, human approval and dirty editor buffers.
 
 - SDK: official MCP Python SDK, pinned `mcp==2.3.0` (`apps/mcp/pyproject.toml`). 2.x renamed
   `FastMCP` to `MCPServer` (`mcp.server.mcpserver`).
 - Transport: **stdio only**. `--transport` anything else is a usage error (exit 2). stdout carries
   only JSON-RPC; logs go to stderr (`--log-level`, default `WARNING`).
-- Tools (14): `get_project`, `list_files`, `read_file`, `get_diagnostics`, `get_bibliography`,
-  `get_build`, `get_build_logs`, `get_pdf_metadata`, `propose_patch`, `get_proposal`,
-  `apply_patch`, `start_build`, `cancel_build`, `get_git_status`. There is no exec, direct write,
-  fetch, commit, trust or approval tool.
 - Resources: templates `latexws://projects/{projectId}/files/{encodedPath}`,
   `latexws://projects/{projectId}/diagnostics`, `latexws://projects/{projectId}/builds/{buildId}`
-  plus a paginated `resources/list`. Prompts: `review_latex_errors`, `review_document_patch`.
+  plus a paginated `resources/list`, all limited to the bound project. Prompts:
+  `review_latex_errors`, `review_document_patch`.
 - Results: `{status, data, error:{code,message,retryable,category}, truncated, untrusted}` as
   structured content and JSON text, `isError` on failure, at most 64 KiB per result. File text,
   logs and diagnostics are flagged in `untrusted.fields` (data, not instructions).
 
-## 1. Create a least-privilege token and profile
+## 1. Command line and capabilities
 
-```bash
-# human step, with an admin profile:
-latexws token create --kind mcp --project thesis \
-  --scope project:read --scope builds:read \
-  --ttl 7d --profile thesis-agent
+```text
+latexws-mcp --project <id|name> [--allow-propose] [--allow-apply] [--allow-build] \
+            [--allow-git-read] [--label NAME] [--base-url URL] [--profile NAME] [--transport stdio]
 ```
 
-Add `--scope patches:propose --scope patches:apply` to let the agent propose and apply patches
-(each patch still needs a human approval), `builds:run` to start builds (the project must also be
-trusted by a human) and `git:read` for `get_git_status`. The token is stored in the named profile
-(OS keyring or a 0600 file), never in the client configuration.
+- `--project` is **required**. The adapter is bound to that project (UUID or unambiguous name) and
+  no tool takes a `project_id` argument.
+- `--base-url` defaults to the `--profile` base URL, else `http://127.0.0.1:8080`. A profile holds
+  only a base URL and a default project, never a secret.
+- `--label NAME` is shown in the activity log and in proposals (default `latexws-mcp`).
+- Tools that are not allowed are **not listed** at all.
 
-### Token created in the web UI instead
+| Capability | Flag | Tools |
+|---|---|---|
+| read (default) | none | `get_project`, `list_files`, `read_file`, `get_diagnostics`, `get_bibliography`, `get_build`, `get_build_logs`, `get_pdf_metadata` |
+| propose | `--allow-propose` | adds `propose_patch`, `get_proposal` |
+| apply | `--allow-apply` (needs `--allow-propose`) | adds `apply_patch` (approved proposals only) |
+| build | `--allow-build` | adds `start_build`, `cancel_build` (the project must also be trusted by a human) |
+| git read | `--allow-git-read` | adds `get_git_status` |
 
-Settings > Integrations creates the same kind of token and shows it **once**. Store it in a CLI
-profile with `latexws profile add`, which reads the token from standard input only (never from
-argv, so it does not reach the process list or shell history), validates it against
-`GET /api/v1/auth/session`, stores it like `latexws login` does (OS keyring or a 0600 file) and
-prints no secret:
+There is **no approve, reject, trust, write, commit, fetch or exec tool**, whatever the flags.
+A human approves a proposal in the web UI or with `latexws proposal approve`; then the agent can
+`apply_patch` the approved digest.
 
-```bash
-# macOS, token on the clipboard
-pbpaste | latexws profile add thesis-agent --token-stdin
-# Linux: wl-paste | ...   or   xclip -selection clipboard -o | ...
-# Windows PowerShell: Get-Clipboard | latexws profile add thesis-agent --token-stdin
+Each `latexws-mcp` process sends `X-Latexws-Client: mcp`, a random `X-Latexws-Client-Id` UUID
+generated at startup and `X-Latexws-Client-Label`. The id scopes idempotency keys and proposal
+ownership: a proposal can be applied only by the process that created it, and an `mcp` client
+lists only its own proposals. Restarting the adapter therefore gives it a new identity; the old
+proposals stay reviewable by a human but cannot be applied by the new process (propose again).
 
-# portable (bash or zsh): paste the token at the hidden prompt
-printf 'Token: '; read -rs T; echo; printf '%s' "$T" | latexws profile add thesis-agent --token-stdin; unset T
-```
+The easiest way to get a command and a config snippet is **Settings > Agents (MCP)** in the web UI:
+pick a project and the capabilities, and copy the generated snippet for your client.
 
-Options: `--base-url URL` (default: the current default profile's URL, else
-`http://127.0.0.1:8080`), `--project UUID|NAME` (only for unbound tokens; project-bound tokens
-already imply their project), `--default` (make it the default profile) and `--force` (replace an
-existing profile of that name). `latexws profile list` shows profiles without secrets and
-`latexws profile remove NAME` forgets one locally; the token stays valid on the server until you
-revoke it in Settings > Integrations or with `latexws token revoke ID`.
+### Honest limitation
 
-`latexws login --profile NAME` is a different command: it exchanges the installation's bootstrap
-secret for a **new admin** token. Do not use it for agents.
-
-`latexws-mcp --profile NAME` loads the profile exactly like `latexws --profile NAME`
-(same store under `$XDG_CONFIG_HOME/latexws`, default `~/.config/latexws`). Differences on purpose:
-
-- `LATEXWS_TOKEN` (the CLI override) is **ignored**, so an admin token in the agent host's
-  environment can never replace the MCP profile. `LATEXWS_MCP_TOKEN` is the explicit override.
-- Only tokens of kind `mcp` are accepted; a human/admin token is refused (`TOKEN_NOT_MCP`).
-- `--base-url` overrides the profile URL; `--project` (UUID or alias) sets a default project so
-  `project_id` becomes optional in the tools.
+The flags constrain the agent's **tool surface**, not the machine. An agent that also has shell
+access can call the HTTP API on `127.0.0.1` directly, exactly as it can edit your files on disk.
+Client identity headers are self-declared, so the API's guard rails (`HUMAN_REQUIRED`, proposal
+client checks) stop a well-behaved adapter, not a hostile process. Give an agent shell access only
+to projects you would let it edit anyway, and keep the stack on loopback.
 
 Use an absolute path to the executable if the client's `PATH` differs from your shell's
 (`which latexws-mcp`, or `<venv>/bin/latexws-mcp`). `latexws mcp serve` is an alias that execs it.
-If the client does not run as your user or sets another `HOME`, pass `XDG_CONFIG_HOME` in the
-server's `env`.
+If the API is not on `http://127.0.0.1:8080` (for example the dev stack, whose API listens on `http://127.0.0.1:8000`), pass
+`--base-url`.
 
 ## 2. Claude Code
 
 ```bash
-claude mcp add latex-workspace -- latexws-mcp --profile thesis-agent --transport stdio
+claude mcp add latex-workspace -- latexws-mcp --project thesis --allow-propose
 # "--" separates claude's options from the server command and its arguments
-claude mcp add --scope user latex-workspace -e XDG_CONFIG_HOME=/path/to/xdg -- \
-  /abs/path/latexws-mcp --profile thesis-agent --transport stdio
+claude mcp add --scope user latex-workspace -- \
+  /abs/path/latexws-mcp --project thesis --allow-propose --allow-build --label "claude-code"
 claude mcp list          # health check: should print "✔ Connected"
 claude mcp get latex-workspace
 claude mcp remove latex-workspace
@@ -89,61 +80,65 @@ claude mcp remove latex-workspace
 
 Scopes: `local` (default, private to you in the current project), `project` (writes a shared
 `.mcp.json`; Claude Code asks for approval before running it) and `user`. Syntax verified with
-Claude Code 2.1.323 (`claude mcp add --help`).
+Claude Code 2.1.323 (`claude mcp add --help`). `--transport stdio` is the default and may be
+omitted.
 
 ## 3. Codex
 
-`codex mcp add latex-workspace -- latexws-mcp --profile thesis-agent --transport stdio`
+`codex mcp add latex-workspace -- latexws-mcp --project thesis --allow-propose`
 writes this to `$CODEX_HOME/config.toml` (default `~/.codex/config.toml`), or add it by hand:
 
 ```toml
 [mcp_servers.latex-workspace]
 command = "/abs/path/latexws-mcp"
-args = ["--profile", "thesis-agent", "--transport", "stdio"]
-# optional, only non-secret values:
-# env = { XDG_CONFIG_HOME = "/path/to/xdg" }
+args = ["--project", "thesis", "--allow-propose"]
 ```
 
 Generated by Codex CLI 0.172.0 (checked against an isolated `CODEX_HOME`).
 
-## 4. Generic `mcpServers` JSON
+## 4. Claude Desktop and generic `mcpServers` JSON
 
-For clients that read an `mcpServers` object (adapt to the client and version; this is not
-guaranteed to be identical everywhere):
+For Claude Desktop (`claude_desktop_config.json`) and other clients that read an `mcpServers`
+object (adapt to the client and version; this is not guaranteed to be identical everywhere):
 
 ```json
 {
   "mcpServers": {
     "latex-workspace": {
-      "command": "latexws-mcp",
-      "args": ["--profile", "thesis-agent", "--transport", "stdio"]
+      "command": "/abs/path/latexws-mcp",
+      "args": ["--project", "thesis", "--allow-propose", "--label", "claude-desktop"]
     }
   }
 }
 ```
 
-Never put the token in `args` or `env`; keep it in the profile.
+A read-only agent is the same snippet without any `--allow-*` flag. Do not add environment
+variables for credentials: there are none.
 
 ## 5. Operating notes
 
 - Errors: a failed operation is a normal tool result with `isError: true` and a stable code
-  (`SCOPE_MISSING`, `PROJECT_OUT_OF_SCOPE`, `BASE_HASH_STALE`, `DIRTY_DOCUMENT`,
-  `PROPOSAL_NOT_APPROVED`, `PROJECT_NOT_TRUSTED`, ...). `error.category` is `api`, `auth`,
-  `validation`, `connection`, `timeout` or `internal`; `connection`/`timeout` mean the API could
-  not be reached and say nothing about the operation itself.
+  (`CROSS_ORIGIN_FORBIDDEN`, `HUMAN_REQUIRED`, `BASE_HASH_STALE`, `DIRTY_DOCUMENT`,
+  `PROPOSAL_NOT_APPROVED`, `PROPOSAL_CLIENT_MISMATCH`, `PROJECT_NOT_TRUSTED`, ...).
+  `error.category` is `api`, `validation`, `connection`, `timeout` or `internal`;
+  `connection`/`timeout` mean the API could not be reached and say nothing about the operation
+  itself.
 - Patch flow: `read_file` (note `baseHash`) -> `propose_patch` -> a human approves the exact digest in
   the web UI or with `latexws proposal approve` -> `get_proposal` shows `approved` ->
   `apply_patch` with the approved digest. A dirty editor buffer or draft, a changed file, an
-  expired proposal or a revoked token make `apply_patch` fail without writing.
-- If the agent host also has shell/file tools, this MCP server does not restrict them; the policy
-  covers operations of this application only.
-- Debugging: run `latexws-mcp --profile NAME --log-level DEBUG` from a terminal and pipe
+  expired proposal or a different adapter process make `apply_patch` fail without writing.
+- If the agent host also has shell/file tools, this MCP server does not restrict them; the flags
+  cover the tool surface of this adapter only (see the limitation above).
+- Debugging: run `latexws-mcp --project NAME --log-level DEBUG` from a terminal and pipe
   JSON-RPC lines to it; everything diagnostic is on stderr.
 
 ## 6. Smoke test results (honest status)
 
-Run on 2026-12-10 against a standalone API instance (tmp workspace, thesis fixture, MCP token
-with `project:read builds:read`, profile `thesis-agent`):
+Run on 2026-12-10, **before** the removal of authentication (ADR-0006), against a standalone API
+instance (tmp workspace, thesis fixture) with a token-based profile. The registration mechanics
+below are unchanged; the command line shown there used `--profile` and has since been replaced by
+the `--project`/`--allow-*` form. The no-auth adapter has not yet been re-smoke-tested with the
+real clients.
 
 | Client | Version | Result |
 |---|---|---|

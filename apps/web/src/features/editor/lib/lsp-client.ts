@@ -26,7 +26,7 @@ import {
  *   matches the buffer) are reported as stale; callers drop them.
  * - Reconnects with backoff and re-sends `open` for every tracked document;
  *   in-flight requests fail with `UNAVAILABLE` (nothing stale is replayed).
- * - Close codes 4401/4403/4404 are terminal (e.g. project not trusted).
+ * - Close codes 1008/4403/4404 are terminal (e.g. project not trusted).
  */
 
 export const LSP_CONNECTION = {
@@ -106,7 +106,7 @@ interface PendingRequest {
   sent: boolean;
 }
 
-const TERMINAL = new Set([4401, 4403, 4404]);
+const TERMINAL = new Set([1008, 4403, 4404]);
 
 const sameVersion = (a: DocVersion | null | undefined, b: DocVersion | null | undefined) =>
   !!a && !!b && a.generation === b.generation && a.version === b.version;

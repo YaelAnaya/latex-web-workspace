@@ -1,200 +1,186 @@
-"""profile add / list / remove: storing an existing token (from stdin only) in a named profile."""
+"""profile add / list / remove: a profile is a base URL and a default project, never a secret."""
 
 from __future__ import annotations
 
-import io
 import json
+import os
 import stat
-import sys
 from pathlib import Path
 from typing import Any
 
-import pytest
 from cli_support import Cli, LiveApi
-
-from latex_cli.commands.profile import read_token_from_stdin
-from latex_cli.exit_codes import CliError
 
 
 def mode(path: Path) -> int:
     return stat.S_IMODE(path.stat().st_mode)
 
 
-def mcp_token(logged_in: Cli, project: str = "paper", *extra: str) -> str:
-    out = logged_in.json("token", "create", "--project", project, *extra)
-    return str(out["token"])
+def stored(cli: Cli) -> dict[str, Any]:
+    return json.loads((cli.config / "config.json").read_text())
 
 
-def test_add_stores_validated_token_privately_and_prints_no_secret(
-    logged_in: Cli, live_api: LiveApi, project: dict[str, Any]
+def test_add_saves_base_url_and_default_project_only(
+    cli: Cli, live_api: LiveApi, project: dict[str, Any]
 ) -> None:
-    token = mcp_token(logged_in)
-    result = logged_in.run(
-        "profile",
-        "add",
-        "thesis-agent",
-        "--token-stdin",
-        "--base-url",
-        live_api.base_url,
-        "--json",
-        input=token + "\n",
+    result = cli.run(
+        "profile", "add", "thesis", "--base-url", live_api.base_url, "--project", "paper", "--json"
     )
     assert result.exit_code == 0, (result.stdout, result.stderr)
-    assert token not in result.stdout + result.stderr
-    out = json.loads(result.stdout)
-    assert out["profile"] == "thesis-agent" and out["tokenStorage"] == "file"
-    assert out["principal"]["kind"] == "mcp" and out["principal"]["projectId"] == project["id"]
-    assert "token" not in out
-    token_file = logged_in.config / "credentials" / "thesis-agent.token"
-    assert token_file.read_text().strip() == token and mode(token_file) == 0o600
-    config_text = (logged_in.config / "config.json").read_text()
-    assert token not in config_text and mode(logged_in.config / "config.json") == 0o600
-    stored = json.loads(config_text)["profiles"]["thesis-agent"]
-    assert stored["baseUrl"] == live_api.base_url and stored["projectId"] == project["id"]
-    assert json.loads(config_text)["defaultProfile"] == "default"  # not hijacked
+    assert json.loads(result.stdout) == {
+        "profile": "thesis",
+        "baseUrl": live_api.base_url,
+        "projectId": project["id"],  # the name was resolved through the API
+    }
+    config = stored(cli)
+    assert set(config) == {"version", "defaultProfile", "profiles"}
+    assert config["profiles"]["thesis"] == {
+        "baseUrl": live_api.base_url,
+        "projectId": project["id"],
+    }
+    assert mode(cli.config / "config.json") == 0o600
+    # a profile with a default project lets commands omit --project
+    files = cli.json("--profile", "thesis", "file", "list")
+    assert "main.tex" in json.dumps(files)
 
-    # the new profile is usable by the rest of the CLI (and by latexws-mcp --profile)
-    listed = logged_in.json("--profile", "thesis-agent", "project", "list")
-    assert [p["id"] for p in listed["items"]] == [project["id"]]
+
+def test_add_without_project_stores_just_the_url(cli: Cli, live_api: LiveApi) -> None:
+    out = cli.json("profile", "add", "plain", "--base-url", live_api.base_url)
+    assert out == {"profile": "plain", "baseUrl": live_api.base_url, "projectId": None}
+    assert stored(cli)["profiles"]["plain"] == {"baseUrl": live_api.base_url}
 
 
-def test_add_as_first_profile_becomes_default(
-    logged_in: Cli, live_api: LiveApi, project: dict[str, Any], monkeypatch: pytest.MonkeyPatch
-) -> None:
-    token = mcp_token(logged_in)
-    fresh = Cli(logged_in.xdg.parent / "xdg2", logged_in.home)
-    monkeypatch.setenv("XDG_CONFIG_HOME", str(fresh.xdg))
-    result = fresh.run(
-        "profile", "add", "agent", "--token-stdin", "--base-url", live_api.base_url, input=token
-    )
-    assert result.exit_code == 0, result.stderr
-    assert "agent" in result.stdout and token not in result.stdout + result.stderr
-    listing = fresh.json("profile", "list")
+def test_add_never_talks_to_the_api_without_a_project(cli: Cli) -> None:
+    result = cli.run("profile", "add", "far", "--base-url", "http://127.0.0.1:9")
+    assert result.exit_code == 0, result.stderr  # nothing to resolve, nothing to validate
+
+
+def test_add_as_first_profile_becomes_default(cli: Cli, live_api: LiveApi) -> None:
+    assert cli.run("profile", "add", "agent", "--base-url", live_api.base_url).exit_code == 0
+    cli.run("profile", "add", "second", "--base-url", live_api.base_url)
+    listing = cli.json("profile", "list")
     assert listing["default"] == "agent"
+    cli.run("profile", "add", "third", "--base-url", live_api.base_url, "--default")
+    assert cli.json("profile", "list")["default"] == "third"
 
 
-def test_token_is_never_accepted_on_argv(logged_in: Cli) -> None:
-    result = logged_in.run("profile", "add", "x", "--token", "lws_secret")
-    assert result.exit_code == 2
-    assert "lws_secret" not in result.stdout + result.stderr
+def test_there_is_no_token_option_or_stdin_reading(cli: Cli) -> None:
+    for extra in (["--token", "x"], ["--token-stdin"], ["--secret-file", "f"]):
+        result = cli.run("profile", "add", "x", *extra, input="lws_secret\n")
+        assert result.exit_code == 2, extra
+        assert "No such option" in result.stderr
+    help_text = cli.run("profile", "add", "--help").stdout.lower()
+    assert "token" not in help_text and "secret" not in help_text and "stdin" not in help_text
+    assert not (cli.config / "config.json").exists()
 
 
-def test_add_requires_the_token_stdin_flag(logged_in: Cli) -> None:
-    result = logged_in.run("profile", "add", "x", input="lws_whatever\n")
-    assert result.exit_code == 2 and "--token-stdin" in result.stderr
-    assert logged_in.json("profile", "list")["profiles"][0]["name"] == "default"
-
-
-@pytest.mark.parametrize("payload", ["", "  \n", "two words\n", "a\nb\n"])
-def test_add_rejects_empty_or_malformed_input(logged_in: Cli, payload: str) -> None:
-    result = logged_in.run("profile", "add", "x", "--token-stdin", input=payload)
-    assert result.exit_code == 2
-    assert [p["name"] for p in logged_in.json("profile", "list")["profiles"]] == ["default"]
-
-
-def test_add_with_rejected_token_stores_nothing(
-    logged_in: Cli, live_api: LiveApi, project: dict[str, Any]
-) -> None:
-    result = logged_in.run(
-        "profile",
-        "add",
-        "bad",
-        "--token-stdin",
-        "--base-url",
-        live_api.base_url,
-        input="lws_" + "x" * 40,
+def test_add_with_unknown_or_unreachable_project(cli: Cli, live_api: LiveApi) -> None:
+    unknown = cli.run("profile", "add", "a", "--base-url", live_api.base_url, "-p", "ghost")
+    assert unknown.exit_code == 4, unknown.stderr
+    far = cli.run(
+        "profile", "add", "b", "--base-url", "http://127.0.0.1:9", "-p", "x", "--timeout", "2"
     )
-    assert result.exit_code == 3, (result.stdout, result.stderr)
-    assert not (logged_in.config / "credentials" / "bad.token").exists()
-    assert [p["name"] for p in logged_in.json("profile", "list")["profiles"]] == ["default"]
+    assert far.exit_code == 8, far.stderr
+    assert not (cli.config / "config.json").exists()  # nothing was stored
 
 
-def test_add_with_unreachable_api_is_exit_8(logged_in: Cli) -> None:
-    result = logged_in.run(
-        "profile",
-        "add",
-        "far",
-        "--token-stdin",
-        "--base-url",
-        "http://127.0.0.1:9",
-        "--timeout",
-        "2",
-        input="lws_" + "x" * 40,
-    )
-    assert result.exit_code == 8, (result.stdout, result.stderr)
-    assert not (logged_in.config / "credentials" / "far.token").exists()
-
-
-def test_existing_profile_needs_force(
-    logged_in: Cli, live_api: LiveApi, project: dict[str, Any]
-) -> None:
-    first = mcp_token(logged_in)
-    second = mcp_token(logged_in)
-    args = ("profile", "add", "agent", "--token-stdin", "--base-url", live_api.base_url)
-    assert logged_in.run(*args, input=first).exit_code == 0
-    clash = logged_in.run(*args, input=second)
+def test_existing_profile_needs_force(cli: Cli, live_api: LiveApi) -> None:
+    args = ("profile", "add", "agent", "--base-url", live_api.base_url)
+    assert cli.run(*args).exit_code == 0
+    clash = cli.run(*args, "--base-url", "http://127.0.0.1:1")
     assert clash.exit_code == 5
-    token_file = logged_in.config / "credentials" / "agent.token"
-    assert token_file.read_text().strip() == first
-    assert logged_in.run(*args, "--force", input=second).exit_code == 0
-    assert token_file.read_text().strip() == second
+    assert stored(cli)["profiles"]["agent"]["baseUrl"] == live_api.base_url
+    forced = cli.run("profile", "add", "agent", "--base-url", "http://127.0.0.1:1", "--force")
+    assert forced.exit_code == 0
+    assert stored(cli)["profiles"]["agent"]["baseUrl"] == "http://127.0.0.1:1"
 
 
-def test_project_option_resolves_and_must_match_bound_tokens(
-    logged_in: Cli, live_api: LiveApi, project: dict[str, Any]
+def test_force_keeps_the_existing_url_and_project_when_not_overridden(
+    cli: Cli, live_api: LiveApi, project: dict[str, Any]
 ) -> None:
-    other = logged_in.json("project", "create", "--name", "other", "--path", "other")
-    base = ("--token-stdin", "--base-url", live_api.base_url)
-    unbound = logged_in.json("token", "create", "--kind", "cli", "--scope", "project:read")["token"]
-    # an unbound CLI token takes the project from --project (name resolved through the API)
-    result = logged_in.run("profile", "add", "a", *base, "--project", "other", input=unbound)
-    assert result.exit_code == 0, (result.stdout, result.stderr)
-    stored = json.loads((logged_in.config / "config.json").read_text())["profiles"]["a"]
-    assert stored["projectId"] == other["id"]
-    # a project-bound token refuses a different project
-    bound = mcp_token(logged_in)
-    clash = logged_in.run("profile", "add", "b", *base, "--project", "other", input=bound)
-    assert clash.exit_code == 2 and "bound to project" in clash.stderr
+    cli.run("profile", "add", "p", "--base-url", live_api.base_url, "-p", "paper")
+    again = cli.json("profile", "add", "p", "--force")
+    assert again["baseUrl"] == live_api.base_url and again["projectId"] == project["id"]
 
 
-def test_list_and_remove_never_expose_the_token(
-    logged_in: Cli, live_api: LiveApi, project: dict[str, Any]
+def test_list_shows_name_url_project_and_default_marker(
+    cli: Cli, live_api: LiveApi, project: dict[str, Any]
 ) -> None:
-    token = mcp_token(logged_in)
-    base = ["--base-url", live_api.base_url]
-    assert (
-        logged_in.run("profile", "add", "agent", "--token-stdin", *base, input=token).exit_code == 0
-    )
-    for args in (("profile", "list"), ("profile", "list", "--json")):
-        listed = logged_in.run(*args)
-        assert listed.exit_code == 0 and token not in listed.stdout + listed.stderr
-        assert "agent" in listed.stdout
-    removed = logged_in.run("profile", "remove", "agent")
-    assert removed.exit_code == 0 and token not in removed.stdout + removed.stderr
-    assert "still valid on the server" in removed.stderr
-    assert not (logged_in.config / "credentials" / "agent.token").exists()
-    assert [p["name"] for p in logged_in.json("profile", "list")["profiles"]] == ["default"]
-    missing = logged_in.run("profile", "remove", "agent")
-    assert missing.exit_code == 4
+    # the `project` fixture already saved a profile called "default" (just a base URL)
+    cli.run("profile", "add", "one", "--base-url", live_api.base_url, "-p", "paper", "--default")
+    cli.run("profile", "add", "two", "--base-url", "http://127.0.0.1:1")
+    listing = cli.json("profile", "list")
+    assert listing["default"] == "one"
+    assert listing["profiles"] == [
+        {"name": "default", "default": False, "baseUrl": live_api.base_url, "projectId": None},
+        {"name": "one", "default": True, "baseUrl": live_api.base_url, "projectId": project["id"]},
+        {"name": "two", "default": False, "baseUrl": "http://127.0.0.1:1", "projectId": None},
+    ]
+    human = cli.run("profile", "list")
+    assert human.exit_code == 0
+    header = human.stdout.splitlines()[0].split()
+    assert header == ["NAME", "DEFAULT", "BASE", "URL", "PROJECT"]
+    assert "*" in human.stdout and live_api.base_url in human.stdout
 
 
-def test_removing_the_default_profile_resets_the_default(logged_in: Cli) -> None:
-    assert logged_in.run("profile", "remove", "default").exit_code == 0
-    config = json.loads((logged_in.config / "config.json").read_text())
+def test_remove_forgets_the_profile_and_resets_the_default(cli: Cli, live_api: LiveApi) -> None:
+    cli.run("profile", "add", "agent", "--base-url", live_api.base_url)
+    removed = cli.run("profile", "remove", "agent")
+    assert removed.exit_code == 0 and "Removed profile" in removed.stdout
+    assert "token" not in (removed.stdout + removed.stderr).lower()
+    config = stored(cli)
     assert config["profiles"] == {} and config["defaultProfile"] == "default"
+    assert cli.run("profile", "remove", "agent").exit_code == 4
 
 
-def test_invalid_profile_name_is_a_usage_error(logged_in: Cli) -> None:
-    result = logged_in.run("profile", "add", "../evil", "--token-stdin", input="lws_x")
+def test_old_profile_files_still_load_and_are_cleaned_up(cli: Cli, live_api: LiveApi) -> None:
+    """Configs written by older versions carry token/scope keys: they are ignored, never read,
+    and dropped the next time the file is rewritten."""
+    cli.config.mkdir(parents=True)
+    (cli.config / "credentials").mkdir()
+    legacy_token = cli.config / "credentials" / "old.token"
+    legacy_token.write_text("lws_" + "A" * 43 + "\n")
+    (cli.config / "config.json").write_text(
+        json.dumps(
+            {
+                "version": 1,
+                "defaultProfile": "old",
+                "profiles": {
+                    "old": {
+                        "baseUrl": live_api.base_url,
+                        "tokenStorage": "file",
+                        "principalId": "p1",
+                        "label": "latexws cli",
+                        "kind": "cli",
+                        "expiresAt": "2030-01-01T00:00:00+00:00",
+                        "scopes": ["admin"],
+                        "instance": "default",
+                        "projectId": None,
+                    }
+                },
+            }
+        )
+    )
+    # it loads, is the default, and works without ever sending the legacy token anywhere
+    assert cli.json("profile", "list")["profiles"][0]["baseUrl"] == live_api.base_url
+    assert cli.json("project", "list") == {"items": []}
+    cli.run("profile", "add", "new", "--base-url", live_api.base_url)
+    assert stored(cli)["profiles"]["old"] == {"baseUrl": live_api.base_url}  # rewritten clean
+    assert legacy_token.exists()  # not touched until the profile is removed
+    cli.run("profile", "remove", "old")
+    assert not legacy_token.exists()
+
+
+def test_profile_file_is_private_and_a_broken_one_is_a_clear_error(cli: Cli) -> None:
+    cli.run("profile", "add", "a", "--base-url", "http://127.0.0.1:1")
+    assert mode(cli.config / "config.json") == 0o600 and mode(cli.config) == 0o700
+    (cli.config / "config.json").write_text("{not json")
+    result = cli.run("profile", "list", "--json")
+    assert result.exit_code == 1
+    assert json.loads(result.stderr)["error"]["code"] == "INVALID_PROFILE"
+    assert "login" not in result.stderr
+
+
+def test_invalid_profile_name_is_a_usage_error(cli: Cli) -> None:
+    result = cli.run("profile", "add", "../evil", "--base-url", "http://127.0.0.1:1")
     assert result.exit_code == 2
-
-
-def test_reading_from_a_terminal_is_refused(monkeypatch: pytest.MonkeyPatch) -> None:
-    class Tty(io.StringIO):
-        def isatty(self) -> bool:
-            return True
-
-    monkeypatch.setattr(sys, "stdin", Tty("lws_secret"))
-    with pytest.raises(CliError) as caught:
-        read_token_from_stdin()
-    assert "interactive terminal" in caught.value.message
+    assert not (cli.xdg / "evil").exists() and not os.path.exists(cli.config / "config.json")

@@ -4,18 +4,16 @@
 
 | Route | Screen | Entry/exit |
 |---|---|---|
-| `/login` | Local access code | Valid CLI code → `/projects`; expired → regenerate |
-| `/projects` | Recent, new, open registered folder | Choose server directory, not arbitrary host path |
+| `/projects` | Recent, new, open registered folder; the app opens here (no login) | Choose server directory, not arbitrary host path |
 | `/projects/$projectId` | Workspace, Explorer, editor and PDF | Save/compile/recover; switching project releases lease |
-| `/settings` | Editor, appearance, build, toolchain, integrations | Installation config and tokens |
+| `/settings` | Editor, appearance, build, toolchain, Agents (MCP) | Installation config and Agents (MCP) |
 | `/projects/$projectId/settings` | Root, engine, trust, auto build | Trust only by human, validation before executing |
 
-Tabs, PDF, builders, outline, Git and proposals are workspace panels/dialogs, not independent routes. Recent and project selector have empty/loading/error states. Deep links contain ID, never absolute path or token. Save state in backend and UI; browser back/forward does not delete draft.
+Tabs, PDF, builders, outline, Git and proposals are workspace panels/dialogs, not independent routes. Recent and project selector have empty/loading/error states. Deep links contain ID, never absolute path. Save state in backend and UI; browser back/forward does not delete draft.
 
 ```mermaid
 flowchart TD
-  Start[CLI instance up] --> Login[Local login]
-  Login --> Projects[Projects]
+  Start[CLI instance up] --> Projects[Projects]
   Projects --> Create[Create / open mounted folder]
   Create --> Recovery{Pending drafts?}
   Recovery -->|Yes| Compare[Review and restore]
@@ -37,7 +35,7 @@ flowchart TD
 ## 2. Startup and projects (FR-01/16/19)
 
 1. User runs `latexws instance init`, configures mount, `instance up` and `doctor`; UI reports whether API/worker/TexLab/Git are ready. Without worker, editing continues.
-2. `latexws login` sets local profile and offers a one-use browser code; enter it at login. Invalid/expired token does not leak information; renew.
+2. Open `http://127.0.0.1:8080` (Docker) or `http://127.0.0.1:5173` (dev); the app opens on `/projects`. There is no login ([ADR-0006](adr/ADR-0006-local-no-auth.md)).
 3. Create: name, relative path, minimal template and root `main.tex`; reject non-empty folder. Open: list mount folders, select project, existing root; if root is ambiguous, ask for it.
 4. Register → SQLite metadata; acquire editor lease; opt-in trust to run toolchain and Git. Untrusted project allows text inspection and editing, not external processes.
 5. Recover session: tabs, cursor, panels and drafts; compare base hash with disk. Restore into buffer or save copy; never overwrite on open. If another tab holds the lease, read-only view or take control after warning.
@@ -97,7 +95,7 @@ sequenceDiagram
 2. Show queued/preparing/running/validating, live logs, cancel button. On reconnect, GET status/logs by offset; do not lose durable state.
 3. Success → load candidate PDF, keep position, update only if valid. Failed → Problems panel and logs; last valid PDF remains available. Without previous, empty state with compile action.
 4. Forward: cursor → request with artifact_id/hash; if revision matches, scroll and highlight box. Inverse: explicit click (and keyboard alternative) → PDF coordinates → file/line. If stale, offer save/compile; no false jump.
-5. Export PDF copy via authenticated download. Zoom, search, rotate, paginate and fit width without affecting sync coordinates.
+5. Export PDF copy via download. Zoom, search, rotate, paginate and fit width without affecting sync coordinates.
 
 ## 5. Bibliography, equations and tables (FR-11/13/15)
 
@@ -113,11 +111,11 @@ Source Control panel → detect trusted repo → explicit init if none exists �
 
 ```mermaid
 flowchart TD
-  Agent[Agent with scoped token] --> Read[Read resources and diagnostics]
+  Agent[Agent via latexws-mcp --project] --> Read[Read resources and diagnostics]
   Read --> Proposal[Propose patch + hash]
   Proposal --> Review[Human reviews diff web / CLI]
   Review -->|Rejects / expires| End[No write]
-  Review -->|Approves| Apply[Apply with write scope]
+  Review -->|Approves| Apply[Apply with --allow-apply]
   Apply --> Check{Hash and dirty valid?}
   Check -->|No| Conflict[Conflict, new proposal]
   Check -->|Yes| Event[Save and emit event]
@@ -125,7 +123,7 @@ flowchart TD
   Build --> Read
 ```
 
-CLI: `project list`, `file read`, `file write --if-match`, `build start --wait`, `build logs --follow`, `pdf download`, `git status`; `--json` machine-readable, exit codes. Human CLI with write scope and hash can write without proposal; MCP token cannot invoke that endpoint directly (principal type and specific scope). CLI manages local Compose lifecycle only; do not expose it to the agent. CLI and MCP use separate profile and token. Agent: `get_project`, `read_file`, `get_diagnostics`, `propose_patch`, `apply_patch`, `start_build`, `get_build`; all scoped to project. An approved proposal does not authorize future changes. Revoking token cancels new access; audit identifies origin. No shell commands, access to drafts, trust elevation or Git mutations via MCP.
+CLI: `project list`, `file read`, `file write --if-match`, `build start --wait`, `build logs --follow`, `pdf download`, `git status`; `--json` machine-readable, exit codes. Human CLI with hash can write without proposal; the API refuses that endpoint to a client declaring itself `mcp` (best-effort guard rail, not a boundary). CLI manages local Compose lifecycle only; do not expose it to the agent. The MCP adapter is launched per project with `latexws-mcp --project NAME [--allow-propose] [--allow-apply] [--allow-build] [--allow-git-read]` (Settings > Agents (MCP) generates the config); it is read-only by default and tools not allowed are not listed. Agent: `get_project`, `read_file`, `get_diagnostics`, `propose_patch`, `apply_patch`, `start_build`, `get_build`; all bound to the project given with `--project`. An approved proposal does not authorize future changes. Stopping or reconfiguring the adapter removes the agent's tools; audit records the declared client kind and label. No shell commands, access to drafts, trust elevation or Git mutations via MCP.
 
 ## 8. Recovery cases
 
@@ -135,7 +133,7 @@ CLI: `project list`, `file read`, `file write --if-match`, `build start --wait`,
 | Worker dies | Build interrupted after reconciling; do not delete last PDF, retry on return |
 | Mount missing | Read-only metadata and workspace error; do not silently create a substitute path |
 | Disk full | Save fails without deleting original; local draft and quota warning |
-| Token revoked | 401/403, block mutations, log in again without losing buffer |
+| API refuses a request (403 cross-origin or Host rejected) | Show the error, keep the buffer and drafts; mutations stay blocked until the cause is fixed (for example opening the app through an unsupported address) |
 | CAS conflict | Keep proposal/draft, refetch and resolve diff |
 | Corrupt PDF | Do not replace valid preview; visible error |
 | External project deleted | Mark inaccessible; keep recovery until explicit action |

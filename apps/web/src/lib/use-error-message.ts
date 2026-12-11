@@ -7,7 +7,6 @@ export function useErrorMessage() {
   return (error: unknown): string => {
     if (isApiError(error)) {
       if (error.status === 0) return t('errors.network');
-      if (error.status === 401) return t('errors.unauthorized');
       if (error.status === 404) return t('errors.notFound');
       return error.detail || t('errors.generic');
     }

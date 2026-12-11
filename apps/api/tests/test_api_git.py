@@ -1,13 +1,12 @@
-"""Git HTTP API (FR-14): access policy, trust, MCP read-only, stage token, flows, events."""
+"""Git HTTP API (FR-14): access policy, trust, MCP read-only, status token, flows, events."""
 
 from __future__ import annotations
 
 import time
-from collections.abc import Callable
 from pathlib import Path
 
 import pytest
-from api_helpers import assert_problem, bearer
+from api_helpers import CLI, assert_problem, mcp
 from fastapi.testclient import TestClient
 from git_helpers import append_config, git, init_repo, requires_git
 
@@ -20,11 +19,11 @@ def _url(project: dict, tail: str) -> str:
 
 
 @pytest.fixture
-def trusted(client: TestClient, admin_token: str, project: dict) -> dict:
+def trusted(client: TestClient, project: dict) -> dict:
     r = client.put(
         f"/api/v1/projects/{project['id']}/trust",
         json={"trusted": True},
-        headers=bearer(admin_token),
+        headers=CLI,
     )
     assert r.status_code == 200, r.text
     return project
@@ -36,8 +35,9 @@ def root(workspace: Path, project: dict) -> Path:
 
 
 @pytest.fixture
-def h(admin_token: str) -> dict[str, str]:
-    return bearer(admin_token)  # human CLI principal with every scope
+def h() -> dict[str, str]:
+    # a human CLI caller; body-less mutations still need a JSON content type
+    return {**CLI, "Content-Type": "application/json"}
 
 
 def _status(client: TestClient, project: dict, h: dict[str, str]) -> dict:
@@ -69,22 +69,10 @@ def test_untrusted_project_is_refused_and_git_never_runs(
     assert not (root / ".git").exists()
 
 
-def test_scopes_and_mcp_is_read_only(
-    client: TestClient, trusted: dict, h: dict[str, str], make_token: Callable[..., str]
-) -> None:
+def test_mcp_is_read_only(client: TestClient, trusted: dict, h: dict[str, str]) -> None:
     assert client.post(_url(trusted, "init"), headers=h).status_code == 200
-    reader = bearer(make_token(scopes=["project:read"]))
-    assert_problem(client.get(_url(trusted, "status"), headers=reader), 403, "SCOPE_MISSING")
-    cli_read = bearer(make_token(scopes=["git:read"]))
-    assert client.get(_url(trusted, "status"), headers=cli_read).status_code == 200
-    assert_problem(
-        client.post(_url(trusted, "stage"), headers=cli_read, json={"paths": ["main.tex"]}),
-        403,
-        "SCOPE_MISSING",
-    )
-
-    mcp = bearer(make_token(kind="mcp", scopes=["git:read", "git:write"], project_id=trusted["id"]))
-    status = client.get(_url(trusted, "status"), headers=mcp)
+    agent = {**mcp(), "Content-Type": "application/json"}
+    status = client.get(_url(trusted, "status"), headers=agent)
     assert status.status_code == 200
     token = status.json()["statusToken"]
     for tail, body in (
@@ -93,18 +81,14 @@ def test_scopes_and_mcp_is_read_only(
         ("unstage", {"paths": ["main.tex"]}),
         ("commit", {"message": "x", "expectedStatusToken": token, "identity": ME}),
     ):
-        r = client.post(_url(trusted, tail), headers=mcp, json=body)
+        r = client.post(_url(trusted, tail), headers=agent, json=body)
         assert_problem(r, 403, "HUMAN_REQUIRED")
     assert _status(client, trusted, h)["staged"] == []
     assert_problem(
-        client.put("/api/v1/git/identity", headers=mcp, json={"identity": ME}),
+        client.put("/api/v1/git/identity", headers=agent, json={"identity": ME}),
         403,
         "HUMAN_REQUIRED",
     )
-
-
-def test_unauthenticated(client: TestClient, trusted: dict) -> None:
-    assert_problem(client.get(_url(trusted, "status")), 401)
 
 
 # --- flows --------------------------------------------------------------------------
@@ -356,9 +340,7 @@ def test_saved_files_emit_debounced_git_hint(client: TestClient, trusted: dict, 
     assert len(hints) == 1 and hints[0].data == {"reason": "files", "head": None}
 
 
-def test_identity_setting_and_doctor(
-    client: TestClient, h: dict[str, str], make_token: Callable[..., str]
-) -> None:
+def test_identity_setting_and_doctor(client: TestClient, h: dict[str, str]) -> None:
     assert client.get("/api/v1/git/identity", headers=h).json() == {"identity": None}
     assert client.put("/api/v1/git/identity", headers=h, json={"identity": ME}).json() == {
         "identity": ME
@@ -370,7 +352,7 @@ def test_identity_setting_and_doctor(
     assert client.put("/api/v1/git/identity", headers=h, json={"identity": None}).json() == {
         "identity": None
     }
-    doctor = client.get("/api/v1/doctor", headers=h).json()
+    doctor = client.get("/api/v1/doctor").json()
     git_check = next(c for c in doctor["checks"] if c["name"] == "git")
     assert git_check["status"] == "ok" and git_check["detail"].startswith("git ")
 
@@ -380,7 +362,6 @@ def test_commit_blocked_while_proposal_pending_for_staged_file(
     trusted: dict,
     root: Path,
     h: dict[str, str],
-    make_token: Callable[..., str],
 ) -> None:
     import difflib
     import hashlib
@@ -390,7 +371,7 @@ def test_commit_blocked_while_proposal_pending_for_staged_file(
     (root / "doc.tex").write_text(base)
     git(root, "add", "--", "doc.tex")
     git(root, "commit", "--quiet", "-m", "doc")
-    mcp = bearer(make_token(kind="mcp", scopes=["patches:propose"], project_id=trusted["id"]))
+    agent = mcp()
     diff = "".join(
         difflib.unified_diff(
             base.splitlines(keepends=True),
@@ -406,7 +387,7 @@ def test_commit_blocked_while_proposal_pending_for_staged_file(
             "baseHash": hashlib.sha256(base.encode()).hexdigest(),
             "unifiedDiff": diff,
         },
-        headers=mcp | {"Idempotency-Key": "p1"},
+        headers=agent | {"Idempotency-Key": "p1"},
     )
     assert r.status_code == 201, r.text
     (root / "doc.tex").write_text("alpha\nhuman edit\n")

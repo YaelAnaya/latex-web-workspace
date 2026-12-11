@@ -1,10 +1,10 @@
 """One function per MCP capability: ``(client, project_id, ...) -> Envelope``.
 
 Synchronous and side-effect free apart from the single (or few) API calls they make; shared
-by tools and resources so both expose the same data under the same scopes. Authorization is
-decided by the API (scopes, project binding, trust, dirty buffers): nothing here checks or
-bypasses it. These functions deliberately offer no write, exec, fetch, commit, trust or
-approval operation.
+by tools and resources so both expose the same data. What a process may do is decided by the
+capability flags (which tools exist, see :mod:`latex_mcp.tools`) and by the API (trust, dirty
+buffers, proposal ownership, human-only operations): nothing here checks or bypasses it. These
+functions deliberately offer no write, exec, fetch, commit, trust or approval operation.
 """
 
 from __future__ import annotations

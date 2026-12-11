@@ -40,7 +40,6 @@ from latexws_contracts.lsp import (
     LspStatusMessage,
 )
 
-from latex_api.domain.auth import PrincipalKind, Requirement, Scope
 from latex_api.domain.errors import DomainError, Forbidden, NotFound, ServiceUnavailable
 from latex_api.domain.lsp import (
     DocumentRegistry,
@@ -249,19 +248,10 @@ class LspService:
     # -- access policy (sync; run in a worker thread) -------------------------------------
 
     def authorize(self, ctx: CallContext, project_id: str) -> tuple[LspTarget, str]:
-        """Browser human + project:read (+ binding) + trusted project. Returns the target and
-        the project's root-relative path."""
-        principal = self._guard.require(
-            ctx,
-            Requirement(scopes=(Scope.PROJECT_READ,), human=True, project_id=project_id),
-            action="project.lsp",
-        )
-        if principal.kind != PrincipalKind.BROWSER:
-            self._deny(ctx, project_id, "BROWSER_REQUIRED")
-            raise Forbidden(
-                "The language server is only available to browser sessions",
-                code="BROWSER_REQUIRED",
-            )
+        """Web client + trusted project. Returns the target and the project's root-relative path.
+
+        The WebSocket itself is only reachable with an allowed ``Origin`` (transport)."""
+        self._guard.require_web(ctx, action="project.lsp", project_id=project_id)
         with self._uow() as uow:
             project = uow.projects.get(project_id)
         if project is None:

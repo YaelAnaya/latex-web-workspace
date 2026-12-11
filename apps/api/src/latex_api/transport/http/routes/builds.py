@@ -183,7 +183,7 @@ def sync_dto(view: SyncView) -> dto.SyncBoxesResult | dto.SyncLocationsResult:
     operation_id="createBuild",
     status_code=status.HTTP_202_ACCEPTED,
     response_model=dto.Build,
-    responses=problem_responses(401, 403, 404, 409, 422),
+    responses=problem_responses(403, 404, 409, 422),
 )
 def create_build(
     project_id: ProjectId,
@@ -192,7 +192,7 @@ def create_build(
     body: Annotated[dto.BuildCreateRequest | None, Body()] = None,
     idempotency_key: Annotated[str | None, Header(alias="Idempotency-Key", max_length=128)] = None,
 ) -> dto.Build:
-    """Queue a build of the saved files (trusted projects; `builds:run`).
+    """Queue a build of the saved files (trusted projects only).
 
     Requests coalesce into the project's queued build. Repeating a request with the same
     `Idempotency-Key` returns the same build; a different payload with that key is a 409.
@@ -214,7 +214,7 @@ def create_build(
     f"{P}/builds",
     operation_id="listBuilds",
     response_model=dto.BuildList,
-    responses=problem_responses(401, 403, 404, 422),
+    responses=problem_responses(403, 404, 422),
 )
 def list_builds(
     project_id: ProjectId,
@@ -236,7 +236,7 @@ def list_builds(
     f"{P}/builds/{{buildId}}",
     operation_id="getBuild",
     response_model=dto.Build,
-    responses=problem_responses(401, 403, 404),
+    responses=problem_responses(403, 404),
 )
 def get_build(project_id: ProjectId, build_id: BuildId, request: Request, ctx: Ctx) -> dto.Build:
     return build_dto(get_container(request).builds.get_build(ctx, str(project_id), str(build_id)))
@@ -247,7 +247,7 @@ def get_build(project_id: ProjectId, build_id: BuildId, request: Request, ctx: C
     operation_id="cancelBuild",
     status_code=status.HTTP_202_ACCEPTED,
     response_model=dto.Build,
-    responses=problem_responses(401, 403, 404),
+    responses=problem_responses(403, 404),
 )
 def cancel_build(project_id: ProjectId, build_id: BuildId, request: Request, ctx: Ctx) -> dto.Build:
     """Cancel a queued or running build (idempotent; finished builds are returned as is)."""
@@ -259,7 +259,7 @@ def cancel_build(project_id: ProjectId, build_id: BuildId, request: Request, ctx
     f"{P}/builds/{{buildId}}/logs",
     operation_id="getBuildLogs",
     response_model=dto.LogChunk,
-    responses=problem_responses(401, 403, 404, 422),
+    responses=problem_responses(403, 404, 422),
 )
 def get_build_logs(
     project_id: ProjectId,
@@ -280,7 +280,7 @@ def get_build_logs(
     f"{P}/diagnostics",
     operation_id="listDiagnostics",
     response_model=dto.DiagnosticList,
-    responses=problem_responses(401, 403, 404, 422),
+    responses=problem_responses(403, 404, 422),
 )
 def list_diagnostics(
     project_id: ProjectId,
@@ -319,7 +319,7 @@ def list_diagnostics(
     f"{P}/artifacts/latest",
     operation_id="getLatestArtifact",
     response_model=dto.LatestArtifact,
-    responses=problem_responses(401, 403, 404),
+    responses=problem_responses(403, 404),
 )
 def get_latest_artifact(project_id: ProjectId, request: Request, ctx: Ctx) -> dto.LatestArtifact:
     """The last valid PDF of the project and whether sources changed since its build."""
@@ -370,7 +370,7 @@ def _iter_file(handle: BinaryIO, start: int, length: int) -> Iterator[bytes]:
         200: {"content": {"application/pdf": {}}, "description": "The PDF"},
         206: {"content": {"application/pdf": {}}, "description": "Requested byte range"},
         304: {"description": "Not modified (ETag matches)"},
-        **problem_responses(401, 403, 404, 416),
+        **problem_responses(403, 404, 416),
     },
 )
 def get_artifact_pdf(
@@ -392,7 +392,7 @@ def get_artifact_pdf(
         200: {"description": "Headers of the PDF (no body)"},
         206: {"description": "Headers of the requested byte range (no body)"},
         304: {"description": "Not modified (ETag matches)"},
-        **problem_responses(401, 403, 404, 416),
+        **problem_responses(403, 404, 416),
     },
 )
 def head_artifact_pdf(
@@ -465,7 +465,7 @@ def _pdf_response(
     f"{P}/artifacts/{{artifactId}}/sync",
     operation_id="syncArtifact",
     response_model=dto.SyncResult,
-    responses=problem_responses(401, 403, 404, 409, 422, 503),
+    responses=problem_responses(403, 404, 409, 422, 503),
 )
 async def sync_artifact(
     project_id: ProjectId,

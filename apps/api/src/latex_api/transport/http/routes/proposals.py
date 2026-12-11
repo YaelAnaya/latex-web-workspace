@@ -20,6 +20,13 @@ ProposalId = Annotated[uuid.UUID, Path(alias="proposalId")]
 P = "/projects/{projectId}"
 
 
+_KINDS = {"web", "cli", "mcp"}
+
+
+def _kind(value: str | None) -> str | None:
+    return value if value in _KINDS else None
+
+
 def _summary_fields(view: ProposalView) -> dict:
     p = view.proposal
     return {
@@ -29,14 +36,14 @@ def _summary_fields(view: ProposalView) -> dict:
         "base_hash": p.base_hash,
         "digest": p.patch_digest,
         "status": p.status.value,
-        "proposer_id": p.proposer_id,
-        "proposer_kind": view.proposer_kind,
-        "proposer_label": view.proposer_label,
+        "proposer_kind": _kind(p.proposer_kind),
+        "proposer_label": p.proposer_label,
         "additions": view.additions,
         "deletions": view.deletions,
         "created_at": p.created_at,
         "expires_at": p.expires_at,
-        "approved_by": p.approved_by,
+        "approved_by_kind": _kind(p.approved_by_kind),
+        "approved_by_label": p.approved_by_label,
         "approved_at": p.approved_at,
         "applied_at": p.applied_at,
         "result_hash": p.result_hash,
@@ -56,7 +63,7 @@ def proposal_dto(view: ProposalView) -> dto.Proposal:
     f"{P}/proposals",
     operation_id="listProposals",
     response_model=dto.ProposalList,
-    responses=problem_responses(401, 403, 404, 422),
+    responses=problem_responses(403, 404, 422),
 )
 def list_proposals(
     project_id: ProjectId,
@@ -66,8 +73,8 @@ def list_proposals(
     cursor: Annotated[str | None, Query(max_length=2048)] = None,
     limit: Annotated[int, Query(ge=1, le=200)] = 50,
 ) -> dto.ProposalList:
-    """Newest first (without diff text). Humans with `project:read` see every proposal;
-    agents (`patches:propose`/`patches:apply`) see only their own."""
+    """Newest first (without diff text). Callers declaring `mcp` see only the proposals of
+    their own client (`X-Latexws-Client-Id`); the web UI and CLI see all."""
     views, next_cursor = get_container(request).proposals.list_proposals(
         ctx, str(project_id), statuses=status_filter, cursor=cursor, limit=limit
     )
@@ -81,7 +88,7 @@ def list_proposals(
     response_model=dto.Proposal,
     responses={
         200: {"model": dto.Proposal, "description": "Idempotent replay (same key and payload)"},
-        **problem_responses(401, 403, 404, 409, 412, 413, 422),
+        **problem_responses(403, 404, 409, 412, 413, 422),
     },
 )
 def create_proposal(
@@ -97,7 +104,7 @@ def create_proposal(
 ) -> dto.Proposal:
     """Store a patch proposal for one existing text file; nothing is written to disk.
 
-    Requires `patches:propose` and an `Idempotency-Key` (same key + payload → the same
+    Requires an `Idempotency-Key`, scoped to the calling client (same key + payload → the same
     proposal with 200; a different payload → 409 `IDEMPOTENCY_KEY_REUSED`). `412
     BASE_HASH_STALE` (with `currentHash`) when the file changed; `413 PATCH_TOO_LARGE`; `422
     PATCH_*` for malformed or disallowed diffs and hunks that do not apply exactly.
@@ -119,12 +126,12 @@ def create_proposal(
     f"{P}/proposals/{{proposalId}}",
     operation_id="getProposal",
     response_model=dto.Proposal,
-    responses=problem_responses(401, 403, 404),
+    responses=problem_responses(403, 404),
 )
 def get_proposal(
     project_id: ProjectId, proposal_id: ProposalId, request: Request, ctx: Ctx
 ) -> dto.Proposal:
-    """Diff, digest and status. Visible to the proposer and to humans with `project:read`."""
+    """Diff, digest and status. Callers declaring `mcp` only see their own client's proposals."""
     view = get_container(request).proposals.get_proposal(ctx, str(project_id), str(proposal_id))
     return proposal_dto(view)
 
@@ -133,7 +140,7 @@ def get_proposal(
     f"{P}/proposals/{{proposalId}}/approve",
     operation_id="approveProposal",
     response_model=dto.Proposal,
-    responses=problem_responses(401, 403, 404, 409, 422),
+    responses=problem_responses(403, 404, 409, 422),
 )
 def approve_proposal(
     project_id: ProjectId,
@@ -142,9 +149,10 @@ def approve_proposal(
     request: Request,
     ctx: Ctx,
 ) -> dto.Proposal:
-    """Human only (browser session or human CLI; MCP gets 403 `HUMAN_REQUIRED`) with
-    `files:write`. The reviewed `digest`/`baseHash` must match; the proposer cannot approve
-    its own proposal. Starts a new 15-minute window for the apply step."""
+    """Web UI or CLI only (a caller declaring `mcp` gets 403 `HUMAN_REQUIRED`). The reviewed
+    `digest`/`baseHash` must match; the proposing client cannot approve its own proposal
+    (`SELF_APPROVAL_FORBIDDEN`). Starts a new 15-minute window for the apply step. These
+    checks rely on self-declared client identity (ADR-0006): guard rails, not a boundary."""
     view = get_container(request).proposals.approve(
         ctx, str(project_id), str(proposal_id), digest=body.digest, base_hash=body.base_hash
     )
@@ -155,12 +163,12 @@ def approve_proposal(
     f"{P}/proposals/{{proposalId}}/reject",
     operation_id="rejectProposal",
     response_model=dto.Proposal,
-    responses=problem_responses(401, 403, 404, 409),
+    responses=problem_responses(403, 404, 409),
 )
 def reject_proposal(
     project_id: ProjectId, proposal_id: ProposalId, request: Request, ctx: Ctx
 ) -> dto.Proposal:
-    """Human only. Rejects a pending proposal and purges its diff text."""
+    """Web UI or CLI only. Rejects a pending proposal and purges its diff text."""
     view = get_container(request).proposals.reject(ctx, str(project_id), str(proposal_id))
     return proposal_dto(view)
 
@@ -169,7 +177,7 @@ def reject_proposal(
     f"{P}/proposals/{{proposalId}}/apply",
     operation_id="applyProposal",
     response_model=dto.Proposal,
-    responses=problem_responses(401, 403, 404, 409, 422, 503),
+    responses=problem_responses(403, 404, 409, 422, 503),
 )
 def apply_proposal(
     project_id: ProjectId,
@@ -178,10 +186,11 @@ def apply_proposal(
     request: Request,
     ctx: Ctx,
 ) -> dto.Proposal:
-    """Apply an approved proposal (`patches:apply`, same principal as the proposer, approved
-    digest). 409 `DIRTY_DOCUMENT` while the editor has unsaved changes/drafts for the file
-    (retry later), 409 `PROPOSAL_CONFLICT` if the file no longer has `baseHash`. Returns the
-    proposal with `status: applied` and `resultHash`; retrying after success returns it again."""
+    """Apply an approved proposal: same client as the proposer (`X-Latexws-Client-Id`, else
+    403 `PROPOSAL_CLIENT_MISMATCH`) and the approved digest. 409 `DIRTY_DOCUMENT` while the
+    editor has unsaved changes/drafts for the file (retry later), 409 `PROPOSAL_CONFLICT` if
+    the file no longer has `baseHash`. Returns the proposal with `status: applied` and
+    `resultHash`; retrying after success returns it again."""
     view = get_container(request).proposals.apply(
         ctx, str(project_id), str(proposal_id), digest=body.digest
     )

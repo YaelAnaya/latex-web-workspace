@@ -6,7 +6,8 @@ A LaTeX editor in the browser that also speaks to your terminal and to coding ag
 ordinary directories of `.tex`, `.bib`, assets and `.git`; nothing is converted to a proprietary
 format. Compilation runs in a Docker worker without network access. The browser, the `latexws`
 CLI and the `latexws-mcp` server for agents all use the same FastAPI backend, so revisions,
-authorization and human approval are decided in one place.
+trust and human approval are decided in one place. There is no login: access is local-only and
+same-origin on loopback (see [Security model](#security-model)).
 
 No cloud account, no multi-user accounts, no real-time collaboration: the MVP is one person with a
 handful of trusted projects.
@@ -19,7 +20,7 @@ This is the first complete version. What has actually been run:
 |---|---|
 | Python suites: API 485, worker 136, CLI 146, Python client 32, MCP 45 (844 in one `uv run pytest`) | real API in-process, real worker, real `git`, real TeX Live for the build tests; no mocked HTTP |
 | Web: typecheck, lint, Vitest, production build | `pnpm -r typecheck`, `pnpm -r lint`, `pnpm -r test`, `pnpm --filter @latexws/web build` |
-| Docker stack | built and smoke-tested with OrbStack on macOS arm64 ([ADR-0003](docs/adr/ADR-0003-docker.md) §4): health, auth, build to PDF, worker without network, read-only roots, WebSocket Origin checks |
+| Docker stack | built and smoke-tested with OrbStack on macOS arm64 ([ADR-0003](docs/adr/ADR-0003-docker.md) §4): health, build to PDF, worker without network, read-only roots, WebSocket Origin checks (the smoke test predates the removal of authentication, [ADR-0006](docs/adr/ADR-0006-local-no-auth.md)) |
 | Browser E2E | Playwright suite in [`tests/e2e`](tests/e2e/README.md) |
 
 **Platforms.** Developed and tested on **macOS arm64** (host dev stack and OrbStack Docker).
@@ -41,8 +42,8 @@ This is the first complete version. What has actually been run:
 | FR-13, FR-15 Builders | Equation builder (MathLive) and table builder, inserted as a single undoable change |
 | FR-14 Git | Local Git only: init, status, diff, stage/unstage, commit with an explicit identity, history; no remotes, no destructive operations ([ADR-0005](docs/adr/ADR-0005-git-policy.md)) |
 | FR-16 API | Versioned REST `/api/v1`, OpenAPI (a test fails on contract drift), WebSocket events with reconciliation, problem+json errors |
-| FR-17 CLI | `latexws`: instance control, login, projects, files, builds, PDF, diagnostics, Git, proposals, tokens, profiles; `--json`, stable exit codes |
-| FR-18 MCP | `latexws-mcp` over stdio: 14 tools, no exec, direct write, commit or approval tool; agent patches need human approval ([docs/MCP_CLIENTS.md](docs/MCP_CLIENTS.md)) |
+| FR-17 CLI | `latexws`: instance control, projects, files, builds, PDF, diagnostics, Git, proposals, profiles; `--json`, stable exit codes |
+| FR-18 MCP | `latexws-mcp --project NAME` over stdio: 14 tools behind `--allow-*` flags (read-only by default), no exec, direct write, commit or approval tool; agent patches need human approval; Settings > Agents (MCP) generates the client config ([docs/MCP_CLIENTS.md](docs/MCP_CLIENTS.md)) |
 | FR-19 Docker | Compose stack: nginx proxy, API, worker with no network; volumes for state, artifacts and spools |
 
 ## Architecture
@@ -94,14 +95,11 @@ uv sync --all-packages
 mkdir -p ~/latex-projects                      # latexws never creates your workspace for you
 uv run latexws instance init --workspace-dir ~/latex-projects --install-dir .
 uv run latexws instance up                     # builds the images, waits until healthy
-uv run latexws doctor                          # API, worker, toolchain, auth
-
-uv run latexws login                           # exchanges the installation secret for an admin token
-uv run latexws login --browser                 # prints a one-time code (valid 60 s)
+uv run latexws doctor                          # API, worker, toolchain
 ```
 
-Open `http://127.0.0.1:8080/login`, paste the code, then create a project from the web UI or from
-the terminal:
+Open **http://127.0.0.1:8080** directly: there is no login, no secret and no token. Then create a
+project from the web UI or from the terminal:
 
 ```bash
 uv run latexws project create --name paper --path paper
@@ -113,11 +111,12 @@ uv run latexws pdf download --project paper -o paper.pdf
 `instance init` needs `--install-dir` (or `LATEXWS_INSTALL_DIR`) the first time: the directory with
 `compose.yaml` is never guessed from the working directory, so running `latexws` inside an
 untrusted checkout cannot start that checkout's Compose file. The absolute path is remembered, and
-`instance up` uses only that. It writes `instance.env` and `bootstrap.secret` (mode 0600) under
+`instance up` uses only that. It writes `instance.env` under
 `~/.config/latexws/instances/default/`, outside the repository. `latexws instance status` and
 `latexws instance down` stop and inspect the stack; volumes are never deleted by default. To drive
 Compose by hand instead, copy the block in [docs/env.example.md](docs/env.example.md) to `.env` at
-the repository root and run `docker compose up -d --build`.
+the repository root, run `docker compose up -d --build` and open `http://127.0.0.1:8080`. Only the
+web proxy is published, and only on `127.0.0.1`; never change that (see Security model).
 
 ## Development quickstart
 
@@ -131,10 +130,9 @@ scripts/fetch-texlab.sh                        # pinned TexLab with SHA-256 chec
 uv run python scripts/dev.py --web             # API :8000, worker, Vite :5173
 ```
 
-All state lives under `.data/` (gitignored). **The one-time browser login code is printed in the
-terminal running `dev.py`** (`One-time browser login code (60 s): ...`); open
-`http://127.0.0.1:5173/login`, paste it, and press Enter in that terminal for a fresh code. Put
-LaTeX projects under `.data/workspace/<name>` and register them from the UI.
+All state lives under `.data/` (gitignored). Open `http://127.0.0.1:5173` directly (the API listens
+on `127.0.0.1:8000` and Vite proxies `/api`): there is no login. Put LaTeX projects under
+`.data/workspace/<name>` and register them from the UI.
 
 The default dev workspace is inside this repository's own Git work tree, so **`git init` from the
 UI is refused there by design**. To exercise the Git features use a workspace outside any Git
@@ -159,13 +157,17 @@ described in [tests/e2e/README.md](tests/e2e/README.md).
 ## CLI and MCP
 
 ```bash
-uv run latexws --help                          # login, instance, project, file, build, pdf, diagnostics, git, proposal, token, profile, mcp
-uv run latexws token create --kind mcp --project paper --ttl 7d --profile paper-agent
-pbpaste | uv run latexws profile add paper-agent --token-stdin   # store a token created in the web UI
+uv run latexws --help                          # instance, doctor, project, file, build, pdf, diagnostics, git, proposal, profile, mcp
+uv run latexws project list --json             # no login: the CLI talks to http://127.0.0.1:8080
+uv run latexws profile add dev --base-url http://127.0.0.1:8000 --project paper   # base URL + default project, no secret
+latexws-mcp --project paper --allow-propose    # MCP server for an agent (stdio)
 ```
 
-MCP tokens are project-bound and read-only by default; patches still need a human to approve them.
-Registration for Claude Code, Codex and generic `mcpServers` clients, the full tool list and
+`latexws-mcp` is bound to one project and read-only by default; `--allow-propose`, `--allow-apply`,
+`--allow-build` and `--allow-git-read` add tools, and there is never an approval tool: a human
+approves patches in the UI or with `latexws proposal approve`. Settings > Agents (MCP) in the web
+UI shows the command and a ready-to-paste config snippet for your client. Registration for Claude
+Code, Codex, Claude Desktop and generic `mcpServers` clients, the full tool list and
 troubleshooting are in [docs/MCP_CLIENTS.md](docs/MCP_CLIENTS.md); the command reference is in
 [docs/CLI_MCP.md](docs/CLI_MCP.md).
 
@@ -174,8 +176,8 @@ troubleshooting are in [docs/MCP_CLIENTS.md](docs/MCP_CLIENTS.md); the command r
 Projects are code: a LaTeX project can run programs, and a Git repository can name programs in its
 configuration. The design assumes a **personal installation with trusted projects only**.
 
-- **Trust is explicit.** Builds, TexLab and Git run only for projects an administrator marked as
-  trusted. Docker is a boundary, not a sandbox for hostile TeX: do not compile projects you do not trust.
+- **Trust is explicit.** Builds, TexLab and Git run only for projects you marked as
+  trusted (an explicit human action, with a confirmation in the UI). Docker is a boundary, not a sandbox for hostile TeX: do not compile projects you do not trust.
 - **The worker has no network** (`network_mode: none`), no secrets, no workspace mount, a read-only
   root, no capabilities, and pid/memory/CPU limits. It only reads request spools and writes result
   spools; the API verifies results before serving artifacts.
@@ -186,17 +188,36 @@ configuration. The design assumes a **personal installation with trusted project
   pager programs, a deny-list for repository config, layout checks, no remotes.
 - **Agents propose, humans apply.** MCP has no exec, no direct write and no approval tool; a
   patch becomes a proposal with a digest and a diff that a human approves in the UI or CLI, with a
-  base-hash precondition. Agent tokens are least-privilege, time-limited and project-bound, and tool
-  results mark file text and logs as untrusted data.
-- **Loopback only**, Host and Origin allowlists, CSRF for cookie sessions, bearer tokens for CLI and
-  MCP, token values shown once and never logged or stored in browser storage, secrets in 0600 files
-  or the OS keyring.
+  base-hash precondition. The MCP adapter is project-bound and read-only unless you enable more with
+  `--allow-*` flags, and tool results mark file text and logs as untrusted data.
+- **No authentication; local-only, same-origin access** ([ADR-0006](docs/adr/ADR-0006-local-no-auth.md)).
+  The API listens on `127.0.0.1` in dev; in Docker only the web proxy is published, on
+  `127.0.0.1:${WEB_PORT}`, and the API stays on the internal network. One middleware enforces an
+  exact `Host` allowlist (DNS rebinding), an exact `Origin` and `Sec-Fetch-Site: same-origin|none`
+  (cross-site pages and `<img>`/`<script>` embeds), `Content-Type: application/json` on every
+  mutation (a foreign page cannot send it without a preflight, which is never answered; uploads are
+  the one multipart route with a stricter origin rule), a mandatory `Origin` on WebSockets, and no
+  CORS headers. There are no tokens, cookies, sessions or CSRF tokens.
+
+**What this does not defend, stated plainly:**
+
+- Any local process, and any other OS user on the same machine, can use the API; that is
+  equivalent to being able to read and write your workspace files. The model assumes a
+  single-user machine.
+- **Never expose it beyond loopback**: no LAN publishing, no reverse proxy, no tunnel to the
+  internet. That would need a new ADR with real authentication and TLS.
+- The client identity headers (`X-Latexws-Client`, `-Label`, `-Id`) are self-declared and used only
+  for audit and UX. The API's `HUMAN_REQUIRED` and proposal client checks are best-effort guard
+  rails, not a boundary.
+- Agent limits are **tool-surface only**: the MCP adapter's `--project` binding and `--allow-*`
+  flags decide which tools an agent sees. An agent with shell access can call the HTTP API
+  directly, exactly as it can edit your files on disk.
 
 ## Known limitations
 
 - **Platforms.** Only macOS arm64 was exercised. Linux and Windows are unverified; on Linux the bind-mounted
-  workspace must be readable and writable by UID/GID 10001 (the API's user) and the bootstrap secret
-  file readable by it; the macOS file-sharing layer maps ownership, Linux does not
+  workspace must be readable and writable by UID/GID 10001 (the API's user) ; the macOS file-sharing
+  layer maps ownership, Linux does not
   ([ADR-0003](docs/adr/ADR-0003-docker.md) §5).
 - **TeX Live versions differ.** The worker image uses Debian packages (TeX Live 2024); a host
   toolchain used by the dev stack may be newer (for example 2026), so output and package availability
@@ -214,19 +235,11 @@ configuration. The design assumes a **personal installation with trusted project
   needs a manual check per browser; a screen-reader pass with measured contrast is still open.
 - **`.env.example` is missing.** It could not be written in the environment this was built in; the
   content is in [docs/env.example.md](docs/env.example.md).
-- **Single process, single writer.** Rate limiter and event ring are in memory and reset on restart;
+- **Single process, single writer.** The event ring is in memory and reset on restart;
   one writer session per project; SQLite on a local volume. Remote or TLS deployment is out of scope.
-- **Auth lockout and local processes.** Failed bootstrap and login attempts are limited per client
-  (peer address plus User-Agent hash) with a higher global ceiling. On loopback, and behind the
-  Compose proxy, all clients share one address, so any local process can still trip the global
-  ceiling for a minute or change its User-Agent: this protects the secret, not availability against
-  a hostile local user. Each principal may hold at most 8 event and 8 LSP WebSockets.
 - **File names.** Names containing invisible or formatting characters (including ZWJ/ZWNJ) are
   rejected, so some legitimate names in Persian, Indic or emoji-sequence scripts cannot be created
   through latexws.
-- **Admin tokens are workspace-wide.** Project-bound tokens never carry `admin`; token and
-  browser-code administration needs an unbound admin token. Tokens issued before this rule keep
-  working for their project but lose admin-only endpoints that are workspace-wide.
 - **Limits.** The API body limit is 1 MiB by default (asset upload needs a per-route override);
   `WEB_PORT` cannot be 80 or 443; the Compose `requests` directory assumes API and worker share one UID.
 
@@ -241,8 +254,9 @@ Operations and clients: [CLI and MCP](docs/CLI_MCP.md) · [MCP client registrati
 
 Architecture decisions:
 
-- [ADR-0001 Foundation](docs/adr/ADR-0001-foundation.md): layering, persistence, auth, workspace, events
+- [ADR-0001 Foundation](docs/adr/ADR-0001-foundation.md): layering, persistence, workspace, events (its auth section is superseded by ADR-0006)
 - [ADR-0002 Frontend](docs/adr/ADR-0002-frontend.md): stack, grammar, LSP seam, PDF viewer, API client
-- [ADR-0003 Docker](docs/adr/ADR-0003-docker.md): images, hardening, smoke-test evidence, limitations
+- [ADR-0003 Docker](docs/adr/ADR-0003-docker.md): images, hardening, smoke-test evidence, limitations (bootstrap secret superseded by ADR-0006)
 - [ADR-0004 SyncTeX rehydration](docs/adr/ADR-0004-sync-rehydration.md): sync for old builds
 - [ADR-0005 Git policy](docs/adr/ADR-0005-git-policy.md): how Git runs without running project code
+- [ADR-0006 Local-only access, no authentication](docs/adr/ADR-0006-local-no-auth.md): threat model, what was removed

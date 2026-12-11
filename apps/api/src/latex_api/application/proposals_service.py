@@ -3,19 +3,20 @@
 See :mod:`latex_api.domain.proposals` for the state machine and digest, and
 :mod:`latex_api.domain.proposals_diff` for the diff rules.
 
-Authorization:
+Client rules (self-declared identity, ADR-0006: these keep honest clients on the intended path
+and are not a security boundary; the agent's real constraint is the MCP adapter's tool surface):
 
-* propose: ``patches:propose`` (+ project binding). ``Idempotency-Key`` required: the same key
-  with the same digest returns the existing proposal, a different digest is ``409``.
-* read/list: humans with ``project:read`` see every proposal; anyone else only their own.
-* approve/reject: human (browser or CLI; MCP gets ``403 HUMAN_REQUIRED`` whatever its scopes)
-  with ``files:write``; the proposer can never approve its own proposal.
-* apply: ``patches:apply``, the *same principal* that proposed, status ``approved``, the
-  approved digest.
+* propose: any client. ``Idempotency-Key`` required, scoped to the client key (the
+  ``X-Latexws-Client-Id`` if sent, else the client kind): the same key with the same digest
+  returns the existing proposal, a different digest is ``409``.
+* read/list: clients declaring ``mcp`` see only their own client's proposals; others see all.
+* approve/reject: not a client declaring ``mcp`` (``403 HUMAN_REQUIRED``); the proposing client
+  can never approve its own proposal (``403 SELF_APPROVAL_FORBIDDEN``).
+* apply: the *same client key* that proposed (``403 PROPOSAL_CLIENT_MISMATCH``), status
+  ``approved``, the approved digest.
 
-Apply algorithm (under the per-project lock): re-read the principal (revoked/expired → 401,
-scope or binding lost → 403), check TTL, status and digest (and that the stored text still
-hashes to the digest), refuse while the editor has the path dirty or drafted
+Apply algorithm (under the per-project lock): check TTL, status and digest (and that the stored
+text still hashes to the digest), refuse while the editor has the path dirty or drafted
 (``409 DIRTY_DOCUMENT``), compare the disk hash with ``baseHash`` (else → ``conflict``),
 compute the result, persist ``applying`` + the expected ``resultHash`` *before* the atomic
 rename, rename (the file module re-checks the hash right before it), then mark ``applied``.
@@ -42,7 +43,7 @@ from dataclasses import dataclass
 from datetime import datetime
 from typing import Any
 
-from latex_api.domain.auth import Principal, Requirement, Scope
+from latex_api.domain.clients import Client
 from latex_api.domain.errors import (
     Conflict,
     DomainError,
@@ -51,7 +52,6 @@ from latex_api.domain.errors import (
     NotFound,
     PayloadTooLarge,
     PreconditionFailed,
-    Unauthenticated,
 )
 from latex_api.domain.files import (
     MAX_SOURCE_BYTES,
@@ -86,13 +86,12 @@ log = logging.getLogger(__name__)
 S = ProposalStatus
 _IDEMPOTENCY_RE = re.compile(r"^[\x21-\x7e]{1,128}$")
 SYSTEM_REQUEST_ID = "system"
+_ORIGIN_BY_KIND = {"web": "ui", "cli": "cli", "mcp": "mcp"}
 
 
 @dataclass(frozen=True, slots=True)
 class ProposalView:
     proposal: PatchProposal
-    proposer_kind: str | None
-    proposer_label: str | None
     additions: int | None
     deletions: int | None
 
@@ -148,31 +147,22 @@ class ProposalService:
 
     # -- views ------------------------------------------------------------------------
 
-    def _view(
-        self, uow: UnitOfWork, p: PatchProposal, cache: dict[str, Principal | None]
-    ) -> ProposalView:
-        if p.proposer_id not in cache:
-            cache[p.proposer_id] = uow.principals.get(p.proposer_id)
-        proposer = cache[p.proposer_id]
+    @staticmethod
+    def _view(p: PatchProposal) -> ProposalView:
         adds, dels = _stats(p.patch_text)
-        return ProposalView(
-            p,
-            proposer.kind.value if proposer else None,
-            proposer.label if proposer else None,
-            adds,
-            dels,
-        )
+        return ProposalView(p, adds, dels)
 
     def _load_view(self, project_id: str, proposal_id: str) -> ProposalView:
         with self._uow() as uow:
             p = uow.proposals.get(project_id, proposal_id)
             if p is None:
                 raise NotFound("Proposal not found", code="PROPOSAL_NOT_FOUND")
-            return self._view(uow, p, {})
+            return self._view(p)
 
     @staticmethod
-    def _can_view_all(principal: Principal) -> bool:
-        return principal.is_human and Scope.PROJECT_READ in principal.scopes
+    def _sees_all(client: Client) -> bool:
+        """Agents list only their own client's proposals (tidiness, not confidentiality)."""
+        return not client.is_agent
 
     # -- events / audit -----------------------------------------------------------------
 
@@ -199,7 +189,8 @@ class ProposalService:
             )  # fmt: skip
         else:
             uow.audit.add(
-                principal_id=None,
+                client_kind=None,
+                client_label=None,
                 project_id=p.project_id,
                 action=action,
                 outcome=outcome,
@@ -234,7 +225,7 @@ class ProposalService:
                 return 0
         expired: list[PatchProposal] = []
         # Expiry is a system transition: never attribute it to the caller that noticed it.
-        system = CallContext(principal=None, request_id=ctx.request_id) if ctx else None
+        system = CallContext(client=None, request_id=ctx.request_id) if ctx else None
         with self._uow(write=True) as uow:
             for p in uow.proposals.overdue(project_id, now):
                 if uow.proposals.transition(p.id, source=p.status, target=S.EXPIRED):
@@ -257,19 +248,8 @@ class ProposalService:
         cursor: str | None,
         limit: int,
     ) -> tuple[list[ProposalView], str | None]:
-        principal = self._guard.require(
-            ctx, Requirement(project_id=project_id), action="proposal.list"
-        )
-        only_own: str | None = None
-        if not self._can_view_all(principal):
-            if not ({Scope.PATCHES_PROPOSE, Scope.PATCHES_APPLY} & principal.scopes):
-                raise self._deny(
-                    ctx,
-                    "proposal.list",
-                    project_id,
-                    Forbidden("Missing scope: project:read", code="SCOPE_MISSING"),
-                )
-            only_own = principal.id
+        client = self._guard.client(ctx)
+        only_own = None if self._sees_all(client) else client.key
         try:
             wanted = [ProposalStatus(s) for s in statuses] if statuses else None
         except ValueError as exc:
@@ -281,26 +261,23 @@ class ProposalService:
         with self._uow() as uow:
             rows = list(
                 uow.proposals.list(
-                    project_id, proposer_id=only_own, statuses=wanted, limit=limit + 1, after=after
+                    project_id, client_id=only_own, statuses=wanted, limit=limit + 1, after=after
                 )
             )
             page = rows[:limit]
-            cache: dict[str, Principal | None] = {}
-            views = [self._view(uow, p, cache) for p in page]
+            views = [self._view(p) for p in page]
         next_cursor = (
             _encode_cursor(page[-1].created_at, page[-1].id) if len(rows) > limit else None
         )
         return views, next_cursor
 
     def get_proposal(self, ctx: CallContext, project_id: str, proposal_id: str) -> ProposalView:
-        principal = self._guard.require(
-            ctx, Requirement(project_id=project_id), action="proposal.read"
-        )
+        client = self._guard.client(ctx)
         with self._uow() as uow:
             load_project(uow, project_id)
         self.expire_overdue(project_id, ctx)
         view = self._load_view(project_id, proposal_id)
-        if not self._can_view_all(principal) and view.proposal.proposer_id != principal.id:
+        if not self._sees_all(client) and view.proposal.proposer_client_id != client.key:
             raise NotFound("Proposal not found", code="PROPOSAL_NOT_FOUND")
         return view
 
@@ -317,11 +294,7 @@ class ProposalService:
         idempotency_key: str | None,
     ) -> tuple[ProposalView, bool]:
         """Validate and store a proposal (no file mutation). Returns ``(view, created)``."""
-        principal = self._guard.require(
-            ctx,
-            Requirement(scopes=(Scope.PATCHES_PROPOSE,), project_id=project_id),
-            action="proposal.propose",
-        )
+        client = self._guard.client(ctx)
         if idempotency_key is None:
             raise InvalidInput(
                 "The Idempotency-Key header is required", code="IDEMPOTENCY_KEY_REQUIRED"
@@ -338,9 +311,9 @@ class ProposalService:
 
         with self._uow() as uow:
             project = load_project(uow, project_id)
-            existing = uow.proposals.find_idempotent(project_id, principal.id, idempotency_key)
+            existing = uow.proposals.find_idempotent(project_id, client.key, idempotency_key)
             if existing is not None:
-                return self._replay(uow, existing, digest), False
+                return self._replay(existing, digest), False
         self.expire_overdue(project_id, ctx)
 
         self._check_applies(project.root_relative_path, rel, base_hash, parsed)
@@ -349,7 +322,7 @@ class ProposalService:
         proposal = PatchProposal(
             id=str(uuid.uuid4()),
             project_id=project_id,
-            proposer_id=principal.id,
+            proposer_client_id=client.key,
             path=rel,
             base_hash=base_hash,
             patch_text=canonical,
@@ -358,11 +331,13 @@ class ProposalService:
             status=S.PENDING,
             created_at=now,
             expires_at=now + self._ttl,
+            proposer_kind=client.kind.value,
+            proposer_label=client.label,
         )
         with self._uow(write=True) as uow:
-            again = uow.proposals.find_idempotent(project_id, principal.id, idempotency_key)
+            again = uow.proposals.find_idempotent(project_id, client.key, idempotency_key)
             if again is not None:  # a concurrent retry won the race
-                return self._replay(uow, again, digest), False
+                return self._replay(again, digest), False
             uow.proposals.add(proposal)
             self._audit(
                 uow,
@@ -378,17 +353,17 @@ class ProposalService:
                 },
             )
             uow.commit()
-            view = self._view(uow, proposal, {principal.id: principal})
+            view = self._view(proposal)
         self._publish(proposal, S.PENDING)
         return view, True
 
-    def _replay(self, uow: UnitOfWork, existing: PatchProposal, digest: str) -> ProposalView:
+    def _replay(self, existing: PatchProposal, digest: str) -> ProposalView:
         if existing.patch_digest != digest:
             raise Conflict(
                 "Idempotency-Key was already used with a different proposal",
                 code="IDEMPOTENCY_KEY_REUSED",
             )
-        return self._view(uow, existing, {})
+        return self._view(existing)
 
     def _check_applies(self, root: str, rel: str, base_hash: str, parsed: ParsedPatch) -> None:
         """The file exists at ``baseHash``, is plain UTF-8 text and the hunks apply exactly."""
@@ -424,22 +399,18 @@ class ProposalService:
     def approve(
         self, ctx: CallContext, project_id: str, proposal_id: str, *, digest: str, base_hash: str
     ) -> ProposalView:
-        principal = self._guard.require(
-            ctx,
-            Requirement(scopes=(Scope.FILES_WRITE,), human=True, project_id=project_id),
-            action="proposal.approve",
-        )
+        client = self._guard.require_human(ctx, action="proposal.approve", project_id=project_id)
         with self._uow() as uow:
             load_project(uow, project_id)
         self.expire_overdue(project_id, ctx)
         p = self._load_view(project_id, proposal_id).proposal
-        if p.proposer_id == principal.id:
+        if p.proposer_client_id == client.key:
             raise self._deny(
                 ctx,
                 "proposal.approve",
                 project_id,
                 Forbidden(
-                    "A proposal cannot be approved by the principal that proposed it",
+                    "A proposal cannot be approved by the client that proposed it",
                     code="SELF_APPROVAL_FORBIDDEN",
                 ),
                 proposal_id,
@@ -460,15 +431,16 @@ class ProposalService:
                 ),
                 proposal_id,
             )
-        fields = {"approved_by": principal.id, "approved_at": now, "expires_at": now + self._ttl}
+        fields = {
+            "approved_by_kind": client.kind.value,
+            "approved_by_label": client.label,
+            "approved_at": now,
+            "expires_at": now + self._ttl,
+        }
         return self._transition(ctx, p, S.PENDING, S.APPROVED, "proposal.approve", fields)
 
     def reject(self, ctx: CallContext, project_id: str, proposal_id: str) -> ProposalView:
-        self._guard.require(
-            ctx,
-            Requirement(scopes=(Scope.FILES_WRITE,), human=True, project_id=project_id),
-            action="proposal.reject",
-        )
+        self._guard.require_human(ctx, action="proposal.reject", project_id=project_id)
         with self._uow() as uow:
             load_project(uow, project_id)
         self.expire_overdue(project_id, ctx)
@@ -521,7 +493,7 @@ class ProposalService:
             uow.commit()
             updated = uow.proposals.get(p.project_id, p.id)
             assert updated is not None
-            view = self._view(uow, updated, {})
+            view = self._view(updated)
         self._publish(p, target)
         return view
 
@@ -530,23 +502,19 @@ class ProposalService:
     def apply(
         self, ctx: CallContext, project_id: str, proposal_id: str, *, digest: str
     ) -> ProposalView:
-        principal = self._guard.require(
-            ctx,
-            Requirement(scopes=(Scope.PATCHES_APPLY,), project_id=project_id),
-            action="proposal.apply",
-        )
+        client = self._guard.client(ctx)
         with self._uow() as uow:
             root = load_project(uow, project_id).root_relative_path
         self.expire_overdue(project_id, ctx)
         p = self._load_view(project_id, proposal_id).proposal
-        if p.proposer_id != principal.id:
+        if p.proposer_client_id != client.key:
             raise self._deny(
                 ctx,
                 "proposal.apply",
                 project_id,
                 Forbidden(
-                    "Only the principal that proposed this patch can apply it",
-                    code="PROPOSAL_PRINCIPAL_MISMATCH",
+                    "Only the client that proposed this patch can apply it",
+                    code="PROPOSAL_CLIENT_MISMATCH",
                 ),
                 proposal_id,
             )
@@ -565,7 +533,7 @@ class ProposalService:
             return self._load_view(project_id, proposal_id)
 
         with self._locks.hold(project_id):
-            p, new_bytes = self._prepare_apply(ctx, principal, project_id, proposal_id, root)
+            p, new_bytes = self._prepare_apply(ctx, project_id, proposal_id, root)
             result_hash = sha256_hex(new_bytes)
             # Persist the expected result BEFORE the rename (restart reconciliation).
             self._transition(
@@ -595,14 +563,13 @@ class ProposalService:
         self._events.publish(
             project_id,
             "document.changed",
-            {"path": p.path, "diskHash": result_hash, "origin": origin_for(principal).value},
+            {"path": p.path, "diskHash": result_hash, "origin": origin_for(client).value},
         )
         return view
 
     def _prepare_apply(
         self,
         ctx: CallContext,
-        principal: Principal,
         project_id: str,
         proposal_id: str,
         root: str,
@@ -610,16 +577,11 @@ class ProposalService:
         """Under the project lock: every check that must hold at the moment of writing."""
         now = self._clock.now()
         with self._uow() as uow:
-            current = uow.principals.get(principal.id)
             p = uow.proposals.get(project_id, proposal_id)
             dirty = (
                 p is not None
                 and find_pending_edit(uow, project_id, [p.path], now, recursive=False) is not None
             )
-        if current is None or not current.is_active(now):
-            raise Unauthenticated("The token was revoked or expired", code="TOKEN_REVOKED")
-        if Scope.PATCHES_APPLY not in current.scopes or not current.can_access_project(project_id):
-            raise Forbidden("The token can no longer apply patches here", code="SCOPE_MISSING")
         if p is None:
             raise NotFound("Proposal not found", code="PROPOSAL_NOT_FOUND")
         if p.is_overdue(now):
@@ -686,12 +648,9 @@ class ProposalService:
         settled = 0
         for p in stuck:
             on_disk: str | None = None
-            origin: str | None = None
             with self._uow() as uow:
                 project = uow.projects.get(p.project_id)
-                proposer = uow.principals.get(p.proposer_id)
-            if proposer is not None:
-                origin = origin_for(proposer).value
+            origin = _ORIGIN_BY_KIND.get(p.proposer_kind or "", "external")
             if project is not None:
                 try:
                     on_disk = self._fs.hash_file(project.root_relative_path, p.path)
@@ -712,7 +671,7 @@ class ProposalService:
                 self._events.publish(
                     p.project_id,
                     "document.changed",
-                    {"path": p.path, "diskHash": on_disk, "origin": origin or "external"},
+                    {"path": p.path, "diskHash": on_disk, "origin": origin},
                 )
         self.expire_overdue(None)
         return settled

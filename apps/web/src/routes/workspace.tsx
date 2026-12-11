@@ -48,7 +48,7 @@ import { ENGINES, type Project } from '@/lib/api-contract';
 import { ACTIVITIES, useLayoutStore, type Activity } from '@/stores/layout-store';
 import { useSelectionStore } from '@/stores/selection-store';
 
-const route = getRouteApi('/authenticated/projects/$projectId');
+const route = getRouteApi('/app/projects/$projectId');
 
 export function WorkspacePage() {
   const { projectId } = route.useParams();

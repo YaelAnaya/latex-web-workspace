@@ -227,7 +227,7 @@ export function useDeleteEntry(projectId: string, getGeneration?: LeaseGeneratio
   });
 }
 
-/** Same-origin asset URL (cookie auth; safe content types + nosniff server-side). */
+/** Same-origin asset URL (same-origin only; safe content types + nosniff server-side). */
 export const assetUrl = (projectId: string, path: string) =>
   `${projectPath(projectId, '/assets')}?${new URLSearchParams({ path }).toString()}`;
 

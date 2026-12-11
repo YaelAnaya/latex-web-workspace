@@ -91,9 +91,12 @@ export default defineConfig({
     host: '127.0.0.1',
     port: 5173,
     strictPort: true,
+    // No CORS (ADR-0006): Vite would otherwise answer loopback origins (another local port)
+    // with permissive Access-Control-* headers, also on proxied /api responses.
+    cors: false,
     proxy: {
-      // REST + WebSocket (events, LSP) share the /api prefix. Same origin for the
-      // browser, so the HttpOnly session cookie and CSRF/Origin checks just work.
+      // REST + WebSocket (events, LSP) share the /api prefix: same origin for the browser.
+      // Host and Origin are forwarded unchanged; the API matches both exactly (ADR-0006).
       '/api': { target: API_TARGET, changeOrigin: false, ws: true },
     },
   },
@@ -101,6 +104,7 @@ export default defineConfig({
     host: '127.0.0.1',
     port: 4173,
     strictPort: true,
+    cors: false,
     proxy: { '/api': { target: API_TARGET, changeOrigin: false, ws: true } },
   },
   build: {

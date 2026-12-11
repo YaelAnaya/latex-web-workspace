@@ -10,8 +10,7 @@ from latexws_contracts.api import Project
 
 from ..options import ProjectOpt, YesOpt
 from ..output import table
-from ..state import State, command, confirm
-from .auth import web_url
+from ..state import State, command, confirm, web_url
 
 app = typer.Typer(help="Register, create and inspect projects.", no_args_is_help=True)
 

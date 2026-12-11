@@ -18,7 +18,6 @@ from typing import Any
 
 import httpx
 import uvicorn
-from api_helpers import SECRET
 from builds_helpers import FIXTURES, FakeWorker
 from latex_api.config import Settings as ApiSettings
 from mcp import Client
@@ -29,9 +28,8 @@ from latex_mcp.server import build_server
 
 __all__ = [
     "FIXTURES",
-    "READ_SCOPES",
-    "SECRET",
-    "WRITE_SCOPES",
+    "FULL",
+    "READ_TOOLS",
     "AutoWorker",
     "LiveApi",
     "call",
@@ -48,7 +46,6 @@ class LiveApi:
     port: int
     settings: ApiSettings
     workspace: Path
-    secret_file: Path
     server: uvicorn.Server
     thread: threading.Thread
 
@@ -103,23 +100,51 @@ def copy_fixture(live_api: LiveApi, name: str, dest: str | None = None) -> Path:
     return target
 
 
-READ_SCOPES = ["project:read", "builds:read"]
-WRITE_SCOPES = [*READ_SCOPES, "patches:propose", "patches:apply"]
+READ_TOOLS = {
+    "get_project",
+    "list_files",
+    "read_file",
+    "get_diagnostics",
+    "get_bibliography",
+    "get_build",
+    "get_build_logs",
+    "get_pdf_metadata",
+}
+#: every capability flag (as ``connect`` keyword arguments)
+FULL: dict[str, bool] = {"propose": True, "apply": True, "build": True, "git_read": True}
 
 
 @asynccontextmanager
 async def connect(
     live_api: LiveApi,
-    token: str | None,
+    project: str,
     *,
-    project: str | None = None,
+    propose: bool = False,
+    apply: bool = False,
+    build: bool = False,
+    git_read: bool = False,
+    label: str = "latexws-mcp",
     mode: str = "legacy",
+    client_ids: list[str] | None = None,
 ) -> AsyncIterator[Client]:
-    """The real MCP server (in memory) talking to the live API with ``token``."""
+    """The real MCP server (in memory) bound to ``project``, talking to the live API.
+
+    Every call creates a new server, hence a new per-process client id (appended to
+    ``client_ids`` when given).
+    """
     settings = Settings(
-        profile_name="test", base_url=live_api.base_url, token=token, default_project=project
+        profile_name="test",
+        base_url=live_api.base_url,
+        project=project,
+        label=label,
+        allow_propose=propose,
+        allow_apply=apply,
+        allow_build=build,
+        allow_git_read=git_read,
     )
     server = build_server(settings)
+    if client_ids is not None:
+        client_ids.append(server.access.client_id)
     try:
         async with Client(server, mode=mode) as client:  # type: ignore[arg-type]
             yield client
@@ -142,11 +167,15 @@ async def call(client: Client, name: str, **arguments: Any) -> dict[str, Any]:
     return env
 
 
-def http_json(live_api: LiveApi, token: str, method: str, path: str, **kw: Any) -> httpx.Response:
+def http_json(live_api: LiveApi, method: str, path: str, **kw: Any) -> httpx.Response:
+    """A raw API call as a local process (no Origin), declaring itself as the MCP adapter."""
+    headers = {"X-Latexws-Client": "mcp", **kw.pop("headers", {})}
+    if method.upper() in ("POST", "PUT", "PATCH", "DELETE"):
+        headers.setdefault("Content-Type", "application/json")
     return httpx.request(
         method,
         f"{live_api.base_url}/api/v1{path}",
-        headers={"Authorization": f"Bearer {token}"},
+        headers=headers,
         trust_env=False,
         **kw,
     )

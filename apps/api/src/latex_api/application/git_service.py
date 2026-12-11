@@ -23,7 +23,6 @@ from dataclasses import dataclass
 from pathlib import Path
 from typing import Any, Protocol
 
-from latex_api.domain.auth import Requirement, Scope
 from latex_api.domain.errors import Conflict, InvalidInput, NotFound
 from latex_api.domain.git import (
     CommitInfo,
@@ -149,12 +148,8 @@ class GitService:
 
     def _authorize(self, ctx: CallContext, project_id: str, *, write: bool) -> Path:
         action = "git.write" if write else "git.read"
-        req = (
-            Requirement(scopes=(Scope.GIT_WRITE,), human=True, project_id=project_id)
-            if write
-            else Requirement(scopes=(Scope.GIT_READ,), project_id=project_id)
-        )
-        self._guard.require(ctx, req, action=action)
+        if write:
+            self._guard.require_human(ctx, action=action, project_id=project_id)
         with self._uow() as uow:
             project = uow.projects.get(project_id)
         if project is None:
@@ -168,7 +163,7 @@ class GitService:
                 metadata={"code": "PROJECT_NOT_TRUSTED"},
             )
             raise Conflict(
-                "Git runs only in projects an administrator marked as trusted",
+                "Git runs only in projects you marked as trusted",
                 code="PROJECT_NOT_TRUSTED",
             )
         return self._git.project_root(project.root_relative_path)
@@ -195,7 +190,7 @@ class GitService:
         with self._uow() as uow:
             proposals = uow.proposals.list(
                 project_id,
-                proposer_id=None,
+                client_id=None,
                 statuses=_UNRESOLVED_PROPOSALS,
                 limit=200,
                 after=None,
@@ -373,17 +368,12 @@ class GitService:
     # -- identity setting ------------------------------------------------------------
 
     def get_identity(self, ctx: CallContext) -> GitIdentityValue | None:
-        self._guard.require(ctx, Requirement(scopes=(Scope.GIT_READ,)), action="git.identity")
         return self._identities.get()
 
     def set_identity(
         self, ctx: CallContext, identity: GitIdentityValue | None
     ) -> GitIdentityValue | None:
-        self._guard.require(
-            ctx,
-            Requirement(scopes=(Scope.GIT_WRITE,), human=True, unbound=True),
-            action="git.identity",
-        )
+        self._guard.require_human(ctx, action="git.identity")
         self._identities.set(identity, self._clock.now())
         with self._uow(write=True) as uow:
             self._guard.record(uow, ctx, action="git.identity", metadata={"set": bool(identity)})

@@ -1,8 +1,8 @@
 """Editor lease, recovery drafts and UI session (M2-05, TRD §3, FR-12).
 
-All endpoints are for the browser editor only: MCP is refused (``HUMAN_REQUIRED``) and CLI
-tokens are refused (``BROWSER_REQUIRED``). Drafts are never published on the event bus, so
-they never reach MCP subscribers.
+All endpoints are for the web editor only: clients not declaring ``web`` (CLI, MCP) get
+``403 BROWSER_REQUIRED`` (a best-effort check on self-declared identity, ADR-0006). Drafts are
+never published on the event bus.
 
 Lease rules: acquiring while another generation holds an active lease is ``409 LEASE_HELD``
 unless ``takeover=true``. Renew/release with a generation that is no longer current is
@@ -27,7 +27,6 @@ from collections.abc import Mapping, Sequence
 from dataclasses import dataclass, replace
 from typing import Any
 
-from latex_api.domain.auth import Principal, PrincipalKind, Requirement, Scope
 from latex_api.domain.editor import (
     LEASE_HEARTBEAT_SECONDS,
     LEASE_TTL,
@@ -46,7 +45,6 @@ from latex_api.domain.editor import (
 from latex_api.domain.errors import (
     Conflict,
     DomainError,
-    Forbidden,
     InvalidInput,
     PayloadTooLarge,
 )
@@ -106,26 +104,10 @@ class RecoveryService:
         self._events = events
         self._tracker = tracker
 
-    # -- authorization ----------------------------------------------------------------
+    # -- client check (best effort, ADR-0006) -------------------------------------------
 
-    def _browser(self, ctx: CallContext, project_id: str, scope: Scope, action: str) -> Principal:
-        principal = self._guard.require(
-            ctx,
-            Requirement(scopes=(scope,), human=True, project_id=project_id),
-            action=action,
-        )
-        if principal.kind is not PrincipalKind.BROWSER:
-            self._guard.record_separately(
-                ctx,
-                action=action,
-                outcome="denied",
-                project_id=project_id,
-                metadata={"code": "BROWSER_REQUIRED"},
-            )
-            raise Forbidden(
-                "This operation is only available to the browser editor", code="BROWSER_REQUIRED"
-            )
-        return principal
+    def _browser(self, ctx: CallContext, project_id: str, action: str) -> None:
+        self._guard.require_web(ctx, action=action, project_id=project_id)
 
     def _paths(self, paths: Sequence[str], limit: int) -> tuple[str, ...]:
         if len(paths) > limit:
@@ -146,7 +128,7 @@ class RecoveryService:
     # -- lease ------------------------------------------------------------------------
 
     def lease_status(self, ctx: CallContext, project_id: str) -> LeaseStatusView:
-        self._browser(ctx, project_id, Scope.PROJECT_READ, "lease.read")
+        self._browser(ctx, project_id, "lease.read")
         with self._uow() as uow:
             load_project(uow, project_id)
             lease = uow.leases.get(project_id)
@@ -156,7 +138,7 @@ class RecoveryService:
     def acquire_lease(
         self, ctx: CallContext, project_id: str, *, takeover: bool, dirty_paths: Sequence[str]
     ) -> LeaseView:
-        principal = self._browser(ctx, project_id, Scope.FILES_WRITE, "lease.acquire")
+        self._browser(ctx, project_id, "lease.acquire")
         dirty = self._paths(dirty_paths, MAX_DIRTY_PATHS)
         with self._uow(write=True) as uow:
             load_project(uow, project_id)
@@ -165,7 +147,7 @@ class RecoveryService:
             held = current is not None and current.is_active(now)
             if held and not takeover:
                 raise Conflict("Another editor tab is editing this project", code="LEASE_HELD")
-            lease = EditorLease(project_id, str(uuid.uuid4()), principal.id, now + LEASE_TTL, dirty)
+            lease = EditorLease(project_id, str(uuid.uuid4()), now + LEASE_TTL, dirty)
             uow.leases.put(lease)
             if held:
                 self._guard.record(uow, ctx, action="lease.takeover", project_id=project_id)
@@ -177,16 +159,14 @@ class RecoveryService:
     def renew_lease(
         self, ctx: CallContext, project_id: str, *, generation: str, dirty_paths: Sequence[str]
     ) -> LeaseView:
-        principal = self._browser(ctx, project_id, Scope.FILES_WRITE, "lease.renew")
+        self._browser(ctx, project_id, "lease.renew")
         generation = self._generation(generation)
         dirty = self._paths(dirty_paths, MAX_DIRTY_PATHS)
         with self._uow(write=True) as uow:
             load_project(uow, project_id)
             now = self._clock.now()
             current = self._own_lease(uow, project_id, generation)
-            lease = replace(
-                current, principal_id=principal.id, expires_at=now + LEASE_TTL, dirty_paths=dirty
-            )
+            lease = replace(current, expires_at=now + LEASE_TTL, dirty_paths=dirty)
             uow.leases.put(lease)
             uow.commit()
         if dirty != current.dirty_paths or not current.is_active(now):
@@ -194,7 +174,7 @@ class RecoveryService:
         return LeaseView(lease)
 
     def release_lease(self, ctx: CallContext, project_id: str, *, generation: str) -> None:
-        self._browser(ctx, project_id, Scope.FILES_WRITE, "lease.release")
+        self._browser(ctx, project_id, "lease.release")
         generation = self._generation(generation)
         with self._uow(write=True) as uow:
             load_project(uow, project_id)
@@ -240,7 +220,7 @@ class RecoveryService:
     def list_drafts(
         self, ctx: CallContext, project_id: str, *, path: str | None = None
     ) -> list[DraftView]:
-        self._browser(ctx, project_id, Scope.PROJECT_READ, "drafts.read")
+        self._browser(ctx, project_id, "drafts.read")
         rel = self._fs.normalize(path) if path is not None else None
         with self._uow() as uow:
             root = load_project(uow, project_id).root_relative_path
@@ -267,7 +247,7 @@ class RecoveryService:
         buffer_version: int,
         supersede: DraftRef | None = None,
     ) -> DraftView:
-        self._browser(ctx, project_id, Scope.FILES_WRITE, "drafts.write")
+        self._browser(ctx, project_id, "drafts.write")
         rel = self._fs.normalize(path)
         generation = self._generation(generation)
         if buffer_version < 0:
@@ -326,7 +306,7 @@ class RecoveryService:
         generation: str,
         buffer_version: int,
     ) -> None:
-        self._browser(ctx, project_id, Scope.FILES_WRITE, "drafts.delete")
+        self._browser(ctx, project_id, "drafts.delete")
         rel = self._fs.normalize(path)
         generation = self._generation(generation)
         with self._uow(write=True) as uow:
@@ -344,7 +324,7 @@ class RecoveryService:
     # -- session ----------------------------------------------------------------------
 
     def get_session(self, ctx: CallContext, project_id: str) -> SessionState:
-        self._browser(ctx, project_id, Scope.PROJECT_READ, "session.read")
+        self._browser(ctx, project_id, "session.read")
         with self._uow() as uow:
             load_project(uow, project_id)
             state = uow.sessions.get(project_id)
@@ -360,7 +340,7 @@ class RecoveryService:
         layout: Mapping[str, Any],
         viewer: Mapping[str, Any],
     ) -> SessionState:
-        self._browser(ctx, project_id, Scope.PROJECT_READ, "session.write")
+        self._browser(ctx, project_id, "session.write")
         if len(tabs) > MAX_TABS:
             raise InvalidInput(f"At most {MAX_TABS} tabs are allowed")
         clean_tabs: list[SessionTab] = []

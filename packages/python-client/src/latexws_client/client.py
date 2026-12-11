@@ -11,8 +11,12 @@ Design notes
   auto-applied.
 * Before the first mutating request the client calls ``GET /health`` once and refuses to talk
   to a server whose API version family it does not support.
-* The bearer token is only ever placed in the ``Authorization`` header; it is excluded from
-  ``repr`` and from every error message.
+* There is no authentication (ADR-0006): the API accepts local requests without an
+  ``Origin``. The client declares itself with ``X-Latexws-Client`` (``cli`` by default, ``mcp``
+  for the MCP adapter), an optional ``X-Latexws-Client-Label`` and an optional per-process
+  ``X-Latexws-Client-Id``. That identity is self-declared: audit/UX only, never a credential.
+* Every mutating request is sent as ``Content-Type: application/json`` (multipart only for
+  the file-creation route), as the API's same-origin policy requires.
 """
 
 from __future__ import annotations
@@ -55,6 +59,7 @@ API_PREFIX = "/api/v1"
 #: API version family this client was written for. ``0.x`` families are compared on minor.
 SUPPORTED_API_VERSION = "0.2"
 USER_AGENT = "latexws-client/0.2.0"
+CLIENT_KINDS = frozenset({"web", "cli", "mcp"})
 
 RETRY_STATUSES = frozenset({429, 502, 503, 504})
 _MUTATING = frozenset({"POST", "PUT", "PATCH", "DELETE"})
@@ -135,8 +140,10 @@ class LatexwsClient:
     def __init__(
         self,
         base_url: str = DEFAULT_BASE_URL,
-        token: str | None = None,
         *,
+        client_kind: str = "cli",
+        client_label: str | None = None,
+        client_id: str | None = None,
         timeout: float = 30.0,
         connect_timeout: float = 5.0,
         max_retries: int = 2,
@@ -149,7 +156,16 @@ class LatexwsClient:
         request_id_factory: Callable[[], str] | None = None,
     ) -> None:
         self.api_url = normalize_base_url(base_url)
-        self._token = token
+        if client_kind not in CLIENT_KINDS:
+            raise ValueError(f"client_kind must be one of {sorted(CLIENT_KINDS)}")
+        self.client_kind = client_kind
+        self.client_label = client_label
+        self.client_id = client_id
+        identity = {"X-Latexws-Client": client_kind}
+        if client_label:
+            identity["X-Latexws-Client-Label"] = client_label
+        if client_id:
+            identity["X-Latexws-Client-Id"] = client_id
         self.max_retries = max(0, max_retries)
         self.backoff_base = backoff_base
         self.backoff_cap = backoff_cap
@@ -166,7 +182,7 @@ class LatexwsClient:
             transport=transport,
             follow_redirects=False,
             trust_env=False,  # the API is local: never route it through an env proxy
-            headers={"User-Agent": USER_AGENT, "Accept": "application/json"},
+            headers={"User-Agent": USER_AGENT, "Accept": "application/json", **identity},
         )
 
     # -- lifecycle -------------------------------------------------------------------
@@ -181,14 +197,7 @@ class LatexwsClient:
         self._http.close()
 
     def __repr__(self) -> str:
-        return f"LatexwsClient(api_url={self.api_url!r}, authenticated={self._token is not None})"
-
-    @property
-    def token(self) -> str | None:
-        return self._token
-
-    def set_token(self, token: str | None) -> None:
-        self._token = token
+        return f"LatexwsClient(api_url={self.api_url!r}, client={self.client_kind!r})"
 
     # -- transport -------------------------------------------------------------------
 
@@ -229,7 +238,6 @@ class LatexwsClient:
         files: Any = None,
         headers: Mapping[str, str] | None = None,
         idempotency_key: str | None = None,
-        auth: bool = True,
         stream: bool = False,
         ok: tuple[int, ...] = (),
     ) -> httpx.Response:
@@ -238,8 +246,9 @@ class LatexwsClient:
             self.check_api_version()
         send_headers = {"X-Request-Id": self._request_id_factory(), **(headers or {})}
         self.last_request_id = send_headers["X-Request-Id"]
-        if auth and self._token:
-            send_headers["Authorization"] = f"Bearer {self._token}"
+        if method in _MUTATING and files is None:
+            # Required by the API for every state change, body or not (ADR-0006).
+            send_headers.setdefault("Content-Type", "application/json")
         if idempotency_key:
             send_headers["Idempotency-Key"] = idempotency_key
         safe_to_retry = method in ("GET", "HEAD") or (method == "POST" and bool(idempotency_key))
@@ -308,11 +317,11 @@ class LatexwsClient:
         self._version_checked = True
         return health
 
-    # -- health, doctor, auth ----------------------------------------------------------
+    # -- health and doctor -------------------------------------------------------------
 
     def health(self) -> api_dto.HealthResponse:
         """Public readiness. A 503 with a health body is returned, not raised."""
-        resp = self._request("GET", "/health", auth=False, ok=(503,))
+        resp = self._request("GET", "/health", ok=(503,))
         try:
             return self._model(api_dto.HealthResponse, resp)
         except ValueError:
@@ -320,58 +329,6 @@ class LatexwsClient:
 
     def doctor(self) -> api_dto.DoctorResponse:
         return self._model(api_dto.DoctorResponse, self._request("GET", "/doctor"))
-
-    def bootstrap(self, secret: str, label: str = "bootstrap admin") -> api_dto.TokenCreated:
-        """Exchange the installation secret for an admin CLI token (the token is not stored)."""
-        body = api_dto.BootstrapRequest(secret=secret, label=label)
-        resp = self._request(
-            "POST", "/auth/bootstrap", json=body.model_dump(by_alias=True), auth=False
-        )
-        return self._model(api_dto.TokenCreated, resp)
-
-    def create_browser_code(self, ttl_seconds: int = 60) -> api_dto.BrowserCodeResponse:
-        body = api_dto.BrowserCodeRequest(ttl_seconds=ttl_seconds)
-        resp = self._request("POST", "/auth/browser-codes", json=body.model_dump(by_alias=True))
-        return self._model(api_dto.BrowserCodeResponse, resp)
-
-    def get_session(self) -> api_dto.SessionResponse:
-        return self._model(api_dto.SessionResponse, self._request("GET", "/auth/session"))
-
-    def logout(self) -> None:
-        """Revoke the calling principal (``DELETE /auth/session``)."""
-        self._request("DELETE", "/auth/session")
-
-    # -- tokens ------------------------------------------------------------------------
-
-    def create_token(
-        self,
-        *,
-        kind: str,
-        label: str,
-        scopes: list[str],
-        project_id: str | None = None,
-        ttl_seconds: int = 30 * 24 * 3600,
-    ) -> api_dto.TokenCreated:
-        body = api_dto.TokenCreateRequest.model_validate(
-            {
-                "kind": kind,
-                "label": label,
-                "scopes": scopes,
-                "projectId": project_id,
-                "ttlSeconds": ttl_seconds,
-            }
-        )
-        resp = self._request("POST", "/tokens", json=body.model_dump(by_alias=True))
-        return self._model(api_dto.TokenCreated, resp)
-
-    def list_tokens(self, *, include_revoked: bool = False) -> api_dto.TokenList:
-        resp = self._request(
-            "GET", "/tokens", params={"includeRevoked": True if include_revoked else None}
-        )
-        return self._model(api_dto.TokenList, resp)
-
-    def revoke_token(self, token_id: str) -> None:
-        self._request("DELETE", f"/tokens/{_seg(token_id)}")
 
     # -- workspace and projects --------------------------------------------------------
 
@@ -511,7 +468,8 @@ class LatexwsClient:
         resp = self._request(
             "POST",
             f"/projects/{_seg(project_id)}/files",
-            data={"path": path, "kind": "directory"},
+            # multipart fields without a file part (the route only accepts form data)
+            files={"path": (None, path), "kind": (None, "directory")},
         )
         return self._model(files_dto.FileEntry, resp)
 
@@ -1005,7 +963,7 @@ class LatexwsClient:
     def approve_proposal(
         self, project_id: str, proposal_id: str, *, digest: str, base_hash: str
     ) -> proposals_dto.Proposal:
-        """Human approval of the exact reviewed ``digest``/``base_hash`` (MCP tokens: 403)."""
+        """Approve the exact reviewed ``digest``/``base_hash`` (the API refuses ``mcp`` clients)."""
         body = proposals_dto.ProposalApproveRequest.model_validate(
             {"digest": digest, "baseHash": base_hash}
         )

@@ -9,6 +9,7 @@ import type { ProposalSummary } from '@/lib/api-contract';
 import { cn } from '@/lib/utils';
 import { useProposals } from '../api';
 import { ALL_PROPOSALS, effectiveStatus, formatCountdown, hasDeadline, PROPOSAL_STATUS, proposerName, remainingMs } from '../lib/proposals';
+import { useFormatClient } from '../use-format-client';
 import { useNow } from '../use-now';
 import { ActivitySection } from './ActivityLog';
 import { ProposalDialog } from './ProposalDialog';
@@ -82,7 +83,8 @@ export function ProposalsPanel({ projectId }: { projectId: string }) {
 function ProposalRow({ proposal, now, onOpen }: { proposal: ProposalSummary; now: number; onOpen: () => void }) {
   const { t } = useTranslation();
   const status = effectiveStatus(proposal, now);
-  const agent = proposal.proposerLabel ?? t('integrations.proposals.unknownAgent');
+  const formatClient = useFormatClient();
+  const agent = formatClient(proposal.proposerKind, proposal.proposerLabel) ?? t('integrations.proposals.unknownAgent');
   return (
     <button
       type="button"

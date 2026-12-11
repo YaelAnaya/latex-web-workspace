@@ -23,15 +23,17 @@ You need the same things as `scripts/dev.py`: `uv`, `pnpm`, `git`, a TeX Live wi
 `.data` or your dev servers:
 
 1. Creates a temp dir under the system temp folder, so it is outside any Git repository. The dir holds its own
-   `workspace/`, `state/`, `artifacts/`, `requests/`, `results/`, `jobs/`, a freshly generated bootstrap secret and
-   `logs/`.
+   `workspace/`, `state/`, `artifacts/`, `requests/`, `results/`, `jobs/` and `logs/`. There is no secret: the product
+   has no authentication.
 2. Builds the SPA (`vite build` into the temp dir), then serves it with `vite preview` on **5183**. The preview
    server proxies `/api` to the API through `LATEXWS_API_URL`. A production build avoids Vite dev's dependency
    re-optimisation, which reloads pages mid-test. To use the dev server instead, set `E2E_WEB_MODE=dev`.
 3. Starts the API (`latexws-api serve`, `LATEXWS_DEV_MODE=true`, real TexLab) on **8011**. It also starts the
    build worker (`latexws-worker run`, real TeX Live). Both share the temp spool.
-4. Exchanges the bootstrap secret for an admin CLI token (`E2E_ADMIN_TOKEN`). Tests use that token to mint
-   one-time browser codes and to create, trust and inspect projects through the REST API.
+4. Waits for the SPA and the proxied API. Tests create, trust and inspect projects through the REST API with plain
+   requests (no `Origin`, `Content-Type: application/json` on mutations), the way the CLI does on the same machine.
+   To act as the MCP agent (`10-proposals`) they send `X-Latexws-Client: mcp` plus a fixed `X-Latexws-Client-Id`
+   (`MCP_HEADERS` in `support/api.ts`); approval is always done in the web UI.
 
 Each test copies a fixture from `tests/fixtures/projects/` into the temp workspace under a unique name. The suite
 runs serially (`workers: 1`) because the worker has a single global build slot.
@@ -39,8 +41,10 @@ runs serially (`workers: 1`) because the worker has a single global build slot.
 Helpers:
 
 - `support/api.ts`: REST client, fixture projects, builds.
-- `support/fixtures.ts`: `test` with an English UI and a `loggedIn` page, plus explorer and editor helpers. The
+- `support/fixtures.ts`: `test` with an English UI, plus explorer and editor helpers. The
   editor helpers read the CodeMirror state directly.
+- `specs/01-access.spec.ts` serves a hostile page on a second loopback port and checks that cross-origin requests
+  (no-cors `text/plain`, CORS JSON, auto-submitted forms, multipart upload) neither change server state nor can be read.
 - `support/<area>.ts`: helpers for a single area.
 
 ## Environment variables

@@ -60,8 +60,9 @@ class ApiError(ClientError):
     # -- classification helpers (used by the CLI to pick exit codes) -----------------
 
     @property
-    def is_auth(self) -> bool:
-        return self.status in (401, 403)
+    def is_forbidden(self) -> bool:
+        """403: cross-origin refusal or a best-effort client guard rail (HUMAN_REQUIRED ...)."""
+        return self.status == 403
 
     @property
     def is_not_found(self) -> bool:

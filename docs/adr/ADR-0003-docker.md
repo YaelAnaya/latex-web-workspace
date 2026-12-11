@@ -2,6 +2,13 @@
 
 **Status:** accepted · **Date:** 2026-12-10 · **Scope:** `compose.yaml`, `compose.dev.yaml`, `infra/docker/{api,web,worker}.Dockerfile`, `infra/proxy/`, `.dockerignore`
 
+> **Superseded in part by [ADR-0006](ADR-0006-local-no-auth.md) (2026-12-11).** Authentication was
+> removed: the `bootstrap` Compose secret, `LATEXWS_BOOTSTRAP_FILE`, `BOOTSTRAP_FILE`, the
+> bootstrap/admin-token steps of the smoke test and the bearer-token WebSocket check no longer
+> apply. Topology, hardening, proxy rules (loopback-only publishing, Host allowlist), limits and
+> the other findings still hold. The text below is the historical record; superseded items are
+> marked inline.
+
 `docs/DOCKER_DEPLOYMENT.md` gives the topology and a reference compose that was explicitly "not a
 tested configuration". This ADR records what was built from it, what changed, and the evidence from
 a real run (OrbStack 29.8 on macOS arm64, Docker Compose v5.5.0, project name `latexws-smoke`).
@@ -10,7 +17,7 @@ a real run (OrbStack 29.8 on macOS arm64, Docker Compose v5.5.0, project name `l
 
 | File | Purpose |
 |---|---|
-| `compose.yaml` | `web`, `api`, `worker`; networks `internal` (internal: true) and `edge`; volumes `state artifacts requests results worker_scratch`; secret `bootstrap` |
+| `compose.yaml` | `web`, `api`, `worker`; networks `internal` (internal: true) and `edge`; volumes `state artifacts requests results worker_scratch`; secret `bootstrap` (superseded by ADR-0006) |
 | `compose.dev.yaml` | Minimal override: debug logs, smaller worker memory. Same isolation. |
 | `infra/docker/api.Dockerfile` | API image (Python + uv-locked deps + git + TexLab) |
 | `infra/docker/web.Dockerfile` | Node 24 + pnpm build, nginx-unprivileged runtime |
@@ -91,7 +98,7 @@ a real run (OrbStack 29.8 on macOS arm64, Docker Compose v5.5.0, project name `l
   CPU / 256 MB / 64 pids.
 - `worker` uses `network_mode: none` and mounts only `requests:ro`, `results`, `worker_scratch`.
   `api` mounts the workspace bind (`create_host_path: false`), `state`, `artifacts`, `requests`,
-  `results:ro` and the secret at `/run/secrets/bootstrap`.
+  `results:ro` and the secret at `/run/secrets/bootstrap` (superseded by ADR-0006: no secret).
 - `web` is attached to `internal` and to a second network `edge`. That second network is a deviation
   from the reference: a container attached only to an `internal: true` network cannot have a port
   published to the host. `edge` carries no other service. `api` has no route to the Internet
@@ -101,13 +108,13 @@ a real run (OrbStack 29.8 on macOS arm64, Docker Compose v5.5.0, project name `l
   Host, worker uses `latexws-worker health --max-age 15`. `web` waits for `api: service_healthy`.
 - `name: latexws` is set in the file; the smoke test overrides it with `-p latexws-smoke`.
 - Environment mapping: `LATEXWS_{WORKSPACE,STATE,ARTIFACTS,REQUESTS,RESULTS}_DIR`,
-  `LATEXWS_BOOTSTRAP_FILE=/run/secrets/bootstrap`, `LATEXWS_TEXLAB_PATH=/usr/local/bin/texlab`,
+  `LATEXWS_BOOTSTRAP_FILE=/run/secrets/bootstrap` (superseded by ADR-0006), `LATEXWS_TEXLAB_PATH=/usr/local/bin/texlab`,
   `LATEXWS_ALLOWED_HOSTS`, `LATEXWS_ALLOWED_ORIGINS`, `LATEXWS_DEV_MODE=false`. The image `ENV` already
   carries the in-container defaults, so compose only repeats the ones users may care about.
 
 **Development.** Vite hot reload is not done in Docker. The host workflow is `scripts/dev.py` when
 it exists, otherwise `LATEXWS_DEV_MODE=true uv run latexws-api` (creates `.data/`, a dev bootstrap
-secret and serves `/api/v1/docs`) next to `pnpm --filter @latexws/web dev` (Vite proxies `/api`, with
+secret (superseded by ADR-0006) and serves `/api/v1/docs`) next to `pnpm --filter @latexws/web dev` (Vite proxies `/api`, with
 WebSockets, to `127.0.0.1:8000`). `compose.dev.yaml` only sets debug logs and a 1 GB worker; it keeps
 worker isolation and mounts no source or socket.
 
@@ -121,7 +128,7 @@ apt layer installs `texlive-latex-extra` and `texlive-luatex`, which dominate th
 ## 4. Verification (executed, project `latexws-smoke`)
 
 Test inputs: a temporary workspace with a copy of `tests/fixtures/projects/thesis` and a temporary
-bootstrap secret (`chmod 600`), both outside the repository.
+bootstrap secret (`chmod 600`, superseded by ADR-0006), both outside the repository.
 
 | Check | Result |
 |---|---|
@@ -131,14 +138,14 @@ bootstrap secret (`chmod 600`), both outside the repository.
 | `GET http://127.0.0.1:8080/api/v1/health` | `200 {"status":"ok","version":"0.2.0","ready":true}` through the proxy, with request id and API security headers |
 | SPA | `GET /` serves `index.html` with CSP and the other security headers; `/projects/x/edit` 200 (history fallback); `/assets/x.js` 404; `/foo.js` 404; `/api` 404; `/api/v1/nothing` 404 (problem+json from the API, not the SPA) |
 | Host allowlist | `127.0.0.1:8080` and `localhost:8080` 200; `evil.com`, `127.0.0.1:9999` 421; `localhost:8080.evil.com` 400 |
-| Bootstrap | `POST /auth/bootstrap` with the secret file content 201 and an admin token |
-| Doctor (admin token) | `ok`; database, state/artifacts/requests dirs writable, results readable, workspace "present and writable", bootstrap secret present, **worker `state=idle` (heartbeat read from `results/_worker/heartbeat.json`)**, toolchain (biber 2.20, bibtex, latexmk 4.86, lualatex, pdflatex, synctex, xelatex), texlab "executable present" |
+| Bootstrap (superseded by ADR-0006) | `POST /auth/bootstrap` with the secret file content 201 and an admin token |
+| Doctor (admin token; superseded: doctor is now public) | `ok`; database, state/artifacts/requests dirs writable, results readable, workspace "present and writable", bootstrap secret present (superseded), **worker `state=idle` (heartbeat read from `results/_worker/heartbeat.json`)**, toolchain (biber 2.20, bibtex, latexmk 4.86, lualatex, pdflatex, synctex, xelatex), texlab "executable present" |
 | Worker without network | `connect(1.1.1.1:443)` and `connect(172.17.0.1:80)`: `Network is unreachable`; resolving `api` and `example.com`: `Temporary failure in name resolution`; `/proc/net/dev` lists only `lo`; `HostConfig.NetworkMode=none` |
 | Worker filesystem | `/workspace` and `/state` do not exist; `/var/run/docker.sock` absent; `touch /x` fails (read-only root); UID 10001, `CapEff=0`, `NoNewPrivs=1`, pids 128, mem 2 GB, 2 CPUs |
 | API | UID 10001, `CapEff=0`, read-only root, `results` mounted `ro`, outbound `connect(1.1.1.1:443)` also unreachable (internal network); workspace bind writable by the API |
 | Web | UID 101, read-only root (`touch` fails), `CapEff=0`, `NoNewPrivs=1`, 8 processes |
 | Builds API through the proxy | register `thesis` (201), trust (200), `POST /builds` (202), build `succeeded` in **3.0 s**, `GET /artifacts/latest` 200, `GET .../pdf` 200 `application/pdf` 123,308 bytes starting `%PDF-`, with `Range: bytes=0-99` 206 and 100 bytes |
-| WebSocket through the proxy | `WS /api/v1/projects/{id}/events` with bearer and allowed Origin: `subscribed` frame. With `Origin: http://evil.example`: HTTP 403 (rejected before upgrade). `POST` with a bad Origin: 403 |
+| WebSocket through the proxy | `WS /api/v1/projects/{id}/events` with bearer (superseded; now no credential) and allowed Origin: `subscribed` frame. With `Origin: http://evil.example`: HTTP 403 (rejected before upgrade). `POST` with a bad Origin: 403 |
 | Body limit | a 70 MB `POST` is answered 413 by nginx (60 MB limit) |
 | Query strings not logged | `GET /api/v1/health?secret=SUPERSECRET123`: the string appears 0 times in the web logs |
 | API restart | `docker compose restart api`, health 200 again through the same proxy (DNS re-resolution works) |
@@ -151,7 +158,7 @@ Teardown: `docker compose -p latexws-smoke down -v` and the same for the throwaw
 ## 5. Known limitations and operational notes
 
 - **Linux bind-mount ownership.** The API runs as UID 10001. On Linux the `WORKSPACE_DIR` host
-  directory (and the bootstrap secret file, which is bind-mounted with its host owner and mode) must
+  directory (and the bootstrap secret file, which is bind-mounted with its host owner and mode; superseded, no secret exists now) must
   be readable and, for the workspace, writable by UID 10001 (`chown`/ACL). On Docker Desktop and
   OrbStack for macOS the file-sharing layer maps ownership, which is why the smoke test passed
   with a `0600` secret owned by the macOS user: the file appeared as `10001:10001` inside the
@@ -180,7 +187,7 @@ Teardown: `docker compose -p latexws-smoke down -v` and the same for the throwaw
   base images are only digest-pinned where noted above; no automated compose test in CI (the smoke
   sequence in section 4 should become the E2E fixture of DOCKER_DEPLOYMENT section 5); Windows and
   Linux AMD64 were not exercised (the Dockerfiles and the TexLab checksum for `x86_64` are in place).
-- **`.env.example`.** The file could not be written in this session (the tooling denied writes to
+- **`.env.example`** (the `BOOTSTRAP_FILE` entry below is superseded by ADR-0006; see [`docs/env.example.md`](../env.example.md) for the current content). The file could not be written in this session (the tooling denied writes to
   `.env*` paths), so its intended content is kept here and, as a ready-to-copy page, in
   [`docs/env.example.md`](../env.example.md) (copy it to `.env` at the repository root):
 
@@ -192,7 +199,7 @@ Teardown: `docker compose -p latexws-smoke down -v` and the same for the throwaw
 # make it writable for that user. Docker Desktop and OrbStack on macOS map ownership automatically.
 WORKSPACE_DIR=/absolute/path/to/your/latex-projects
 
-# Bootstrap secret file (outside the repository, mode 0600, at least 32 characters). Example:
+# (superseded by ADR-0006, do not set) Bootstrap secret file (outside the repository, mode 0600, at least 32 characters). Example:
 #   install -d -m 700 ~/.config/latexws
 #   (umask 077; python3 -c 'import secrets; print(secrets.token_urlsafe(48))' > ~/.config/latexws/bootstrap.secret)
 BOOTSTRAP_FILE=/absolute/path/to/bootstrap.secret
@@ -216,6 +223,6 @@ LATEXWS_LOG_LEVEL=INFO
 ## 6. API configuration needed
 
 None. Everything the container needs is already configurable: `LATEXWS_HOST=0.0.0.0`, the directory
-settings, `LATEXWS_BOOTSTRAP_FILE`, `LATEXWS_ALLOWED_HOSTS`/`LATEXWS_ALLOWED_ORIGINS` (the proxy
+settings, `LATEXWS_BOOTSTRAP_FILE` (superseded by ADR-0006), `LATEXWS_ALLOWED_HOSTS`/`LATEXWS_ALLOWED_ORIGINS` (the proxy
 forwards the browser's `Host`, so `127.0.0.1:PORT` and `localhost:PORT` must be listed, which
 compose does) and `LATEXWS_TEXLAB_PATH`.

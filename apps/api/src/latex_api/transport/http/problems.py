@@ -22,7 +22,6 @@ from latex_api.domain.errors import (
     PreconditionRequired,
     RateLimited,
     ServiceUnavailable,
-    Unauthenticated,
 )
 from latex_api.infrastructure.logging import request_id_var
 
@@ -30,7 +29,6 @@ log = logging.getLogger(__name__)
 
 _STATUS: list[tuple[type[DomainError], int, str]] = [
     (InvalidInput, 422, "Invalid input"),
-    (Unauthenticated, 401, "Authentication required"),
     (Forbidden, 403, "Forbidden"),
     (NotFound, 404, "Not found"),
     (Conflict, 409, "Conflict"),
@@ -42,7 +40,6 @@ _STATUS: list[tuple[type[DomainError], int, str]] = [
 ]
 _HTTP_CODES = {
     400: ("BAD_REQUEST", "Bad request"),
-    401: ("AUTH_REQUIRED", "Authentication required"),
     403: ("FORBIDDEN", "Forbidden"),
     404: ("NOT_FOUND", "Not found"),
     405: ("METHOD_NOT_ALLOWED", "Method not allowed"),
@@ -134,9 +131,7 @@ def status_for(exc: DomainError) -> tuple[int, str]:
 async def _domain_error(request: Request, exc: Exception) -> JSONResponse:
     assert isinstance(exc, DomainError)
     status, title = status_for(exc)
-    headers = {"WWW-Authenticate": "Bearer"} if status == 401 else None
-    if isinstance(exc, RateLimited):
-        headers = {"Retry-After": "60"}
+    headers = {"Retry-After": "60"} if isinstance(exc, RateLimited) else None
     return problem_response(
         status=status,
         code=exc.code,
@@ -151,7 +146,7 @@ async def _domain_error(request: Request, exc: Exception) -> JSONResponse:
 
 async def _validation_error(request: Request, exc: Exception) -> JSONResponse:
     assert isinstance(exc, RequestValidationError)
-    # Never echo submitted values: they can contain secrets (bootstrap secret, login code).
+    # Never echo submitted values: they can contain document text or other private data.
     errors = [
         FieldError(
             loc=[p for p in err.get("loc", ()) if isinstance(p, str | int)],

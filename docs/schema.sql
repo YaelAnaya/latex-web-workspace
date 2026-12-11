@@ -1,4 +1,5 @@
--- SQLite reference DDL; Alembic migrations to be implemented.
+-- SQLite reference DDL at Alembic head (0002_local_access); tests/test_api_migrations.py
+-- checks the migrated sqlite_master against this file. No credentials are stored (ADR-0006).
 PRAGMA foreign_keys = ON;
 CREATE TABLE project (
   id TEXT PRIMARY KEY NOT NULL,
@@ -62,7 +63,7 @@ CREATE TABLE build (
   created_at TEXT NOT NULL,
   started_at TEXT,
   idempotency_key TEXT,
-  principal_id TEXT,
+  client_id TEXT,
   finished_at TEXT,
   exit_code INTEGER,
   error_code TEXT,
@@ -70,7 +71,7 @@ CREATE TABLE build (
   log_key TEXT,
   log_truncated INTEGER NOT NULL DEFAULT 0 CHECK (log_truncated IN (0,1)),
   UNIQUE (project_id, id),
-  UNIQUE (project_id, principal_id, idempotency_key)
+  UNIQUE (project_id, client_id, idempotency_key)
 );
 CREATE INDEX idx_build_recent ON build(project_id, created_at DESC);
 CREATE TABLE artifact (
@@ -91,34 +92,18 @@ CREATE TABLE last_good_artifact (
   artifact_id TEXT NOT NULL,
   FOREIGN KEY (project_id,artifact_id) REFERENCES artifact(project_id,id) ON DELETE CASCADE
 );
-CREATE TABLE principal (
-  id TEXT PRIMARY KEY,
-  kind TEXT NOT NULL CHECK (kind IN ('browser','cli','mcp')),
-  label TEXT NOT NULL,
-  project_id TEXT REFERENCES project(id) ON DELETE CASCADE,
-  token_hash TEXT NOT NULL UNIQUE,
-  scopes_json TEXT NOT NULL CHECK (json_valid(scopes_json)),
-  created_at TEXT NOT NULL,
-  expires_at TEXT NOT NULL,
-  revoked_at TEXT,
-  CHECK (kind != 'mcp' OR project_id IS NOT NULL)
-);
-CREATE TABLE browser_login_code (
-  code_hash TEXT PRIMARY KEY,
-  expires_at TEXT NOT NULL,
-  consumed_at TEXT
-);
 CREATE TABLE editor_lease (
   project_id TEXT PRIMARY KEY REFERENCES project(id) ON DELETE CASCADE,
   generation TEXT NOT NULL,
-  principal_id TEXT NOT NULL REFERENCES principal(id) ON DELETE CASCADE,
   expires_at TEXT NOT NULL,
   dirty_paths_json TEXT NOT NULL CHECK (json_valid(dirty_paths_json))
 );
 CREATE TABLE patch_proposal (
   id TEXT PRIMARY KEY,
   project_id TEXT NOT NULL REFERENCES project(id) ON DELETE CASCADE,
-  proposer_id TEXT NOT NULL REFERENCES principal(id),
+  client_id TEXT NOT NULL,
+  client_kind TEXT CHECK (client_kind IN ('web','cli','mcp')),
+  client_label TEXT,
   relative_path TEXT NOT NULL,
   base_hash TEXT NOT NULL,
   patch_text TEXT NOT NULL,
@@ -127,15 +112,17 @@ CREATE TABLE patch_proposal (
   status TEXT NOT NULL CHECK (status IN ('pending','approved','rejected','expired','applying','applied','conflict','interrupted')),
   created_at TEXT NOT NULL,
   expires_at TEXT NOT NULL,
-  approved_by TEXT REFERENCES principal(id),
+  approved_by_kind TEXT CHECK (approved_by_kind IN ('web','cli','mcp')),
+  approved_by_label TEXT,
   approved_at TEXT,
   applied_at TEXT,
   result_hash TEXT,
-  UNIQUE(project_id, proposer_id, idempotency_key)
+  UNIQUE(project_id, client_id, idempotency_key)
 );
 CREATE TABLE audit_event (
   id INTEGER PRIMARY KEY AUTOINCREMENT,
-  principal_id TEXT REFERENCES principal(id) ON DELETE SET NULL,
+  client_kind TEXT CHECK (client_kind IN ('web','cli','mcp')),
+  client_label TEXT,
   project_id TEXT REFERENCES project(id) ON DELETE SET NULL,
   action TEXT NOT NULL,
   outcome TEXT NOT NULL,

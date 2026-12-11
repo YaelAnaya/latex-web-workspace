@@ -249,7 +249,7 @@ class WatcherSupervisor:
 
     def _interest(self) -> tuple[dict[str, str], set[str]]:
         with self._uow() as uow:
-            projects = uow.projects.list(limit=100_000, after=None, only_id=None)
+            projects = uow.projects.list(limit=100_000, after=None)
             leased = set(uow.leases.active_project_ids(self._clock.now()))
         roots = {p.id: p.root_relative_path for p in projects}
         wanted = {pid for pid in roots if pid in leased or self._subscriber_count(pid) > 0}

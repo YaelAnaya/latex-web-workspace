@@ -14,8 +14,6 @@ from pathlib import Path
 from .config import InstanceConfig
 from .exit_codes import CliError, ExitCode
 
-_SCRUBBED_ENV = ("LATEXWS_TOKEN",)
-
 
 def find_install_dir(explicit: Path | None, remembered: Path | None = None) -> Path:
     """The directory that contains ``compose.yaml``, from trusted sources only.
@@ -97,11 +95,10 @@ class Compose:
         ]
 
     def env(self) -> dict[str, str]:
-        env = {k: v for k, v in os.environ.items() if k not in _SCRUBBED_ENV}
+        env = dict(os.environ)
         # Shell variables beat --env-file in Compose: pin the instance values explicitly.
         env.update(
             WORKSPACE_DIR=str(self.cfg.workspace_dir),
-            BOOTSTRAP_FILE=str(self.cfg.bootstrap_file),
             WEB_PORT=str(self.cfg.web_port),
         )
         return env

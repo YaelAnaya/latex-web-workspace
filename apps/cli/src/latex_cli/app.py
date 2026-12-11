@@ -9,8 +9,8 @@ import typer
 
 from . import __version__
 from .commands import (
-    auth,
     builds,
+    doctor,
     files,
     git,
     instance,
@@ -18,14 +18,13 @@ from .commands import (
     profile,
     project,
     proposals,
-    tokens,
 )
 from .state import GlobalOptions
 
 app = typer.Typer(
     name="latexws",
     help="LaTeX Web Workspace command line: projects, files, builds and PDFs through the API.\n\n"
-    "Exit codes: 0 ok, 1 failure, 2 usage, 3 auth, 4 not found, 5 conflict, 6 build failed, "
+    "Exit codes: 0 ok, 1 failure, 2 usage, 3 forbidden, 4 not found, 5 conflict, 6 build failed, "
     "7 timeout/canceled, 8 service unavailable.",
     no_args_is_help=True,
     add_completion=False,
@@ -74,7 +73,7 @@ def root(
     )
 
 
-auth.register(app)
+doctor.register(app)
 app.add_typer(instance.app, name="instance")
 app.add_typer(project.app, name="project")
 app.add_typer(files.app, name="file")
@@ -83,7 +82,6 @@ app.add_typer(builds.pdf_app, name="pdf")
 app.add_typer(builds.diagnostics_app, name="diagnostics")
 app.add_typer(git.app, name="git")
 app.add_typer(proposals.app, name="proposal")
-app.add_typer(tokens.app, name="token")
 app.add_typer(profile.app, name="profile")
 app.add_typer(mcp.app, name="mcp")
 

@@ -11,7 +11,7 @@
 * Browser mutations carry the editor lease ``generation``: while a lease is active only its
   holder may create, rename or delete (``409 LEASE_CONFLICT``), and rename/delete never touch a
   path with another generation's recovery draft (``409 DRAFT_RECOVERY_PENDING``). Other
-  principals are refused while the editor has the path dirty or drafted (``DIRTY_DOCUMENT``).
+  clients are refused while the editor has the path dirty or drafted (``DIRTY_DOCUMENT``).
 """
 
 from __future__ import annotations
@@ -22,7 +22,7 @@ from collections.abc import Sequence
 from dataclasses import dataclass
 from typing import Any, BinaryIO
 
-from latex_api.domain.auth import Principal, PrincipalKind, Requirement, Scope
+from latex_api.domain.clients import Client, ClientKind
 from latex_api.domain.errors import (
     InvalidInput,
     NotFound,
@@ -125,21 +125,12 @@ class FilesService:
         with self._uow() as uow:
             return load_project(uow, project_id).root_relative_path
 
-    def _read(self, ctx: CallContext, project_id: str, action: str) -> Principal:
-        return self._guard.require(
-            ctx, Requirement(scopes=(Scope.PROJECT_READ,), project_id=project_id), action=action
-        )
-
-    def _write(self, ctx: CallContext, project_id: str, action: str) -> Principal:
-        return self._guard.require(
-            ctx,
-            Requirement(scopes=(Scope.FILES_WRITE,), human=True, project_id=project_id),
-            action=action,
-        )
+    def _write(self, ctx: CallContext, project_id: str, action: str) -> Client:
+        return self._guard.require_human(ctx, action=action, project_id=project_id)
 
     def _check_pending(
         self,
-        principal: Principal,
+        client: Client,
         project_id: str,
         paths: Sequence[str],
         *,
@@ -148,14 +139,14 @@ class FilesService:
         """Rename/delete guard: editor lease + dirty buffers + pending recovery drafts."""
         with self._uow() as uow:
             now = self._clock.now()
-            if principal.kind is PrincipalKind.BROWSER:
+            if client.kind is ClientKind.WEB:
                 assert_browser_may_restructure(uow, project_id, paths, generation, now)
             else:
-                assert_no_pending_edits(uow, principal, project_id, paths, now, recursive=True)
+                assert_no_pending_edits(uow, client, project_id, paths, now, recursive=True)
 
-    def _check_lease(self, principal: Principal, project_id: str, generation: str | None) -> None:
+    def _check_lease(self, client: Client, project_id: str, generation: str | None) -> None:
         """Create guard: a browser tab without the active lease may not change the tree."""
-        if principal.kind is not PrincipalKind.BROWSER:
+        if client.kind is not ClientKind.WEB:
             return
         with self._uow() as uow:
             assert_lease_holder(uow, project_id, generation, self._clock.now())
@@ -200,7 +191,6 @@ class FilesService:
         limit: int,
         include_aux: bool = False,
     ) -> tuple[str, list[NodeInfo], str | None]:
-        self._read(ctx, project_id, "files.list")
         parent = self._fs.normalize(parent, allow_empty=True)
         after = _decode_cursor(cursor) if cursor else None
         limit = max(1, min(limit, MAX_PAGE))
@@ -215,7 +205,6 @@ class FilesService:
         return parent, page, next_cursor
 
     def get_manifest(self, ctx: CallContext, project_id: str, path: str) -> ManifestView:
-        self._read(ctx, project_id, "files.manifest")
         rel = self._fs.normalize(path, allow_empty=True)
         root = self._root(project_id)
         if rel == "":
@@ -230,7 +219,6 @@ class FilesService:
         return ManifestView(rel, FileKind.FILE, self._current_hash(root, node), 1)
 
     def read_asset(self, ctx: CallContext, project_id: str, path: str) -> AssetContent:
-        self._read(ctx, project_id, "files.asset")
         rel = self._fs.normalize(path)
         data = self._fs.read_file(self._root(project_id), rel, max_bytes=self._max_asset)
         if data is None:
@@ -244,11 +232,11 @@ class FilesService:
     def create_directory(
         self, ctx: CallContext, project_id: str, path: str, *, generation: str | None = None
     ) -> NodeInfo:
-        principal = self._write(ctx, project_id, "files.mkdir")
+        client = self._write(ctx, project_id, "files.mkdir")
         rel = self._fs.normalize(path)
         root = self._root(project_id)
         with self._locks.hold(project_id):
-            self._check_lease(principal, project_id, generation)
+            self._check_lease(client, project_id, generation)
             self._fs.make_dir(root, rel)
             self._tracker.note_dir_created(project_id, rel)
             node = self._fs.stat(root, rel)
@@ -256,7 +244,7 @@ class FilesService:
         self._events.publish(
             project_id,
             "file.created",
-            {"path": rel, "kind": "dir", "origin": origin_for(principal).value},
+            {"path": rel, "kind": "dir", "origin": origin_for(client).value},
         )
         return node
 
@@ -269,11 +257,11 @@ class FilesService:
         *,
         generation: str | None = None,
     ) -> NodeInfo:
-        principal = self._write(ctx, project_id, "files.upload")
+        client = self._write(ctx, project_id, "files.upload")
         rel = self._fs.normalize(path)
         root = self._root(project_id)
         with self._locks.hold(project_id):
-            self._check_lease(principal, project_id, generation)
+            self._check_lease(client, project_id, generation)
             try:
                 digest, size = self._fs.create_file_from_stream(
                     root, rel, stream, max_bytes=self._max_asset
@@ -293,7 +281,7 @@ class FilesService:
                 "path": rel,
                 "kind": node.kind.value,
                 "diskHash": digest,
-                "origin": origin_for(principal).value,
+                "origin": origin_for(client).value,
             },
         )
         return node
@@ -309,14 +297,14 @@ class FilesService:
         manifest: str | None,
         generation: str | None = None,
     ) -> NodeInfo:
-        principal = self._write(ctx, project_id, "files.rename")
+        client = self._write(ctx, project_id, "files.rename")
         src = self._fs.normalize(source)
         dst = self._fs.normalize(target)
         if src == dst:
             raise InvalidInput("Source and target are the same", code="RENAME_NOOP")
         root = self._root(project_id)
         with self._locks.hold(project_id):
-            self._check_pending(principal, project_id, [src, dst], generation=generation)
+            self._check_pending(client, project_id, [src, dst], generation=generation)
             node = self._fs.stat(root, src)
             if node is None:
                 raise NotFound("Path does not exist", code="PATH_NOT_FOUND")
@@ -334,7 +322,7 @@ class FilesService:
                 "to": dst,
                 "kind": moved.kind.value,
                 "diskHash": None if node.kind is FileKind.DIR else digest,
-                "origin": origin_for(principal).value,
+                "origin": origin_for(client).value,
             },
         )
         return moved
@@ -349,13 +337,13 @@ class FilesService:
         confirm: bool,
         generation: str | None = None,
     ) -> None:
-        principal = self._write(ctx, project_id, "files.delete")
+        client = self._write(ctx, project_id, "files.delete")
         rel = self._fs.normalize(path)
         if not confirm:
             raise InvalidInput("Deletion requires confirm=true", code="CONFIRMATION_REQUIRED")
         root = self._root(project_id)
         with self._locks.hold(project_id):
-            self._check_pending(principal, project_id, [rel], generation=generation)
+            self._check_pending(client, project_id, [rel], generation=generation)
             node = self._fs.stat(root, rel)
             if node is None:
                 raise NotFound("Path does not exist", code="PATH_NOT_FOUND")
@@ -366,5 +354,5 @@ class FilesService:
         self._events.publish(
             project_id,
             "file.deleted",
-            {"path": rel, "kind": node.kind.value, "origin": origin_for(principal).value},
+            {"path": rel, "kind": node.kind.value, "origin": origin_for(client).value},
         )

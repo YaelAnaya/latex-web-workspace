@@ -4,7 +4,7 @@ import asyncio
 import json
 
 import pytest
-from api_helpers import ORIGIN, bearer
+from api_helpers import CLI, FOREIGN_ORIGIN, WEB
 from fastapi.testclient import TestClient
 from starlette.websockets import WebSocketDisconnect
 
@@ -87,17 +87,15 @@ def _recv_until(ws, kind: str, limit: int = 20) -> dict:
     raise AssertionError(f"no {kind}")
 
 
-def test_ws_bearer_subscribe_live_and_heartbeat(client: TestClient, admin_token, project) -> None:
+def test_ws_subscribe_live_and_heartbeat(client: TestClient, project) -> None:
     pid = project["id"]
     url = f"/api/v1/projects/{pid}/events"
-    with client.websocket_connect(url, headers=bearer(admin_token)) as ws:
+    with client.websocket_connect(url, headers=dict(WEB)) as ws:
         ws.send_text(json.dumps({"type": "subscribe"}))
         hello = _recv(ws)
         assert hello["type"] == "subscribed" and hello["seq"] == 1  # 'created' event
         epoch = hello["epoch"]
-        r = client.patch(
-            f"/api/v1/projects/{pid}/settings", json={"autoSave": True}, headers=bearer(admin_token)
-        )
+        r = client.patch(f"/api/v1/projects/{pid}/settings", json={"autoSave": True}, headers=CLI)
         assert r.status_code == 200
         event = _recv(ws)
         assert event == {
@@ -114,154 +112,102 @@ def test_ws_bearer_subscribe_live_and_heartbeat(client: TestClient, admin_token,
         assert _recv_until(ws, "pong")["type"] == "pong"
 
 
-def test_ws_resume_replays_missed_events(client: TestClient, admin_token, project) -> None:
+def test_ws_resume_replays_missed_events(client: TestClient, project) -> None:
     pid = project["id"]
     url = f"/api/v1/projects/{pid}/events"
-    with client.websocket_connect(url, headers=bearer(admin_token)) as ws:
+    with client.websocket_connect(url, headers=dict(WEB)) as ws:
         ws.send_text(json.dumps({"type": "subscribe"}))
         epoch = _recv(ws)["epoch"]
     for trusted in (True, False):
-        client.put(
-            f"/api/v1/projects/{pid}/trust", json={"trusted": trusted}, headers=bearer(admin_token)
-        )
-    with client.websocket_connect(url, headers=bearer(admin_token)) as ws:
+        client.put(f"/api/v1/projects/{pid}/trust", json={"trusted": trusted}, headers=CLI)
+    with client.websocket_connect(url, headers=dict(WEB)) as ws:
         ws.send_text(json.dumps({"type": "resume", "epoch": epoch, "lastSeq": 1}))
         assert _recv(ws) == {"type": "subscribed", "epoch": epoch, "seq": 3}
         assert [_recv(ws)["seq"] for _ in range(2)] == [2, 3]
 
 
-def test_ws_resume_wrong_epoch_requires_resync(client, admin_token, project) -> None:
+def test_ws_resume_wrong_epoch_requires_resync(client, project) -> None:
     with client.websocket_connect(
-        f"/api/v1/projects/{project['id']}/events", headers=bearer(admin_token)
+        f"/api/v1/projects/{project['id']}/events", headers=dict(WEB)
     ) as ws:
         ws.send_text(json.dumps({"type": "resume", "epoch": "old-boot", "lastSeq": 7}))
         msg = _recv(ws)
         assert msg["type"] == "resync_required" and msg["seq"] == 1
 
 
-def test_ws_cookie_auth_requires_origin(client: TestClient, browser, project) -> None:
+def test_ws_requires_allowed_origin(client: TestClient, project) -> None:
     url = f"/api/v1/projects/{project['id']}/events"
-    with client.websocket_connect(url, headers={"Origin": ORIGIN}) as ws:
+    with client.websocket_connect(url, headers=dict(WEB)) as ws:
         ws.send_text(json.dumps({"type": "subscribe"}))
         assert _recv(ws)["type"] == "subscribed"
-    with client.websocket_connect(url) as ws:  # cookie but no Origin
-        assert _recv(ws)["code"] == "ORIGIN_REQUIRED"
-        with pytest.raises(WebSocketDisconnect) as exc:
-            ws.receive_text()
-        assert exc.value.code == 4403
+    # no Origin (CLI, curl, a non-browser process): rejected before accept
+    with (
+        pytest.raises(WebSocketDisconnect) as exc,
+        client.websocket_connect(url, headers=dict(CLI)),
+    ):
+        pass
+    assert exc.value.code == 1008
+    with pytest.raises(WebSocketDisconnect) as exc, client.websocket_connect(url):
+        pass
+    assert exc.value.code == 1008
 
 
-def test_ws_bad_origin_rejected_before_accept(client: TestClient, browser, project) -> None:
+def test_ws_foreign_origin_rejected_before_accept(client: TestClient, project) -> None:
     with (
         pytest.raises(WebSocketDisconnect) as exc,
         client.websocket_connect(
-            f"/api/v1/projects/{project['id']}/events", headers={"Origin": "http://evil.example"}
+            f"/api/v1/projects/{project['id']}/events", headers={"Origin": FOREIGN_ORIGIN}
         ),
     ):
         pass
     assert exc.value.code == 1008
 
 
-def test_ws_bad_host_rejected(client: TestClient, admin_token, project) -> None:
+def test_ws_bad_host_rejected(client: TestClient, project) -> None:
     with (
         pytest.raises(WebSocketDisconnect) as exc,
         client.websocket_connect(
             f"/api/v1/projects/{project['id']}/events",
-            headers={**bearer(admin_token), "Host": "evil.example"},
+            headers={**WEB, "Host": "evil.example"},
         ),
     ):
         pass
     assert exc.value.code == 1008
 
 
-@pytest.mark.parametrize(
-    ("headers", "close_code", "error"),
-    [
-        ({}, 4401, "AUTH_REQUIRED"),
-        ({"Authorization": "Bearer lws_nope"}, 4401, "TOKEN_INVALID"),
-    ],
-)
-def test_ws_unauthenticated(client, project, headers, close_code, error) -> None:
-    with client.websocket_connect(
-        f"/api/v1/projects/{project['id']}/events", headers=headers
-    ) as ws:
-        assert _recv(ws)["code"] == error
-        with pytest.raises(WebSocketDisconnect) as exc:
-            ws.receive_text()
-        assert exc.value.code == close_code
-
-
-def test_ws_token_in_query_is_ignored(client, admin_token, project) -> None:
-    with client.websocket_connect(
-        f"/api/v1/projects/{project['id']}/events?token={admin_token}"
-    ) as ws:
-        assert _recv(ws)["code"] == "AUTH_REQUIRED"
-
-
-def test_ws_scope_and_project_binding(client, admin_token, make_token, project) -> None:
-    other = client.post(
-        "/api/v1/projects",
-        json={"rootRelativePath": "o", "template": "minimal"},
-        headers=bearer(admin_token),
-    ).json()
-    no_read = make_token(scopes=["builds:read"])
-    bound = make_token(kind="mcp", project_id=project["id"], scopes=["project:read"])
-    for token, pid, code in [
-        (no_read, project["id"], "SCOPE_MISSING"),
-        (bound, other["id"], "PROJECT_OUT_OF_SCOPE"),
-    ]:
-        with client.websocket_connect(
-            f"/api/v1/projects/{pid}/events", headers=bearer(token)
-        ) as ws:
-            assert _recv(ws)["code"] == code
-    with client.websocket_connect(
-        f"/api/v1/projects/{project['id']}/events", headers=bearer(bound)
-    ) as ws:
+def test_ws_needs_no_credentials(client: TestClient, project) -> None:
+    """The Origin is the only requirement: no token, cookie or query parameter."""
+    url = f"/api/v1/projects/{project['id']}/events"
+    with client.websocket_connect(url, headers=dict(WEB)) as ws:
         ws.send_text(json.dumps({"type": "subscribe"}))
         assert _recv(ws)["type"] == "subscribed"
 
 
-def test_ws_unknown_project(client, admin_token) -> None:
+def test_ws_unknown_project(client) -> None:
     url = "/api/v1/projects/00000000-0000-4000-8000-000000000000/events"
-    with client.websocket_connect(url, headers=bearer(admin_token)) as ws:
+    with client.websocket_connect(url, headers=dict(WEB)) as ws:
         msg = _recv(ws)
         assert msg["code"] == "PROJECT_NOT_FOUND"
 
 
-def test_ws_protocol_errors(client, admin_token, project) -> None:
+def test_ws_protocol_errors(client, project) -> None:
     url = f"/api/v1/projects/{project['id']}/events"
-    with client.websocket_connect(url, headers=bearer(admin_token)) as ws:
+    with client.websocket_connect(url, headers=dict(WEB)) as ws:
         ws.send_text("x" * 5000)
         assert _recv(ws)["code"] == "PROTOCOL_ERROR"
-    with client.websocket_connect(url, headers=bearer(admin_token)) as ws:
+    with client.websocket_connect(url, headers=dict(WEB)) as ws:
         ws.send_text(json.dumps({"type": "resume", "epoch": "e"}))  # missing lastSeq
         assert _recv(ws)["code"] == "PROTOCOL_ERROR"
 
 
-def test_ws_revoked_token_closed_on_heartbeat(client, admin_token, make_token, project) -> None:
-    token = make_token(scopes=["project:read"])
-    tid = next(
-        t["id"]
-        for t in client.get("/api/v1/tokens", headers=bearer(admin_token)).json()["items"]
-        if t["label"] == "cli test"
-    )
-    with client.websocket_connect(
-        f"/api/v1/projects/{project['id']}/events", headers=bearer(token)
-    ) as ws:
-        ws.send_text(json.dumps({"type": "subscribe"}))
-        _recv(ws)
-        client.delete(f"/api/v1/tokens/{tid}", headers=bearer(admin_token))
-        assert _recv_until(ws, "error")["code"] == "TOKEN_INVALID"
-
-
-def test_ws_closed_after_unregister(client, admin_token, project) -> None:
+def test_ws_closed_after_unregister(client, project) -> None:
     pid = project["id"]
-    with client.websocket_connect(
-        f"/api/v1/projects/{pid}/events", headers=bearer(admin_token)
-    ) as ws:
+    with client.websocket_connect(f"/api/v1/projects/{pid}/events", headers=dict(WEB)) as ws:
         ws.send_text(json.dumps({"type": "subscribe"}))
         _recv(ws)
-        client.delete(f"/api/v1/projects/{pid}", headers=bearer(admin_token))
+        client.delete(
+            f"/api/v1/projects/{pid}", headers={**CLI, "Content-Type": "application/json"}
+        )
         assert _recv(ws)["data"] == {"change": "unregistered"}
         with pytest.raises(WebSocketDisconnect):
             ws.receive_text()

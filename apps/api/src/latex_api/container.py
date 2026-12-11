@@ -4,12 +4,10 @@ from __future__ import annotations
 
 import logging
 from dataclasses import dataclass, field
-from datetime import timedelta
 
 from sqlalchemy import Engine
 
 from .application.activity_service import ActivityService
-from .application.auth_service import AuthPolicy, AuthService
 from .application.bibliography_service import BibliographyService
 from .application.builds_scheduler import BuildScheduler, SchedulerPolicy
 from .application.builds_service import ArtifactPins, BuildService
@@ -39,8 +37,7 @@ from .infrastructure.fs.workspace import LocalWorkspaceFilesystem
 from .infrastructure.git.cli import GitCli
 from .infrastructure.lsp.paths import LspProjectPaths
 from .infrastructure.lsp.supervisor import TexLabSupervisor
-from .infrastructure.security.bootstrap import FileBootstrapSecret, ensure_dev_bootstrap_secret
-from .infrastructure.security.rate_limit import ConnectionLimiter, FailureLimiter
+from .infrastructure.security.rate_limit import ConnectionLimiter
 from .infrastructure.spool import FileSpoolGateway
 from .infrastructure.spool_snapshot import ProjectScanner
 
@@ -52,10 +49,8 @@ class Container:
     settings: Settings
     engine: Engine
     bus: EventBus
-    auth: AuthService
     projects: ProjectService
     health: HealthService
-    bootstrap_secret: FileBootstrapSecret
     ws_connections: ConnectionLimiter = field(init=False)
     builds: BuildService = field(init=False)
     build_scheduler: BuildScheduler = field(init=False)
@@ -78,7 +73,6 @@ def build_container(settings: Settings) -> Container:
     clock = SystemClock()
     guard = Guard(uow, clock)
     bus = EventBus()
-    secret = FileBootstrapSecret(settings.bootstrap_file)
     probe = DoctorProbe(
         engine=engine,
         state_dir=settings.state_dir,
@@ -86,20 +80,7 @@ def build_container(settings: Settings) -> Container:
         requests_dir=settings.requests_dir,
         results_dir=settings.results_dir,
         workspace_dir=settings.workspace_dir,
-        bootstrap=secret,
         texlab_path=settings.texlab_path,
-    )
-    auth = AuthService(
-        uow_factory=uow,
-        clock=clock,
-        guard=guard,
-        bootstrap_secret=secret,
-        limiter=FailureLimiter(max_failures=10, window_seconds=60),  # per client
-        global_limiter=FailureLimiter(max_failures=100, window_seconds=60),  # ceiling for all
-        policy=AuthPolicy(
-            bootstrap_token_ttl=timedelta(seconds=settings.bootstrap_token_ttl_seconds),
-            session_ttl=timedelta(seconds=settings.session_ttl_seconds),
-        ),
     )
     projects = ProjectService(
         uow_factory=uow,
@@ -108,9 +89,11 @@ def build_container(settings: Settings) -> Container:
         fs=LocalWorkspaceFilesystem(settings.workspace_dir),
         events=bus,
     )
-    health = HealthService(guard=guard, ready_probe=probe.database_ready, doctor_probe=probe.run)
-    container = Container(settings, engine, bus, auth, projects, health, secret)
-    container.ws_connections = ConnectionLimiter(settings.ws_max_connections_per_principal)
+    health = HealthService(ready_probe=probe.database_ready, doctor_probe=probe.run)
+    container = Container(settings, engine, bus, projects, health)
+    container.ws_connections = ConnectionLimiter(
+        {"events": settings.ws_max_event_connections, "lsp": settings.ws_max_lsp_connections}
+    )
     _wire_files(container, uow, clock, guard)
     _wire_proposals(container, uow, clock, guard)
     _wire_builds(container, uow, clock, guard)
@@ -267,17 +250,13 @@ def _wire_builds(
 
 
 def prepare_runtime(container: Container) -> None:
-    """Startup side effects: data directories, dev secret, migrations (single process)."""
+    """Startup side effects: data directories, migrations (single process)."""
     s = container.settings
     for directory in (s.state_dir, s.artifacts_dir, s.requests_dir):
         directory.mkdir(parents=True, exist_ok=True, mode=0o700)
     if s.dev_mode:
         s.results_dir.mkdir(parents=True, exist_ok=True, mode=0o700)
         s.workspace_dir.mkdir(parents=True, exist_ok=True)
-        if ensure_dev_bootstrap_secret(s.bootstrap_file):
-            log.info(
-                "dev mode: generated bootstrap secret file", extra={"path": str(s.bootstrap_file)}
-            )
     elif not s.workspace_dir.is_dir():
         # Never create the workspace mount implicitly outside dev mode.
         log.warning("workspace directory is missing; project endpoints will return 503")

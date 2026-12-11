@@ -8,9 +8,10 @@ import time
 from datetime import UTC, datetime, timedelta
 from pathlib import Path
 from typing import Any
+from uuid import uuid4
 
 import pytest
-from api_helpers import ORIGIN, assert_problem, bearer
+from api_helpers import CLI, WEB, assert_problem, mcp
 from builds_helpers import FakeWorker, make_pdf, setup_project, sha, wait_for
 from fastapi.testclient import TestClient
 from latexws_contracts import builds as contracts
@@ -34,43 +35,48 @@ def fake(settings: Settings) -> FakeWorker:
 
 
 @pytest.fixture
-def pid(client: TestClient, admin_token: str, workspace: Path) -> str:
-    return setup_project(client, admin_token, workspace, "thesis", settings={"rootTex": "main.tex"})
+def pid(client: TestClient, workspace: Path) -> str:
+    return setup_project(client, workspace, "thesis", settings={"rootTex": "main.tex"})
+
+
+JSON_CLI = {**CLI, "Content-Type": "application/json"}  # body-less mutations need a JSON type
 
 
 def url(pid: str, suffix: str = "") -> str:
     return f"/api/v1/projects/{pid}{suffix}"
 
 
-def start(client: TestClient, token: str, pid: str, **body: Any) -> Any:
-    headers = bearer(token)
+def start(
+    client: TestClient, pid: str, *, headers: dict[str, str] | None = None, **body: Any
+) -> Any:
+    headers = dict(headers or CLI)
     key = body.pop("key", None)
     if key:
         headers["Idempotency-Key"] = key
     return client.post(url(pid, "/builds"), json=body, headers=headers)
 
 
-def build_of(client: TestClient, token: str, pid: str, build_id: str) -> dict[str, Any]:
-    r = client.get(url(pid, f"/builds/{build_id}"), headers=bearer(token))
+def build_of(client: TestClient, pid: str, build_id: str) -> dict[str, Any]:
+    r = client.get(url(pid, f"/builds/{build_id}"), headers=CLI)
     assert r.status_code == 200, r.text
     return r.json()
 
 
-def wait_status(client, token, pid, build_id, *statuses: str, timeout: float = 10) -> dict:
+def wait_status(client, pid, build_id, *statuses: str, timeout: float = 10) -> dict:
     return wait_for(
-        lambda: (b := build_of(client, token, pid, build_id))["status"] in statuses and b,
+        lambda: (b := build_of(client, pid, build_id))["status"] in statuses and b,
         timeout,
     )
 
 
-def run_fake_build(client, token, pid, fake: FakeWorker, **complete: Any) -> dict[str, Any]:
+def run_fake_build(client, pid, fake: FakeWorker, **complete: Any) -> dict[str, Any]:
     fake.heartbeat()
-    r = start(client, token, pid)
+    r = start(client, pid)
     assert r.status_code == 202, r.text
     build_id = r.json()["id"]
-    wait_status(client, token, pid, build_id, "running")
+    wait_status(client, pid, build_id, "running")
     fake.complete(build_id, **complete)
-    return wait_status(client, token, pid, build_id, "succeeded", "failed", "canceled")
+    return wait_status(client, pid, build_id, "succeeded", "failed", "canceled")
 
 
 def events(client: TestClient, pid: str) -> list[tuple[str, dict]]:
@@ -78,97 +84,106 @@ def events(client: TestClient, pid: str) -> list[tuple[str, dict]]:
     return [(e.type, dict(e.data)) for e in ring]
 
 
-# --- authorization, trust, idempotency, coalescing ----------------------------------
+# --- trust, triggers, idempotency, coalescing ----------------------------------
 
 
-def test_untrusted_project_is_rejected(client, admin_token, workspace) -> None:
-    pid = setup_project(client, admin_token, workspace, "thesis", trusted=False)
-    assert_problem(start(client, admin_token, pid), 409, "PROJECT_NOT_TRUSTED")
+def test_untrusted_project_is_rejected(client, workspace) -> None:
+    pid = setup_project(client, workspace, "thesis", trusted=False)
+    assert_problem(start(client, pid), 409, "PROJECT_NOT_TRUSTED")
 
 
-def test_scopes_and_binding(client, admin_token, make_token, pid, workspace) -> None:
-    reader = make_token(scopes=["project:read", "builds:read"])
-    assert_problem(start(client, reader, pid), 403, "SCOPE_MISSING")
-    assert client.get(url(pid, "/builds"), headers=bearer(reader)).status_code == 200
-    other = setup_project(client, admin_token, workspace, "broken")
-    mcp_other = make_token(kind="mcp", scopes=["builds:run", "builds:read"], project_id=other)
-    assert_problem(start(client, mcp_other, pid), 403, "PROJECT_OUT_OF_SCOPE")
-    assert_problem(client.get(url(pid, "/builds"), headers=bearer(mcp_other)), 403)
-    no_read = make_token(scopes=["project:read"])
-    assert_problem(client.get(url(pid, "/builds"), headers=bearer(no_read)), 403, "SCOPE_MISSING")
-    # diagnostics only need project:read
-    assert client.get(url(pid, "/diagnostics"), headers=bearer(no_read)).status_code == 200
-    mcp = make_token(kind="mcp", scopes=["builds:run", "builds:read"], project_id=pid)
-    r = start(client, mcp, pid)
-    assert r.status_code == 202 and r.json()["trigger"] == "mcp"
+def _cancel_all(client: TestClient, pid: str) -> None:
+    for build in client.get(url(pid, "/builds"), headers=CLI).json()["items"]:
+        client.post(url(pid, f"/builds/{build['id']}/cancel"), headers=JSON_CLI)
 
 
-def test_root_tex_validation(client, admin_token, pid) -> None:
-    assert_problem(start(client, admin_token, pid, rootTex="../x.tex"), 422, "ROOT_TEX_INVALID")
-    assert_problem(start(client, admin_token, pid, rootTex="-x.tex"), 422, "ROOT_TEX_INVALID")
-    assert_problem(start(client, admin_token, pid, engine="tex"), 422)
-    r = start(client, admin_token, pid, unexpected=1)
+def test_trigger_follows_client_kind(client, pid) -> None:
+    for headers, trigger in ((CLI, "cli"), (mcp(), "mcp"), (WEB, "manual")):
+        r = client.post(url(pid, "/builds"), json={}, headers=headers)
+        assert r.status_code == 202, r.text
+        assert r.json()["trigger"] == trigger
+        _cancel_all(client, pid)  # the next client starts a fresh build instead of coalescing
+
+
+def test_root_tex_validation(client, pid) -> None:
+    assert_problem(start(client, pid, rootTex="../x.tex"), 422, "ROOT_TEX_INVALID")
+    assert_problem(start(client, pid, rootTex="-x.tex"), 422, "ROOT_TEX_INVALID")
+    assert_problem(start(client, pid, engine="tex"), 422)
+    r = start(client, pid, unexpected=1)
     assert_problem(r, 422)
 
 
-def test_idempotency_key(client, admin_token, pid) -> None:
-    first = start(client, admin_token, pid, key="abc-1", engine="pdflatex")
+def test_idempotency_key(client, pid) -> None:
+    first = start(client, pid, key="abc-1", engine="pdflatex")
     assert first.status_code == 202
-    again = start(client, admin_token, pid, key="abc-1", engine="pdflatex")
+    again = start(client, pid, key="abc-1", engine="pdflatex")
     assert again.status_code == 202 and again.json()["id"] == first.json()["id"]
     assert_problem(
-        start(client, admin_token, pid, key="abc-1", engine="xelatex"),
+        start(client, pid, key="abc-1", engine="xelatex"),
         409,
         "IDEMPOTENCY_KEY_REUSED",
     )
-    assert_problem(start(client, admin_token, pid, key="bad key"), 422, "IDEMPOTENCY_KEY_INVALID")
+    assert_problem(start(client, pid, key="bad key"), 422, "IDEMPOTENCY_KEY_INVALID")
 
 
-def test_coalescing_one_pending_per_project(client, admin_token, pid) -> None:
+def test_idempotency_key_is_scoped_per_client(client, pid) -> None:
+    agent_a, agent_b = mcp(client_id=str(uuid4())), mcp(client_id=str(uuid4()))
+    first = start(client, pid, headers=agent_a, key="shared-key")
+    assert first.status_code == 202, first.text
+    same = start(client, pid, headers=agent_a, key="shared-key")
+    assert same.status_code == 202 and same.json()["id"] == first.json()["id"]
+    # the same key from another client (id) is a different request: it does not replay
+    _cancel_all(client, pid)
+    other = start(client, pid, headers=agent_b, key="shared-key")
+    assert other.status_code == 202, other.text
+    assert other.json()["id"] != first.json()["id"]
+
+
+def test_coalescing_one_pending_per_project(client, pid) -> None:
     # no worker heartbeat: nothing is dispatched, so every request meets the queued build
-    ids = {start(client, admin_token, pid).json()["id"] for _ in range(5)}
+    ids = {start(client, pid).json()["id"] for _ in range(5)}
     assert len(ids) == 1
-    again = start(client, admin_token, pid).json()
+    again = start(client, pid).json()
     assert again["coalesced"] is True and again["status"] == "queued"
-    assert_problem(start(client, admin_token, pid, engine="lualatex"), 409, "BUILD_ALREADY_QUEUED")
-    listed = client.get(url(pid, "/builds"), headers=bearer(admin_token)).json()
+    assert_problem(start(client, pid, engine="lualatex"), 409, "BUILD_ALREADY_QUEUED")
+    listed = client.get(url(pid, "/builds"), headers=CLI).json()
     assert [b["status"] for b in listed["items"]] == ["queued"]
     assert listed["worker"]["available"] is False
 
 
-def test_worker_down_or_stale_means_no_dispatch(client, admin_token, pid, fake, settings) -> None:
-    build_id = start(client, admin_token, pid).json()["id"]
+def test_worker_down_or_stale_means_no_dispatch(client, pid, fake, settings) -> None:
+    build_id = start(client, pid).json()["id"]
     time.sleep(0.3)
-    assert build_of(client, admin_token, pid, build_id)["status"] == "queued"
+    assert build_of(client, pid, build_id)["status"] == "queued"
     fake.heartbeat(age=60)  # stale heartbeat (> 15 s)
     time.sleep(0.3)
-    assert build_of(client, admin_token, pid, build_id)["status"] == "queued"
+    assert build_of(client, pid, build_id)["status"] == "queued"
     assert not (settings.requests_dir / build_id).exists()
-    listed = client.get(url(pid, "/builds"), headers=bearer(admin_token)).json()
+    listed = client.get(url(pid, "/builds"), headers=CLI).json()
     assert listed["worker"]["available"] is False and listed["worker"]["heartbeatAgeSeconds"] > 50
     fake.heartbeat()
-    wait_status(client, admin_token, pid, build_id, "running")
+    wait_status(client, pid, build_id, "running")
     ready = fake.ready(build_id)
     assert ready["kind"] == "build" and ready["rootTex"] == "main.tex"
     assert ready["engine"] == "pdflatex" and ready["projectId"] == pid
 
 
-def test_fifo_and_single_active_build(client, admin_token, workspace, fake) -> None:
-    a = setup_project(client, admin_token, workspace, "thesis", name="a")
-    b = setup_project(client, admin_token, workspace, "broken", name="b")
-    client.patch(url(a, "/settings"), json={"rootTex": "main.tex"}, headers=bearer(admin_token))
-    ba = start(client, admin_token, a).json()["id"]
-    bb = start(client, admin_token, b).json()["id"]
+def test_fifo_and_single_active_build(client, workspace, fake) -> None:
+    a = setup_project(client, workspace, "thesis", name="a")
+    b = setup_project(client, workspace, "broken", name="b")
+    client.patch(url(a, "/settings"), json={"rootTex": "main.tex"}, headers=CLI)
+    ba = start(client, a).json()["id"]
+    bb = start(client, b).json()["id"]
     fake.heartbeat()
-    wait_status(client, admin_token, a, ba, "running")
+    wait_status(client, a, ba, "running")
     time.sleep(0.2)
-    assert build_of(client, admin_token, b, bb)["status"] == "queued"  # one active globally
+    assert build_of(client, b, bb)["status"] == "queued"  # one active globally
     fake.complete(ba, "failed")
-    wait_status(client, admin_token, a, ba, "failed")
-    wait_status(client, admin_token, b, bb, "running")
+    wait_status(client, a, ba, "failed")
+    wait_status(client, b, bb, "running")
 
 
-def test_snapshot_contents_and_exclusions(client, admin_token, pid, fake, workspace, settings):
+def test_snapshot_contents_and_exclusions(client, pid, fake, workspace, settings):
     root = workspace / "thesis"
     (root / ".latexmkrc").write_text("$pdflatex = 'evil';\n")
     (root / "latexmkrc").write_text("x")
@@ -184,8 +199,8 @@ def test_snapshot_contents_and_exclusions(client, admin_token, pid, fake, worksp
     os.symlink("/etc/passwd", root / "passwd.tex")
     os.symlink(str(root / "chapters"), root / "linked")
     fake.heartbeat()
-    build_id = start(client, admin_token, pid).json()["id"]
-    wait_status(client, admin_token, pid, build_id, "running")
+    build_id = start(client, pid).json()["id"]
+    wait_status(client, pid, build_id, "running")
     ready = fake.ready(build_id)
     paths = {f["path"] for f in ready["files"]}
     assert paths == {
@@ -202,17 +217,17 @@ def test_snapshot_contents_and_exclusions(client, admin_token, pid, fake, worksp
     assert not any(p.is_symlink() for p in files_dir.rglob("*"))
 
 
-def test_snapshot_limits_and_missing_root(client, admin_token, pid, fake, workspace) -> None:
+def test_snapshot_limits_and_missing_root(client, pid, fake, workspace) -> None:
     fake.heartbeat()
-    r = start(client, admin_token, pid, rootTex="missing.tex")
-    build = wait_status(client, admin_token, pid, r.json()["id"], "failed")
+    r = start(client, pid, rootTex="missing.tex")
+    build = wait_status(client, pid, r.json()["id"], "failed")
     assert build["errorCode"] == "ROOT_TEX_NOT_FOUND"
     container = client.app.state.container
     from latex_api.infrastructure.spool_snapshot import SnapshotLimits
 
     container.build_scheduler._spool._snapshot_limits = SnapshotLimits(max_entries=2)  # noqa: SLF001
-    r = start(client, admin_token, pid)
-    build = wait_status(client, admin_token, pid, r.json()["id"], "failed")
+    r = start(client, pid)
+    build = wait_status(client, pid, r.json()["id"], "failed")
     assert build["errorCode"] == "SNAPSHOT_TOO_LARGE"
 
 
@@ -248,72 +263,66 @@ def test_snapshot_conflict_when_file_keeps_changing(tmp_path: Path) -> None:
 def _lease(client: TestClient, pid: str, dirty: list[str]) -> None:
     engine = client.app.state.container.engine
     with engine.begin() as conn:
-        principal = conn.execute(text("SELECT id FROM principal LIMIT 1")).scalar_one()
         conn.execute(
             text(
                 "INSERT OR REPLACE INTO editor_lease "
-                "(project_id, generation, principal_id, expires_at, dirty_paths_json) "
-                "VALUES (:p, 'gen-1', :pr, :exp, :dirty)"
+                "(project_id, generation, expires_at, dirty_paths_json) "
+                "VALUES (:p, 'gen-1', :exp, :dirty)"
             ),
             {
                 "p": pid,
-                "pr": principal,
                 "exp": to_db(datetime.now(UTC) + timedelta(seconds=30)),
                 "dirty": json.dumps(dirty),
             },
         )
 
 
-def test_dirty_document_blocks_cli_and_mcp(client, admin_token, make_token, pid, browser):
+def test_dirty_document_blocks_cli_and_mcp(client, pid):
     _lease(client, pid, ["main.tex"])
-    assert_problem(start(client, admin_token, pid), 409, "DIRTY_DOCUMENT")
-    mcp = make_token(kind="mcp", scopes=["builds:run", "builds:read"], project_id=pid)
-    assert_problem(start(client, mcp, pid), 409, "DIRTY_DOCUMENT")
-    r = start(client, mcp, pid, savedOnly=True)
+    assert_problem(start(client, pid), 409, "DIRTY_DOCUMENT")
+    agent = mcp()
+    assert_problem(start(client, pid, headers=agent), 409, "DIRTY_DOCUMENT")
+    r = start(client, pid, headers=agent, savedOnly=True)
     assert r.status_code == 202 and r.json()["sourceLabel"] == "stale"
-    # the browser (manual) builds from disk; the build is labelled stale
-    r = client.post(url(pid, "/builds"), json={}, headers=browser)
+    # the web UI (manual) builds from disk; the build is labelled stale
+    r = client.post(url(pid, "/builds"), json={}, headers=WEB)
     assert r.status_code == 202, r.text
     assert r.json()["trigger"] == "mcp"  # coalesced into the queued build
 
 
-def test_browser_manual_build_and_csrf(client, pid, browser) -> None:
-    r = client.post(url(pid, "/builds"), json={}, headers={"Origin": ORIGIN})
-    assert_problem(r, 403, "CSRF_INVALID")
-    r = client.post(url(pid, "/builds"), json={}, headers=browser)
+def test_web_manual_build(client, pid) -> None:
+    r = client.post(url(pid, "/builds"), json={}, headers=WEB)
     assert r.status_code == 202 and r.json()["trigger"] == "manual"
 
 
 # --- cancel ---------------------------------------------------------------------------
 
 
-def test_cancel_queued_and_running(client, admin_token, pid, fake, settings) -> None:
-    queued = start(client, admin_token, pid).json()["id"]
-    r = client.post(url(pid, f"/builds/{queued}/cancel"), headers=bearer(admin_token))
+def test_cancel_queued_and_running(client, pid, fake, settings) -> None:
+    queued = start(client, pid).json()["id"]
+    r = client.post(url(pid, f"/builds/{queued}/cancel"), headers=JSON_CLI)
     assert r.status_code == 202 and r.json()["status"] == "canceled"
     # idempotent on terminal builds
-    r = client.post(url(pid, f"/builds/{queued}/cancel"), headers=bearer(admin_token))
+    r = client.post(url(pid, f"/builds/{queued}/cancel"), headers=JSON_CLI)
     assert r.status_code == 202 and r.json()["status"] == "canceled"
 
     fake.heartbeat()
-    running = start(client, admin_token, pid).json()["id"]
+    running = start(client, pid).json()["id"]
     assert running != queued
-    wait_status(client, admin_token, pid, running, "running")
-    r = client.post(url(pid, f"/builds/{running}/cancel"), headers=bearer(admin_token))
+    wait_status(client, pid, running, "running")
+    r = client.post(url(pid, f"/builds/{running}/cancel"), headers=JSON_CLI)
     assert r.status_code == 202 and r.json()["status"] == "canceling"
     cancel = json.loads((settings.requests_dir / running / "cancel.json").read_text())
     assert cancel["jobId"] == running and cancel["schemaVersion"] == 1
     fake.complete(running, "canceled")
-    build = wait_status(client, admin_token, pid, running, "canceled")
+    build = wait_status(client, pid, running, "canceled")
     assert build["artifactId"] is None
-    reader_only = client.post(url(pid, "/builds/00000000-0000-0000-0000-000000000000/cancel"))
-    assert_problem(reader_only, 401)
 
 
 # --- results, validation, last good ---------------------------------------------------
 
 
-def test_success_records_artifact_and_events(client, admin_token, pid, fake, settings) -> None:
+def test_success_records_artifact_and_events(client, pid, fake, settings) -> None:
     diag = [
         {
             "severity": "warning",
@@ -324,9 +333,9 @@ def test_success_records_artifact_and_events(client, admin_token, pid, fake, set
             "raw": "Overfull \\hbox",
         }
     ]
-    build = run_fake_build(client, admin_token, pid, fake, diagnostics=diag)
+    build = run_fake_build(client, pid, fake, diagnostics=diag)
     assert build["status"] == "succeeded" and build["artifactId"]
-    latest = client.get(url(pid, "/artifacts/latest"), headers=bearer(admin_token)).json()
+    latest = client.get(url(pid, "/artifacts/latest"), headers=CLI).json()
     assert latest["artifact"]["id"] == build["artifactId"]
     assert latest["artifact"]["hasSynctex"] is True and latest["artifact"]["serverValidated"]
     assert latest["stale"] is False and latest["changedPaths"] == []
@@ -352,15 +361,15 @@ def test_success_records_artifact_and_events(client, admin_token, pid, fake, set
     assert "validating" in statuses
     wait_for(lambda: not (settings.requests_dir / build["id"]).exists())
     assert not (settings.results_dir / build["id"]).exists()
-    diags = client.get(url(pid, "/diagnostics"), headers=bearer(admin_token)).json()
+    diags = client.get(url(pid, "/diagnostics"), headers=CLI).json()
     assert diags["buildId"] == build["id"] and diags["stale"] is False
     assert diags["items"][0]["range"]["start"] == {"line": 3, "character": 0}
     assert diags["items"][0]["source"] == "build" and diags["items"][0]["stale"] is False
     # source changes make the artifact and the diagnostics of that file stale
     (Path(settings.workspace_dir) / "thesis" / "main.tex").write_text("\\documentclass{article}")
-    latest = client.get(url(pid, "/artifacts/latest"), headers=bearer(admin_token)).json()
+    latest = client.get(url(pid, "/artifacts/latest"), headers=CLI).json()
     assert latest["stale"] is True and latest["changedPaths"] == ["main.tex"]
-    diags = client.get(url(pid, "/diagnostics?path=main.tex"), headers=bearer(admin_token)).json()
+    diags = client.get(url(pid, "/diagnostics?path=main.tex"), headers=CLI).json()
     assert diags["items"][0]["stale"] is True
 
 
@@ -400,22 +409,18 @@ def _tamper_traversal(directory: Path, document: dict) -> None:
         (None, False, b"<html>nope</html>", "ARTIFACT_INVALID"),
     ],
 )
-def test_tampered_results_are_rejected(
-    client, admin_token, pid, fake, tamper, bad_complete, pdf, code
-) -> None:
-    good = run_fake_build(client, admin_token, pid, fake)
+def test_tampered_results_are_rejected(client, pid, fake, tamper, bad_complete, pdf, code) -> None:
+    good = run_fake_build(client, pid, fake)
     assert good["status"] == "succeeded"
-    bad = run_fake_build(
-        client, admin_token, pid, fake, tamper=tamper, bad_complete=bad_complete, pdf=pdf
-    )
+    bad = run_fake_build(client, pid, fake, tamper=tamper, bad_complete=bad_complete, pdf=pdf)
     assert bad["status"] == "failed" and bad["errorCode"] == code, bad
     assert bad["artifactId"] is None
-    latest = client.get(url(pid, "/artifacts/latest"), headers=bearer(admin_token)).json()
+    latest = client.get(url(pid, "/artifacts/latest"), headers=CLI).json()
     assert latest["artifact"]["id"] == good["artifactId"]
 
 
-def test_failed_build_keeps_previous_pdf(client, admin_token, pid, fake) -> None:
-    good = run_fake_build(client, admin_token, pid, fake)
+def test_failed_build_keeps_previous_pdf(client, pid, fake) -> None:
+    good = run_fake_build(client, pid, fake)
     diag = [
         {
             "severity": "error",
@@ -428,23 +433,21 @@ def test_failed_build_keeps_previous_pdf(client, admin_token, pid, fake) -> None
         {"severity": "error", "message": "outside", "path": "/etc/passwd", "line": 1},
         {"severity": "warning", "message": "no location"},
     ]
-    failed = run_fake_build(client, admin_token, pid, fake, status="failed", diagnostics=diag)
+    failed = run_fake_build(client, pid, fake, status="failed", diagnostics=diag)
     assert failed["status"] == "failed" and failed["errorCode"] == "BUILD_FAILED"
     assert failed["errorMessage"]
-    latest = client.get(url(pid, "/artifacts/latest"), headers=bearer(admin_token)).json()
+    latest = client.get(url(pid, "/artifacts/latest"), headers=CLI).json()
     assert latest["artifact"]["id"] == good["artifactId"]
-    diags = client.get(url(pid, "/diagnostics"), headers=bearer(admin_token)).json()
+    diags = client.get(url(pid, "/diagnostics"), headers=CLI).json()
     assert diags["buildId"] == failed["id"]
     assert [d["path"] for d in diags["items"]] == ["chapters/intro.tex", None, None]
-    only = client.get(
-        url(pid, f"/diagnostics?buildId={good['id']}"), headers=bearer(admin_token)
-    ).json()
+    only = client.get(url(pid, f"/diagnostics?buildId={good['id']}"), headers=CLI).json()
     assert only["buildId"] == good["id"] and only["items"] == []
-    lsp = client.get(url(pid, "/diagnostics?source=lsp"), headers=bearer(admin_token)).json()
+    lsp = client.get(url(pid, "/diagnostics?source=lsp"), headers=CLI).json()
     assert lsp["items"] == []
 
 
-def test_diagnostics_merge_build_and_lsp_sources(client, admin_token, pid, fake, workspace) -> None:
+def test_diagnostics_merge_build_and_lsp_sources(client, pid, fake, workspace) -> None:
     from latexws_contracts.lsp import LspDiagnostic, LspPosition, LspRange
 
     build_diag = [
@@ -457,7 +460,7 @@ def test_diagnostics_merge_build_and_lsp_sources(client, admin_token, pid, fake,
             "raw": "! Undefined control sequence.",
         }
     ]
-    build = run_fake_build(client, admin_token, pid, fake, diagnostics=build_diag)
+    build = run_fake_build(client, pid, fake, diagnostics=build_diag)
 
     def lsp_diag(message: str, severity: str, line: int) -> LspDiagnostic:
         at = LspPosition(line=line, character=2)
@@ -472,7 +475,7 @@ def test_diagnostics_merge_build_and_lsp_sources(client, admin_token, pid, fake,
     container.lsp.on_diagnostics(
         pid, "main.tex", [lsp_diag("Unknown label", "warning", 9), lsp_diag("Bad ref", "hint", 12)]
     )
-    get = lambda q: client.get(url(pid, f"/diagnostics{q}"), headers=bearer(admin_token)).json()  # noqa: E731
+    get = lambda q: client.get(url(pid, f"/diagnostics{q}"), headers=CLI).json()  # noqa: E731
 
     merged = get("")  # default source=all
     assert merged["buildId"] == build["id"] and merged["stale"] is False
@@ -513,111 +516,102 @@ def test_diagnostics_merge_build_and_lsp_sources(client, admin_token, pid, fake,
     # cleared by the language server: gone from the merged list
     container.lsp.on_diagnostics(pid, "main.tex", [])
     assert [d["source"] for d in get("")["items"]] == ["build"]
-    # no project:read, no diagnostics (any source)
-    assert client.get(url(pid, "/diagnostics?source=lsp")).status_code == 401
     assert (
         client.get(
             url("00000000-0000-0000-0000-000000000000", "/diagnostics?source=lsp"),
-            headers=bearer(admin_token),
+            headers=CLI,
         ).status_code
         == 404
     )
 
 
-def test_retention_keeps_last_three_and_last_good(client, admin_token, pid, fake) -> None:
-    builds = [run_fake_build(client, admin_token, pid, fake) for _ in range(5)]
-    failed = run_fake_build(client, admin_token, pid, fake, status="failed")
+def test_retention_keeps_last_three_and_last_good(client, pid, fake) -> None:
+    builds = [run_fake_build(client, pid, fake) for _ in range(5)]
+    failed = run_fake_build(client, pid, fake, status="failed")
     assert failed["status"] == "failed"
     ids = [b["artifactId"] for b in builds]
-    gone = [
-        client.get(url(pid, f"/artifacts/{a}/pdf"), headers=bearer(admin_token)).status_code
-        for a in ids
-    ]
+    gone = [client.get(url(pid, f"/artifacts/{a}/pdf"), headers=CLI).status_code for a in ids]
     # last 3 terminal builds = builds[3], builds[4], failed; plus last good (= builds[4])
     assert gone == [404, 404, 404, 200, 200]
-    latest = client.get(url(pid, "/artifacts/latest"), headers=bearer(admin_token)).json()
+    latest = client.get(url(pid, "/artifacts/latest"), headers=CLI).json()
     assert latest["artifact"]["id"] == ids[-1]
 
 
 # --- restart, interruption, late results -----------------------------------------------
 
 
-def test_interrupted_on_restart_and_late_result_ignored(
-    client, admin_token, pid, fake, settings
-) -> None:
+def test_interrupted_on_restart_and_late_result_ignored(client, pid, fake, settings) -> None:
     fake.heartbeat()
-    build_id = start(client, admin_token, pid).json()["id"]
-    wait_status(client, admin_token, pid, build_id, "running")
+    build_id = start(client, pid).json()["id"]
+    wait_status(client, pid, build_id, "running")
     client.__exit__(None, None, None)  # API stops; the worker dies too
     fake.stop()
     with TestClient(create_app(settings)) as second:
-        build = build_of(second, admin_token, pid, build_id)
+        build = build_of(second, pid, build_id)
         assert build["status"] == "interrupted" and build["errorCode"] == "INTERRUPTED"
         # the worker comes back and publishes a (late) result: it must be ignored
         fake.heartbeat()
         fake.complete(build_id)
         second.app.state.container.build_scheduler.sweep(startup=False)
-        build = build_of(second, admin_token, pid, build_id)
+        build = build_of(second, pid, build_id)
         assert build["status"] == "interrupted" and build["artifactId"] is None
         assert not (settings.results_dir / build_id).exists()
         assert not (settings.requests_dir / build_id).exists()
-        r = second.get(url(pid, "/artifacts/latest"), headers=bearer(admin_token))
+        r = second.get(url(pid, "/artifacts/latest"), headers=CLI)
         assert_problem(r, 404, "ARTIFACT_NOT_FOUND")
 
 
-def test_restart_reconciles_completed_result(client, admin_token, pid, fake, settings) -> None:
+def test_restart_reconciles_completed_result(client, pid, fake, settings) -> None:
     fake.heartbeat()
-    build_id = start(client, admin_token, pid).json()["id"]
-    wait_status(client, admin_token, pid, build_id, "running")
+    build_id = start(client, pid).json()["id"]
+    wait_status(client, pid, build_id, "running")
     client.__exit__(None, None, None)
     fake.complete(build_id)  # finished while the API was down
     with TestClient(create_app(settings)) as second:
-        build = build_of(second, admin_token, pid, build_id)
+        build = build_of(second, pid, build_id)
         assert build["status"] == "succeeded" and build["artifactId"]
 
 
-def test_restart_keeps_build_owned_by_live_worker(client, admin_token, pid, fake, settings):
+def test_restart_keeps_build_owned_by_live_worker(client, pid, fake, settings):
     fake.heartbeat()
-    build_id = start(client, admin_token, pid).json()["id"]
-    wait_status(client, admin_token, pid, build_id, "running")
+    build_id = start(client, pid).json()["id"]
+    wait_status(client, pid, build_id, "running")
     client.__exit__(None, None, None)
     with TestClient(create_app(settings)) as second:
-        assert build_of(second, admin_token, pid, build_id)["status"] == "running"
+        assert build_of(second, pid, build_id)["status"] == "running"
         fake.complete(build_id)
-        wait_status(second, admin_token, pid, build_id, "succeeded")
+        wait_status(second, pid, build_id, "succeeded")
 
 
-def test_queued_builds_survive_restart(client, admin_token, pid, fake, settings) -> None:
-    build_id = start(client, admin_token, pid).json()["id"]
+def test_queued_builds_survive_restart(client, pid, fake, settings) -> None:
+    build_id = start(client, pid).json()["id"]
     client.__exit__(None, None, None)
     with TestClient(create_app(settings)) as second:
-        assert build_of(second, admin_token, pid, build_id)["status"] == "queued"
+        assert build_of(second, pid, build_id)["status"] == "queued"
         fake.heartbeat()
-        wait_status(second, admin_token, pid, build_id, "running")
+        wait_status(second, pid, build_id, "running")
 
 
 # --- logs -------------------------------------------------------------------------------
 
 
-def test_log_chunks_offsets_and_utf8(client, admin_token, pid, fake) -> None:
+def test_log_chunks_offsets_and_utf8(client, pid, fake) -> None:
     text_log = ("línea ñandú € 😀 " * 50 + "\n").encode() * 3
     fake.heartbeat()
-    build_id = start(client, admin_token, pid).json()["id"]
-    wait_status(client, admin_token, pid, build_id, "running")
+    build_id = start(client, pid).json()["id"]
+    wait_status(client, pid, build_id, "running")
     # live log straight from the results directory
     fake.write_log(build_id, text_log[:100])
-    live = client.get(
-        url(pid, f"/builds/{build_id}/logs?offset=0&limit=1000"), headers=bearer(admin_token)
-    ).json()
+    live = client.get(url(pid, f"/builds/{build_id}/logs?offset=0&limit=1000"), headers=CLI).json()
     assert live["eof"] is False and live["size"] == 100
     assert text_log[: live["nextOffset"]].decode() == live["text"]
     fake.complete(build_id, status="failed", log=text_log, log_truncated=True)
-    wait_status(client, admin_token, pid, build_id, "failed")
+    wait_status(client, pid, build_id, "failed")
     pieces, offset = [], 0
     for _ in range(10_000):
         chunk = client.get(
             url(pid, f"/builds/{build_id}/logs?offset={offset}&limit=7"),
-            headers=bearer(admin_token),
+            headers=CLI,
         ).json()
         assert chunk["offset"] == offset and chunk["truncated"] is True
         pieces.append(chunk["text"])
@@ -628,18 +622,16 @@ def test_log_chunks_offsets_and_utf8(client, admin_token, pid, fake) -> None:
     # a limit smaller than one character still progresses by a whole character
     emoji_at = text_log.index("😀".encode())
     one = client.get(
-        url(pid, f"/builds/{build_id}/logs?offset={emoji_at}&limit=1"), headers=bearer(admin_token)
+        url(pid, f"/builds/{build_id}/logs?offset={emoji_at}&limit=1"), headers=CLI
     ).json()
     assert one["text"] == "😀" and one["nextOffset"] == emoji_at + 4
     # an offset inside a character moves to the next boundary
     mid = client.get(
         url(pid, f"/builds/{build_id}/logs?offset={emoji_at + 1}&limit=10"),
-        headers=bearer(admin_token),
+        headers=CLI,
     ).json()
     assert mid["offset"] == emoji_at + 4
-    past = client.get(
-        url(pid, f"/builds/{build_id}/logs?offset=99999999"), headers=bearer(admin_token)
-    ).json()
+    past = client.get(url(pid, f"/builds/{build_id}/logs?offset=99999999"), headers=CLI).json()
     assert past["text"] == "" and past["eof"] is True
 
 
@@ -655,11 +647,11 @@ def test_decode_log_chunk_unit() -> None:
 # --- PDF serving ---------------------------------------------------------------------------
 
 
-def test_pdf_range_etag_and_headers(client, admin_token, make_token, pid, fake) -> None:
+def test_pdf_range_etag_and_headers(client, pid, fake) -> None:
     pdf = make_pdf(3)
-    build = run_fake_build(client, admin_token, pid, fake, pdf=pdf)
+    build = run_fake_build(client, pid, fake, pdf=pdf)
     pdf_url = url(pid, f"/artifacts/{build['artifactId']}/pdf")
-    r = client.get(pdf_url, headers=bearer(admin_token))
+    r = client.get(pdf_url, headers=CLI)
     assert r.status_code == 200 and r.content == pdf
     assert r.headers["content-type"] == "application/pdf"
     assert r.headers["cache-control"] == "private, no-store"
@@ -667,38 +659,31 @@ def test_pdf_range_etag_and_headers(client, admin_token, make_token, pid, fake) 
     assert r.headers["accept-ranges"] == "bytes"
     assert r.headers["etag"] == f'"{sha(pdf)}"'
     assert r.headers["content-disposition"] == 'inline; filename="main.pdf"'
-    r = client.get(pdf_url, headers={**bearer(admin_token), "Range": "bytes=0-99"})
+    r = client.get(pdf_url, headers={**CLI, "Range": "bytes=0-99"})
     assert r.status_code == 206 and r.content == pdf[:100]
     assert r.headers["content-range"] == f"bytes 0-99/{len(pdf)}"
-    r = client.get(pdf_url, headers={**bearer(admin_token), "Range": "bytes=-10"})
+    r = client.get(pdf_url, headers={**CLI, "Range": "bytes=-10"})
     assert r.status_code == 206 and r.content == pdf[-10:]
-    r = client.get(pdf_url, headers={**bearer(admin_token), "Range": "bytes=100-"})
+    r = client.get(pdf_url, headers={**CLI, "Range": "bytes=100-"})
     assert r.status_code == 206 and r.content == pdf[100:]
-    r = client.get(pdf_url, headers={**bearer(admin_token), "Range": f"bytes={len(pdf)}-"})
+    r = client.get(pdf_url, headers={**CLI, "Range": f"bytes={len(pdf)}-"})
     assert r.status_code == 416 and r.headers["content-range"] == f"bytes */{len(pdf)}"
-    r = client.get(
-        pdf_url, headers={**bearer(admin_token), "Range": "bytes=0-9", "If-Range": '"other"'}
-    )
+    r = client.get(pdf_url, headers={**CLI, "Range": "bytes=0-9", "If-Range": '"other"'})
     assert r.status_code == 200 and r.content == pdf
-    r = client.get(pdf_url, headers={**bearer(admin_token), "If-None-Match": f'"{sha(pdf)}"'})
+    r = client.get(pdf_url, headers={**CLI, "If-None-Match": f'"{sha(pdf)}"'})
     assert r.status_code == 304 and r.content == b""
-    r = client.get(pdf_url + "?download=1", headers=bearer(admin_token))
+    r = client.get(pdf_url + "?download=1", headers=CLI)
     assert r.headers["content-disposition"] == 'attachment; filename="main.pdf"'
-    assert_problem(client.get(pdf_url), 401)
-    no_builds = make_token(scopes=["project:read"])
-    assert_problem(client.get(pdf_url, headers=bearer(no_builds)), 403, "SCOPE_MISSING")
     missing = url(pid, "/artifacts/00000000-0000-0000-0000-000000000000/pdf")
-    assert_problem(client.get(missing, headers=bearer(admin_token)), 404, "ARTIFACT_NOT_FOUND")
-    assert client.get(
-        url(pid, "/artifacts/../../etc/pdf"), headers=bearer(admin_token)
-    ).status_code in (404, 422)
+    assert_problem(client.get(missing, headers=CLI), 404, "ARTIFACT_NOT_FOUND")
+    assert client.get(url(pid, "/artifacts/../../etc/pdf"), headers=CLI).status_code in (404, 422)
 
 
-def test_head_pdf_matches_get_headers_without_a_body(client, admin_token, make_token, pid, fake):
+def test_head_pdf_matches_get_headers_without_a_body(client, pid, fake):
     pdf = make_pdf(3)
-    build = run_fake_build(client, admin_token, pid, fake, pdf=pdf)
+    build = run_fake_build(client, pid, fake, pdf=pdf)
     pdf_url = url(pid, f"/artifacts/{build['artifactId']}/pdf")
-    auth = bearer(admin_token)
+    auth = CLI
 
     def same_headers(extra: dict[str, str] | None = None, query: str = "") -> None:
         headers = {**auth, **(extra or {})}
@@ -736,24 +721,21 @@ def test_head_pdf_matches_get_headers_without_a_body(client, admin_token, make_t
         client.head(pdf_url, headers={**auth, "Range": "bytes=0-99"}).headers["content-range"]
         == f"bytes 0-99/{len(pdf)}"
     )
-    assert client.head(pdf_url).status_code == 401
-    no_builds = make_token(scopes=["project:read"])
-    assert client.head(pdf_url, headers=bearer(no_builds)).status_code == 403
     missing = url(pid, "/artifacts/00000000-0000-0000-0000-000000000000/pdf")
     assert client.head(missing, headers=auth).status_code == 404
 
 
-def test_pdf_with_browser_cookie(client, admin_token, pid, fake, browser) -> None:
-    build = run_fake_build(client, admin_token, pid, fake)
-    r = client.get(url(pid, f"/artifacts/{build['artifactId']}/pdf"))
+def test_pdf_with_browser_headers(client, pid, fake, browser) -> None:
+    build = run_fake_build(client, pid, fake)
+    r = client.get(url(pid, f"/artifacts/{build['artifactId']}/pdf"), headers=browser)
     assert r.status_code == 200 and r.content.startswith(b"%PDF-")
 
 
 # --- sync (validation before the worker) --------------------------------------------------
 
 
-def test_sync_stale_and_unavailable(client, admin_token, pid, fake, workspace) -> None:
-    build = run_fake_build(client, admin_token, pid, fake)
+def test_sync_stale_and_unavailable(client, pid, fake, workspace) -> None:
+    build = run_fake_build(client, pid, fake)
     sync_url = url(pid, f"/artifacts/{build['artifactId']}/sync")
     disk = sha((workspace / "thesis" / "chapters" / "intro.tex").read_bytes())
     body = {
@@ -762,29 +744,27 @@ def test_sync_stale_and_unavailable(client, admin_token, pid, fake, workspace) -
         "position": {"line": 3, "character": 0},
         "diskHash": "0" * 64,
     }
-    assert_problem(client.post(sync_url, json=body, headers=bearer(admin_token)), 409, "SYNC_STALE")
+    assert_problem(client.post(sync_url, json=body, headers=CLI), 409, "SYNC_STALE")
     body["path"], body["diskHash"] = "nope.tex", disk
-    r = client.post(sync_url, json=body, headers=bearer(admin_token))
+    r = client.post(sync_url, json=body, headers=CLI)
     assert_problem(r, 422, "SYNC_PATH_NOT_IN_BUILD")
     body["path"] = "chapters/intro.tex"
     fake.stop()
-    r = client.post(sync_url, json=body, headers=bearer(admin_token))
+    r = client.post(sync_url, json=body, headers=CLI)
     assert_problem(r, 503, "WORKER_UNAVAILABLE")
-    no_sync = run_fake_build(client, admin_token, pid, fake, synctex=None)
-    r = client.post(
-        url(pid, f"/artifacts/{no_sync['artifactId']}/sync"), json=body, headers=bearer(admin_token)
-    )
+    no_sync = run_fake_build(client, pid, fake, synctex=None)
+    r = client.post(url(pid, f"/artifacts/{no_sync['artifactId']}/sync"), json=body, headers=CLI)
     assert_problem(r, 409, "SYNC_UNAVAILABLE")
     bad = client.post(
         sync_url,
         json={"direction": "inverse", "page": 0, "x": 1, "y": 1},
-        headers=bearer(admin_token),
+        headers=CLI,
     )
     assert_problem(bad, 422)
 
 
-def test_sync_roundtrip_with_fake_worker(client, admin_token, pid, fake, settings) -> None:
-    build = run_fake_build(client, admin_token, pid, fake)
+def test_sync_roundtrip_with_fake_worker(client, pid, fake, settings) -> None:
+    build = run_fake_build(client, pid, fake)
     sync_url = url(pid, f"/artifacts/{build['artifactId']}/sync")
     import threading
 
@@ -834,7 +814,7 @@ def test_sync_roundtrip_with_fake_worker(client, admin_token, pid, fake, setting
     r = client.post(
         sync_url,
         json={"direction": "inverse", "page": 1, "x": 100, "y": 700},
-        headers=bearer(admin_token),
+        headers=CLI,
     )
     thread.join()
     assert r.status_code == 200, r.text
@@ -845,13 +825,13 @@ def test_sync_roundtrip_with_fake_worker(client, admin_token, pid, fake, setting
     ]
 
 
-def test_sync_timeout(client, admin_token, pid, fake, settings) -> None:
-    build = run_fake_build(client, admin_token, pid, fake)
+def test_sync_timeout(client, pid, fake, settings) -> None:
+    build = run_fake_build(client, pid, fake)
     client.app.state.container.builds._sync_timeout = 0.3  # noqa: SLF001
     r = client.post(
         url(pid, f"/artifacts/{build['artifactId']}/sync"),
         json={"direction": "inverse", "page": 1, "x": 1, "y": 1},
-        headers=bearer(admin_token),
+        headers=CLI,
     )
     assert_problem(r, 503, "SYNC_TIMEOUT")
     jobs = [d for d in settings.requests_dir.iterdir() if (d / "cancel.json").exists()]
@@ -861,11 +841,11 @@ def test_sync_timeout(client, admin_token, pid, fake, settings) -> None:
 # --- auto build ------------------------------------------------------------------------------
 
 
-def test_auto_build_debounce_and_coalescing(client, admin_token, pid) -> None:
+def test_auto_build_debounce_and_coalescing(client, pid) -> None:
     r = client.patch(
         url(pid, "/settings"),
         json={"autoBuild": True, "debounceMs": 300},
-        headers=bearer(admin_token),
+        headers=CLI,
     )
     assert r.status_code == 200
     bus = client.app.state.container.bus
@@ -875,29 +855,28 @@ def test_auto_build_debounce_and_coalescing(client, admin_token, pid) -> None:
         )
         time.sleep(0.05)
     time.sleep(0.1)
-    assert client.get(url(pid, "/builds"), headers=bearer(admin_token)).json()["items"] == []
+    assert client.get(url(pid, "/builds"), headers=CLI).json()["items"] == []
     items = wait_for(
-        lambda: client.get(url(pid, "/builds"), headers=bearer(admin_token)).json()["items"],
+        lambda: client.get(url(pid, "/builds"), headers=CLI).json()["items"],
         timeout=3,
     )
     time.sleep(0.5)
-    items = client.get(url(pid, "/builds"), headers=bearer(admin_token)).json()["items"]
+    items = client.get(url(pid, "/builds"), headers=CLI).json()["items"]
     assert len(items) == 1 and items[0]["trigger"] == "auto" and items[0]["status"] == "queued"
     # more saves coalesce into the pending auto build
     bus.publish(
         pid, "document.changed", {"path": "main.tex", "diskHash": "x", "origin": "external"}
     )
     time.sleep(0.6)
-    assert len(client.get(url(pid, "/builds"), headers=bearer(admin_token)).json()["items"]) == 1
+    assert len(client.get(url(pid, "/builds"), headers=CLI).json()["items"]) == 1
     # a manual request takes over the queued auto build (keeps its place in the queue)
-    manual = start(client, admin_token, pid).json()
+    manual = start(client, pid).json()
     assert manual["id"] == items[0]["id"] and manual["trigger"] == "cli"
 
 
-def test_auto_build_requires_setting_and_trust(client, admin_token, workspace) -> None:
+def test_auto_build_requires_setting_and_trust(client, workspace) -> None:
     pid = setup_project(
         client,
-        admin_token,
         workspace,
         "thesis",
         trusted=False,
@@ -905,55 +884,45 @@ def test_auto_build_requires_setting_and_trust(client, admin_token, workspace) -
     )
     bus = client.app.state.container.bus
     bus.publish(pid, "document.changed", {"path": "main.tex", "diskHash": "a", "origin": "ui"})
-    other = setup_project(
-        client, admin_token, workspace, "broken", name="b", settings={"debounceMs": 300}
-    )
+    other = setup_project(client, workspace, "broken", name="b", settings={"debounceMs": 300})
     bus.publish(other, "document.changed", {"path": "main.tex", "diskHash": "a", "origin": "ui"})
     time.sleep(0.8)
     for p in (pid, other):
-        assert client.get(url(p, "/builds"), headers=bearer(admin_token)).json()["items"] == []
+        assert client.get(url(p, "/builds"), headers=CLI).json()["items"] == []
 
 
-def test_list_pagination(client, admin_token, pid) -> None:
+def test_list_pagination(client, pid) -> None:
     created = []
     for _ in range(3):
-        b = start(client, admin_token, pid).json()["id"]
-        client.post(url(pid, f"/builds/{b}/cancel"), headers=bearer(admin_token))
+        b = start(client, pid).json()["id"]
+        client.post(url(pid, f"/builds/{b}/cancel"), headers=JSON_CLI)
         created.append(b)
-    page = client.get(url(pid, "/builds?limit=2"), headers=bearer(admin_token)).json()
+    page = client.get(url(pid, "/builds?limit=2"), headers=CLI).json()
     assert [b["id"] for b in page["items"]] == created[::-1][:2] and page["nextCursor"]
-    rest = client.get(
-        url(pid, f"/builds?limit=2&cursor={page['nextCursor']}"), headers=bearer(admin_token)
-    ).json()
+    rest = client.get(url(pid, f"/builds?limit=2&cursor={page['nextCursor']}"), headers=CLI).json()
     assert [b["id"] for b in rest["items"]] == [created[0]] and rest["nextCursor"] is None
-    assert_problem(client.get(url(pid, "/builds?cursor=%%%"), headers=bearer(admin_token)), 422)
+    assert_problem(client.get(url(pid, "/builds?cursor=%%%"), headers=CLI), 422)
 
 
-def test_doctor_reports_worker_and_toolchain(client, admin_token, fake) -> None:
+def test_doctor_reports_worker_and_toolchain(client, fake) -> None:
     fake.heartbeat()
-    checks = {
-        c["name"]: c
-        for c in client.get("/api/v1/doctor", headers=bearer(admin_token)).json()["checks"]
-    }
+    checks = {c["name"]: c for c in client.get("/api/v1/doctor").json()["checks"]}
     assert checks["worker"]["status"] == "ok"
     assert "latexmk=4.86" in checks["toolchain"]["detail"]
     fake.heartbeat(age=60)
-    checks = {
-        c["name"]: c
-        for c in client.get("/api/v1/doctor", headers=bearer(admin_token)).json()["checks"]
-    }
+    checks = {c["name"]: c for c in client.get("/api/v1/doctor").json()["checks"]}
     assert checks["worker"]["status"] == "warn" and "stale" in checks["worker"]["detail"]
 
 
-def test_snapshot_waits_for_project_lock(client, admin_token, pid, fake) -> None:
+def test_snapshot_waits_for_project_lock(client, pid, fake) -> None:
     locks = client.app.state.container.project_locks
     fake.heartbeat()
     with locks.hold(pid):  # a document save in progress
-        build_id = start(client, admin_token, pid).json()["id"]
-        wait_status(client, admin_token, pid, build_id, "preparing")
+        build_id = start(client, pid).json()["id"]
+        wait_status(client, pid, build_id, "preparing")
         time.sleep(0.2)
-        assert build_of(client, admin_token, pid, build_id)["status"] == "preparing"
-    wait_status(client, admin_token, pid, build_id, "running")
+        assert build_of(client, pid, build_id)["status"] == "preparing"
+    wait_status(client, pid, build_id, "running")
 
 
 def test_publish_sync_with_rehydration_ships_the_cached_files(tmp_path: Path) -> None:

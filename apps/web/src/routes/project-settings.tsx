@@ -25,7 +25,7 @@ import { parseBounded, SETTINGS_LIMITS, settingsPatch, toDraft, type SettingsDra
 import { ENGINES, type Engine, type Project } from '@/lib/api-contract';
 import { useErrorMessage } from '@/lib/use-error-message';
 
-const route = getRouteApi('/authenticated/projects/$projectId/settings');
+const route = getRouteApi('/app/projects/$projectId/settings');
 
 /** Root, engine, auto build/save, debounce, timeout and trust (FR-06, UX brief §2 Settings). */
 export function ProjectSettingsPage() {

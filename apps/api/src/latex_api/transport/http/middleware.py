@@ -3,8 +3,8 @@
 * :class:`RequestContextMiddleware` (outermost): request id, body size limit, security
   headers, access log without query strings, and a catch-all that turns unhandled
   exceptions into a problem+json 500 with no stack trace.
-* :class:`HostOriginGuardMiddleware`: exact ``Host`` allowlist (DNS rebinding) and exact
-  ``Origin`` allowlist for any request that carries an Origin header.
+* :class:`~latex_api.transport.http.access.AccessGuardMiddleware` (next): the local,
+  same-origin access policy and the self-declared client identity (ADR-0006).
 """
 
 from __future__ import annotations
@@ -33,7 +33,7 @@ log = logging.getLogger("latex_api.access")
 _RID_RE = re.compile(r"^[A-Za-z0-9._-]{1,64}$")
 
 
-def _header(scope: Scope, name: bytes) -> str | None:
+def header(scope: Scope, name: bytes) -> str | None:
     for key, value in scope.get("headers", ()):
         if key.lower() == name:
             try:
@@ -105,7 +105,7 @@ class RequestContextMiddleware:
         if scope["type"] not in ("http", "websocket"):
             await self.app(scope, receive, send)
             return
-        incoming = _header(scope, b"x-request-id")
+        incoming = header(scope, b"x-request-id")
         rid = incoming if incoming and _RID_RE.match(incoming) else str(uuid.uuid4())
         scope.setdefault("state", {})["request_id"] = rid
         token = request_id_var.set(rid)
@@ -132,7 +132,7 @@ class RequestContextMiddleware:
         self, scope: Scope, receive: Receive, send: Send, rid: str, status: dict[str, int | None]
     ) -> None:
         max_body_bytes = self.body_limit(scope)
-        declared = _header(scope, b"content-length")
+        declared = header(scope, b"content-length")
         if declared is not None and declared.isdigit() and int(declared) > max_body_bytes:
             status["code"] = 413
             await send_problem(
@@ -193,42 +193,3 @@ class RequestContextMiddleware:
                     detail="Internal server error",
                     request_id=rid,
                 )
-
-
-def normalize_origin(origin: str) -> str:
-    return origin.strip().rstrip("/").lower()
-
-
-class HostOriginGuardMiddleware:
-    def __init__(
-        self, app: ASGIApp, *, allowed_hosts: list[str], allowed_origins: list[str]
-    ) -> None:
-        self.app = app
-        self.allowed_hosts = {h.lower() for h in allowed_hosts}
-        self.allowed_origins = {normalize_origin(o) for o in allowed_origins}
-
-    def origin_allowed(self, origin: str) -> bool:
-        return normalize_origin(origin) in self.allowed_origins
-
-    async def __call__(self, scope: Scope, receive: Receive, send: Send) -> None:
-        if scope["type"] not in ("http", "websocket"):
-            await self.app(scope, receive, send)
-            return
-        rid = scope.get("state", {}).get("request_id", "unknown")
-        host = (_header(scope, b"host") or "").strip().lower()
-        origin = _header(scope, b"origin")
-        failure: tuple[int, str, str] | None = None
-        if host not in self.allowed_hosts:
-            failure = (400, "HOST_NOT_ALLOWED", "Host header is not allowed")
-        elif origin is not None and not self.origin_allowed(origin):
-            failure = (403, "ORIGIN_NOT_ALLOWED", "Origin is not allowed")
-        if failure is None:
-            await self.app(scope, receive, send)
-            return
-        log.warning("rejected request", extra={"reason": failure[1]})
-        if scope["type"] == "websocket":
-            await send({"type": "websocket.close", "code": 1008, "reason": failure[1]})
-            return
-        await send_problem(
-            send, status=failure[0], code=failure[1], detail=failure[2], request_id=rid
-        )

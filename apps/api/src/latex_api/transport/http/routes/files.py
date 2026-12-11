@@ -39,7 +39,7 @@ def file_entry(node: NodeInfo) -> dto.FileEntry:
     "/projects/{projectId}/files",
     operation_id="listFiles",
     response_model=dto.FileList,
-    responses=problem_responses(401, 403, 404, 422, 503),
+    responses=problem_responses(403, 404, 422, 503),
 )
 def list_files(
     project_id: ProjectId,
@@ -69,7 +69,7 @@ def list_files(
     "/projects/{projectId}/files/manifest",
     operation_id="getFileManifest",
     response_model=dto.FileManifest,
-    responses=problem_responses(401, 403, 404, 422, 503),
+    responses=problem_responses(403, 404, 422, 503),
 )
 def get_file_manifest(
     project_id: ProjectId,
@@ -93,7 +93,7 @@ def get_file_manifest(
     operation_id="createFile",
     status_code=status.HTTP_201_CREATED,
     response_model=dto.FileEntry,
-    responses=problem_responses(401, 403, 404, 409, 413, 422, 503),
+    responses=problem_responses(403, 404, 409, 413, 422, 503),
 )
 def create_file(
     project_id: ProjectId,
@@ -126,7 +126,7 @@ def create_file(
     "/projects/{projectId}/files/rename",
     operation_id="renameFile",
     response_model=dto.FileEntry,
-    responses=problem_responses(401, 403, 404, 409, 412, 422, 428, 503),
+    responses=problem_responses(403, 404, 409, 412, 422, 428, 503),
 )
 def rename_file(
     project_id: ProjectId, body: dto.FileRenameRequest, request: Request, ctx: Ctx
@@ -151,7 +151,7 @@ def rename_file(
     operation_id="deleteFile",
     status_code=status.HTTP_204_NO_CONTENT,
     response_class=Response,
-    responses=problem_responses(401, 403, 404, 409, 412, 422, 428, 503),
+    responses=problem_responses(403, 404, 409, 412, 422, 428, 503),
 )
 def delete_file(
     project_id: ProjectId,
@@ -199,7 +199,7 @@ def _content_disposition(inline: bool, filename: str) -> str:
             },
         },
         304: {"description": "Not modified (If-None-Match)"},
-        **problem_responses(401, 403, 404, 413, 422, 503),
+        **problem_responses(403, 404, 413, 422, 503),
     },
 )
 def get_asset(project_id: ProjectId, path: PathQuery, request: Request, ctx: Ctx) -> Response:

@@ -23,7 +23,7 @@ async function clearGitIdentity(): Promise<void> {
 const AUTHOR = { name: 'Ada Lovelace', email: 'ada@example.org' };
 
 test.describe('git', () => {
-  test('init, initial commit, selective stage + diff + commit, history; unstaged bytes preserved', async ({ loggedIn: page }) => {
+  test('init, initial commit, selective stage + diff + commit, history; unstaged bytes preserved', async ({ page }) => {
     const { project, dir } = await fixtureProject('thesis', { trusted: true });
     await clearGitIdentity();
     await openWorkspace(page, project.id);
@@ -116,7 +116,7 @@ test.describe('git', () => {
     expect(fs.readFileSync(path.join(dir, 'chapters/method.tex')).equals(methodBytes)).toBe(true);
   });
 
-  test('unsaved editor buffers are flagged in the changed-files list', async ({ loggedIn: page }) => {
+  test('unsaved editor buffers are flagged in the changed-files list', async ({ page }) => {
     const { project, dir } = await fixtureProject('thesis', { trusted: true });
     await clearGitIdentity();
     await openWorkspace(page, project.id);
@@ -153,7 +153,7 @@ test.describe('git', () => {
     await expect(page.getByText('Git only sees saved files. 1 file(s) have unsaved changes in the editor.')).toBeVisible();
   });
 
-  test('untrusted projects get no Git access', async ({ loggedIn: page }) => {
+  test('untrusted projects get no Git access', async ({ page }) => {
     const { project, dir } = await fixtureProject('thesis', { trusted: false });
     await openWorkspace(page, project.id);
     await selectActivity(page, 'Source control');

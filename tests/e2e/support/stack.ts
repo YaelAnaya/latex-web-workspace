@@ -3,7 +3,6 @@
  * (never the developer's `.data`). Ports default to 8011 (API) and 5183 (Vite).
  */
 import { spawn, type ChildProcess } from 'node:child_process';
-import crypto from 'node:crypto';
 import fs from 'node:fs';
 import os from 'node:os';
 import path from 'node:path';
@@ -22,7 +21,6 @@ export interface StackDirs {
   requests: string;
   results: string;
   jobs: string;
-  secretFile: string;
   logs: string;
 }
 
@@ -31,11 +29,9 @@ export function makeDirs(): StackDirs {
   const root = fs.realpathSync(fs.mkdtempSync(path.join(os.tmpdir(), 'latexws-e2e-')));
   const dirs = dirsFor(root);
   for (const [key, dir] of Object.entries(dirs)) {
-    if (key === 'root' || key === 'secretFile') continue;
+    if (key === 'root') continue;
     fs.mkdirSync(dir, { recursive: true });
   }
-  fs.mkdirSync(path.dirname(dirs.secretFile), { recursive: true, mode: 0o700 });
-  fs.writeFileSync(dirs.secretFile, `${crypto.randomBytes(32).toString('base64url')}\n`, { mode: 0o600 });
   return dirs;
 }
 
@@ -49,7 +45,6 @@ export function dirsFor(root: string): StackDirs {
     requests: path.join(root, 'requests'),
     results: path.join(root, 'results'),
     jobs: path.join(root, 'jobs'),
-    secretFile: path.join(root, 'secrets', 'bootstrap.secret'),
     logs: path.join(root, 'logs'),
   };
 }
@@ -66,7 +61,6 @@ export function stackEnv(dirs: StackDirs): NodeJS.ProcessEnv {
     LATEXWS_REQUESTS_DIR: dirs.requests,
     LATEXWS_RESULTS_DIR: dirs.results,
     LATEXWS_JOBS_DIR: dirs.jobs,
-    LATEXWS_BOOTSTRAP_FILE: dirs.secretFile,
     LATEXWS_ALLOWED_HOSTS: [
       `127.0.0.1:${API_PORT}`,
       `localhost:${API_PORT}`,

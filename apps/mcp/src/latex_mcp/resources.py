@@ -6,10 +6,11 @@ Templates::
     latexws://projects/{projectId}/diagnostics
     latexws://projects/{projectId}/builds/{buildId}
 
-Reads go through the same operations (and therefore the same API authorization) as the tools;
-the body is the tool envelope as JSON, so file/log/diagnostic content stays explicitly marked
-as untrusted. Resources are metadata-friendly pointers; use ``read_file`` slices for large
-files. A resource read can never bypass a scope: the API decides.
+Resources exist for the one project this process is bound to (``--project``); a URI naming any
+other project is refused (``PROJECT_NOT_BOUND``). Reads go through the same operations as the
+tools; the body is the tool envelope as JSON, so file/log/diagnostic content stays explicitly
+marked as untrusted. Resources are metadata-friendly pointers; use ``read_file`` slices for
+large files. Resources are read-only and are not gated by the write capability flags.
 """
 
 from __future__ import annotations
@@ -73,7 +74,13 @@ def _raise(envelope: Envelope, uri: str) -> MCPError | ResourceError:
 def register_resources(server: LatexMcpServer, access: Access) -> None:
     async def read(uri: str, project_id: str, op: Callable[[LatexwsClient, str], Envelope]) -> str:
         try:
-            pid = await access.project(project_id)
+            pid = await access.project()
+            if project_id.lower() != pid:
+                raise ApiError(
+                    "PROJECT_NOT_BOUND",
+                    403,
+                    "this server is bound to a single project; the URI names another one",
+                )
             envelope = await access.run(lambda client: op(client, pid))
         except Exception as exc:  # noqa: BLE001 - becomes a protocol error with a stable code
             raise _raise(from_exception(exc), uri) from None
@@ -139,21 +146,16 @@ def _decode(cursor: str | None) -> dict[str, Any]:
     return state
 
 
-def _project_ids(client: LatexwsClient, access: Access) -> list[str]:
-    default = access.settings.default_project
-    if default:
-        return [access.resolve_project(None)]
-    if access.principal_project_id:
-        return [access.principal_project_id]
-    return [p.id for p in client.iter_projects()]
+def _project_ids(access: Access) -> list[str]:
+    return [access.resolve_project()]
 
 
 def list_page(client: LatexwsClient, access: Access, cursor: str | None) -> ListResourcesResult:
     """One page of concrete resources: per project its diagnostics, its text files (walking
     directories breadth-first) and its most recent builds. The cursor is opaque, carries no
-    secrets and is validated on use (the API still authorizes every item it lists)."""
+    secrets and is validated on use."""
     state = _decode(cursor)
-    projects = _project_ids(client, access)
+    projects = _project_ids(access)
     index = int(state.get("i", 0))
     stage = str(state.get("s", "diag"))
     queue: list[str] = list(state.get("q", [""])) if "q" in state else [""]
@@ -181,7 +183,7 @@ def list_page(client: LatexwsClient, access: Access, cursor: str | None) -> List
                 try:
                     listing = client.list_files(pid, parent, cursor=api_cursor, limit=100)
                 except ApiError as exc:
-                    if exc.status in (404, 403):  # unlistable directory/scope: skip it
+                    if exc.status in (404, 403):  # unlistable directory: skip it
                         queue.pop(0)
                         api_cursor = None
                         continue

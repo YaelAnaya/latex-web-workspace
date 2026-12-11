@@ -2,7 +2,7 @@
 import { fixtureProject, startBuild, waitForBuild } from '../support/api';
 import { editorCursor, editorText, expect, openFile, openWorkspace, placeCursor, statusBar, test } from '../support/fixtures';
 
-test('workspace opens a fixture file in the editor', async ({ loggedIn: page }) => {
+test('workspace opens a fixture file in the editor', async ({ page }) => {
   const { project } = await fixtureProject('thesis');
   await openWorkspace(page, project.id);
   await openFile(page, 'chapters/intro.tex');

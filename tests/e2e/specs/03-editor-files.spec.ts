@@ -21,7 +21,6 @@ import {
   expect,
   expectClean,
   expectDirty,
-  loginViaUi,
   mod,
   openFile,
   openWorkspace,
@@ -63,9 +62,11 @@ interface Draft {
   generation: string;
 }
 
-/** Drafts are a browser-editor-only API: read them with the page's own session. */
+/** Drafts are a browser-editor-only API: it requires a client declaring `web` (like the SPA does). */
 async function listDrafts(page: Page, projectId: string, file?: string): Promise<Draft[]> {
-  const res = await page.request.get(`/api/v1/projects/${projectId}/drafts${file ? `?path=${encodeURIComponent(file)}` : ''}`);
+  const res = await page.request.get(`/api/v1/projects/${projectId}/drafts${file ? `?path=${encodeURIComponent(file)}` : ''}`, {
+    headers: { 'X-Latexws-Client': 'web' },
+  });
   expect(res.status()).toBe(200);
   return ((await res.json()) as { items: Draft[] }).items;
 }
@@ -77,7 +78,7 @@ async function waitForServerDraft(page: Page, projectId: string, file: string, c
 }
 
 test.describe('save without collateral changes (FR-01, FR-02)', () => {
-  test('editing main.tex and saving with Mod+S changes only that file, byte for byte', async ({ loggedIn: page }) => {
+  test('editing main.tex and saving with Mod+S changes only that file, byte for byte', async ({ page }) => {
     const { project, dir } = await fixtureProject('thesis');
     const before = hashTree(dir);
     const original = read(dir, 'main.tex');
@@ -100,7 +101,7 @@ test.describe('save without collateral changes (FR-01, FR-02)', () => {
     expect(Object.keys(after).sort()).toEqual(Object.keys(before).sort());
   });
 
-  test('a UTF-8 BOM + CRLF + Unicode + comments file keeps its bytes except the edited line', async ({ loggedIn: page }) => {
+  test('a UTF-8 BOM + CRLF + Unicode + comments file keeps its bytes except the edited line', async ({ page }) => {
     const name = uniqueName('crlf');
     const dir = copyFixture('thesis', name);
     const lines = ['% comentário: café, niño ñandú', '\\section{Año nuevo}', 'La Straße 😀 mide 100\\% más. % otro comentario', 'Línea intacta ß é ñ', '% fin'];
@@ -136,7 +137,7 @@ test.describe('save without collateral changes (FR-01, FR-02)', () => {
 });
 
 test.describe('external modification (FR-01)', () => {
-  test('a clean tab is reloaded automatically and the user is told', async ({ loggedIn: page }) => {
+  test('a clean tab is reloaded automatically and the user is told', async ({ page }) => {
     const { project, dir } = await fixtureProject('thesis');
     await openWorkspace(page, project.id);
     await openFile(page, 'refs.bib');
@@ -152,7 +153,7 @@ test.describe('external modification (FR-01)', () => {
     await expect(page.getByRole('button', { name: 'Keep mine' })).toHaveCount(0);
   });
 
-  test('a dirty tab shows the conflict banner; Compare then "Reload from disk" takes the disk version', async ({ loggedIn: page }) => {
+  test('a dirty tab shows the conflict banner; Compare then "Reload from disk" takes the disk version', async ({ page }) => {
     const { project, dir } = await fixtureProject('thesis');
     await openWorkspace(page, project.id);
     await openFile(page, 'refs.bib');
@@ -190,7 +191,7 @@ test.describe('external modification (FR-01)', () => {
     expect(read(dir, 'refs.bib')).toBe(external);
   });
 
-  test('"Keep mine" keeps the buffer and a later save overwrites the external change deliberately', async ({ loggedIn: page }) => {
+  test('"Keep mine" keeps the buffer and a later save overwrites the external change deliberately', async ({ page }) => {
     const { project, dir } = await fixtureProject('thesis');
     await openWorkspace(page, project.id);
     await openFile(page, 'refs.bib');
@@ -213,7 +214,7 @@ test.describe('external modification (FR-01)', () => {
 });
 
 test.describe('explorer file operations (FR-01)', () => {
-  test('create, rename and delete a file through the explorer, verified on disk', async ({ loggedIn: page }) => {
+  test('create, rename and delete a file through the explorer, verified on disk', async ({ page }) => {
     const { project, dir } = await fixtureProject('thesis');
     await openWorkspace(page, project.id);
 
@@ -266,7 +267,7 @@ test.describe('explorer file operations (FR-01)', () => {
     expect(Object.keys(hashTree(dir)).sort()).toEqual(['chapters/intro.tex', 'chapters/method.tex', 'main.tex', 'refs.bib']);
   });
 
-  test('deleting a file with unsaved changes is blocked until the buffer is resolved', async ({ loggedIn: page }) => {
+  test('deleting a file with unsaved changes is blocked until the buffer is resolved', async ({ page }) => {
     const { project, dir } = await fixtureProject('thesis');
     await openWorkspace(page, project.id);
     await openFile(page, 'chapters/intro.tex');
@@ -293,7 +294,7 @@ test.describe('explorer file operations (FR-01)', () => {
     await expect.poll(() => fs.existsSync(path.join(dir, 'chapters', 'intro.tex'))).toBe(false);
   });
 
-  test('renaming a file with unsaved changes never loses the buffer or the saved bytes', async ({ loggedIn: page }) => {
+  test('renaming a file with unsaved changes never loses the buffer or the saved bytes', async ({ page }) => {
     const { project, dir } = await fixtureProject('thesis');
     const original = read(dir, 'chapters/method.tex');
     await openWorkspace(page, project.id);
@@ -325,7 +326,7 @@ test.describe('explorer file operations (FR-01)', () => {
 });
 
 test.describe('editor behaviour (FR-02)', () => {
-  test('search & replace replaces every match and a single undo restores the original text', async ({ loggedIn: page }) => {
+  test('search & replace replaces every match and a single undo restores the original text', async ({ page }) => {
     const { project } = await fixtureProject('thesis');
     await openWorkspace(page, project.id);
     await openFile(page, 'main.tex');
@@ -353,7 +354,7 @@ test.describe('editor behaviour (FR-02)', () => {
     await expect.poll(() => editorText(page)).toBe(original);
   });
 
-  test('tabs keep their cursor position and scroll when switching back and forth', async ({ loggedIn: page }) => {
+  test('tabs keep their cursor position and scroll when switching back and forth', async ({ page }) => {
     const { project } = await fixtureProject('thesis');
     await openWorkspace(page, project.id);
 
@@ -400,7 +401,7 @@ test.describe('recovery of unsaved drafts (FR-12)', () => {
     return editorText(page);
   }
 
-  test('reloading after an unsaved edit offers recovery; Restore brings the text back as unsaved, disk untouched', async ({ loggedIn: page }) => {
+  test('reloading after an unsaved edit offers recovery; Restore brings the text back as unsaved, disk untouched', async ({ page }) => {
     const { project, dir } = await fixtureProject('thesis');
     const before = hashTree(dir);
     await openWorkspace(page, project.id);
@@ -431,7 +432,7 @@ test.describe('recovery of unsaved drafts (FR-12)', () => {
     expect(read(dir, 'main.tex')).toContain(marker);
   });
 
-  test('"Later" keeps the recovery option available (banner + Review), and Restore still works afterwards', async ({ loggedIn: page }) => {
+  test('"Later" keeps the recovery option available (banner + Review), and Restore still works afterwards', async ({ page }) => {
     const { project, dir } = await fixtureProject('thesis');
     const before = hashTree(dir);
     await openWorkspace(page, project.id);
@@ -464,7 +465,7 @@ test.describe('recovery of unsaved drafts (FR-12)', () => {
     expect(hashTree(dir)).toEqual(before);
   });
 
-  test('a draft whose file changed on disk is flagged and compared before restoring', async ({ loggedIn: page }) => {
+  test('a draft whose file changed on disk is flagged and compared before restoring', async ({ page }) => {
     const { project, dir } = await fixtureProject('thesis');
     await openWorkspace(page, project.id);
     await typeUnsaved(page, project.id, 'refs.bib');
@@ -496,12 +497,11 @@ test.describe('recovery of unsaved drafts (FR-12)', () => {
     await context.close();
   }
 
-  /** A fresh browser (new context = restarted browser profile) signed in with a new code. */
+  /** A fresh browser (new context = restarted browser profile); there is no sign-in step. */
   async function freshBrowser(browser: Browser): Promise<{ context: BrowserContext; page: Page }> {
     const context = await browser.newContext({ baseURL: test.info().project.use.baseURL!, viewport: { width: 1440, height: 900 }, locale: 'en-US', timezoneId: 'UTC' });
     const page = await context.newPage();
     await setPreferences(page);
-    await loginViaUi(page);
     return { context, page };
   }
 

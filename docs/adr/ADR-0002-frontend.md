@@ -2,6 +2,8 @@
 
 **Status:** accepted · **Date:** 2026-12-10 · **Scope:** `apps/web` (`@latexws/web`), `packages/api-client` (`@latexws/api-client`)
 
+> **Superseded in part by [ADR-0006](ADR-0006-local-no-auth.md) (2026-12-11):** no `/login` route, auth guard, session cookie, CSRF header or token UI; the app boots straight into `/projects`, and Settings > Integrations is now "Agents (MCP)" (generated `latexws-mcp --project <name> [--allow-propose ...]` config, no tokens). Superseded items are marked inline.
+
 The README, TRD §2/§4/§6 and the UX brief fix the stack. This ADR records the choices they leave
 open, the LaTeX grammar evaluation that TRD §4 asks for, and the parts that are still stubs.
 
@@ -38,8 +40,8 @@ vendored in `src/styles/shadcn-base.css`.
 
 ```
 apps/web/src/
-  app/         router (code-based route tree + context), query client, auth-guard test
-  routes/      page components: login, projects, workspace, settings, project-settings, root/errors
+  app/         router (code-based route tree + context), query client, auth-guard test (removed by ADR-0006)
+  routes/      page components: login (removed by ADR-0006), projects, workspace, settings, project-settings, root/errors
   features/    projects editor build viewer outline bibliography git integrations recovery workspace
   components/  ui/ (shadcn, generated) and app/ (IconButton, Splitter, QueryState, PageHeader)
   lib/         api client singleton, DTO types, auth, i18n, query keys, stubs, storage, utils
@@ -53,7 +55,7 @@ apps/web/src/
   through the router context. The heavy routes (`workspace`, `settings`, `project-settings`) use
   `lazyRouteComponent`, so CodeMirror (≈400 kB) and pdf.js (≈400 kB) never load on `/login` or
   `/projects`.
-- **Auth guard.** A pathless `authenticated` layout route calls `checkAuth` in `beforeLoad`, using
+- **Auth guard (superseded by ADR-0006: removed; the app boots into `/projects`, there is no `/login`, no `checkAuth` and no `onUnauthorized` hook).** A pathless `authenticated` layout route calls `checkAuth` in `beforeLoad`, using
   `GET /api/v1/auth/session` through Query. A 401 or 403 redirects to `/login?redirect=…`, and
   `safeRedirect` rejects `//host`, `/\host`, external URLs and loops. Other errors (503, network)
   reach the route error boundary, so the API being down never sends the user to the login screen.
@@ -158,8 +160,7 @@ is a no-op that never invents results (used in tests).
 
 - pdf.js is loaded lazily. The worker comes from `pdfjs-dist/build/pdf.worker.min.mjs?url`,
   bundled by Vite with no CDN. Documents open with `isEvalSupported: false` and
-  `enableXfa: false`, over the same-origin cookie (`withCredentials: false`, so the browser still
-  sends same-origin cookies) and with range support.
+  `enableXfa: false`, same-origin (`withCredentials: false`; no cookie is involved after ADR-0006) and with range support.
 - **Candidate swap.** A new artifact is loaded and validated (page 1 fetched) before it replaces
   the visible document. If loading fails, the previous PDF stays and an alert is shown. The
   scroll anchor (page plus fraction) is captured before the swap and restored with the page
@@ -191,10 +192,10 @@ is a no-op that never invents results (used in tests).
 
 `createApiClient()` wraps `openapi-fetch`:
 
-- requests use `credentials: 'same-origin'`;
-- every non-GET/HEAD/OPTIONS request carries `X-CSRF-Token`. The token is held in memory only.
-  It is set from the `POST /auth/session` response and re-read from `GET /auth/session` after a
-  reload;
+- requests use `credentials: 'same-origin'` (no cookie is involved any more);
+- *(Superseded by ADR-0006)* every non-GET/HEAD/OPTIONS request carried `X-CSRF-Token`. There is no CSRF token now.
+  Instead every mutation sends `Content-Type: application/json` (even without a body) and the
+  client may send `X-Latexws-Client: web` and a label; the browser adds `Origin` itself;
 - every non-2xx response throws a typed `ApiError {code,status,detail,requestId,retryable}`
   parsed from RFC 9457 problem details. The parser tolerates non-JSON bodies and takes the
   request ID from the `X-Request-Id` header when the body has none;
@@ -215,14 +216,14 @@ hand-written `ASSUMED` DTOs (`Page<T>`) were deleted because no feature used the
 
 | Area | Real endpoints |
 |---|---|
-| Health, auth | `GET /health`, `GET/POST/DELETE /auth/session` (cookie + CSRF token from the session body) |
+| Health | `GET /health` (the former `/auth/session` calls are superseded by ADR-0006) |
 | Projects | `GET/POST /projects` (cursor pagination followed to the end), `GET /projects/{id}`, `GET /workspace/directories`, `PATCH .../settings`, `PUT .../trust` (project settings page, root-file menu, build dialogs) |
 | Files and documents | `GET/DELETE .../files`, `GET .../files/manifest`, `POST .../files/rename`, `GET/PUT .../document`, `GET .../assets` |
 | Recovery | `GET/PUT/DELETE .../drafts`, `GET/POST/PUT/DELETE .../lease`, `GET/PUT .../session` (open tabs and viewer state per project) |
 | Builds, PDF, sync | `GET/POST .../builds`, `.../builds/{id}/cancel`, `.../builds/{id}/logs`, `.../artifacts/latest`, `.../artifacts/{id}/pdf`, `POST .../artifacts/{id}/sync`, `GET .../diagnostics` |
 | Bibliography | `GET .../bibliography` |
 | Git | `GET .../git/{status,diff,log}`, `POST .../git/{init,stage,unstage,commit}`, `GET/PUT /git/identity` |
-| Agents | `GET .../proposals`, `GET .../proposals/{id}`, `POST .../proposals/{id}/{approve,reject}`, `GET .../activity`, `GET/POST/DELETE /tokens` (Settings > Integrations) |
+| Agents | `GET .../proposals`, `GET .../proposals/{id}`, `POST .../proposals/{id}/{approve,reject}`, `GET .../activity` (Settings > Agents (MCP) generates a `latexws-mcp` config and calls no token endpoint; `/tokens` is superseded by ADR-0006) |
 | Realtime | project events WebSocket (`features/workspace/lib/events.ts`, drives the connection indicator and query invalidation) and the LSP WebSocket (`features/editor/lib/lsp-client.ts`) |
 
 Two stores remain per-browser by design, not as stubs: `layout-store` (pane sizes and visibility)

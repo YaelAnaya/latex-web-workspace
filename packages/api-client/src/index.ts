@@ -1,7 +1,5 @@
-export { createApiClient } from './client';
+export { CLIENT_HEADER, CLIENT_KIND, clientHeaders, createApiClient, isMutation } from './client';
 export type { ApiClient, ApiClientOptions, RequestOptions } from './client';
-export { createCsrfStore, CSRF_HEADER, isMutation } from './csrf';
-export type { CsrfStore } from './csrf';
 export {
   ApiError,
   CLIENT_ERROR_CODE,

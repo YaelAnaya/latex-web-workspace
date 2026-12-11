@@ -4,7 +4,7 @@ import { api, projectPath } from '@/lib/api';
 import type { LatestArtifact, SyncRequest, SyncResult } from '@/lib/api-contract';
 import { queryKeys } from '@/lib/query-keys';
 
-/** URL of an artifact's PDF (cookie-authenticated, Range-capable). */
+/** URL of an artifact's PDF (same-origin, Range-capable). */
 export const artifactPdfUrl = (projectId: string, artifactId: string, download = false) =>
   `${projectPath(projectId, `/artifacts/${encodeURIComponent(artifactId)}/pdf`)}${download ? '?download=1' : ''}`;
 

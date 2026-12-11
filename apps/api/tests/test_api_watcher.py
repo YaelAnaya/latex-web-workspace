@@ -8,7 +8,7 @@ import time
 from pathlib import Path
 
 import pytest
-from api_helpers import ORIGIN, bearer
+from api_helpers import WEB
 from files_helpers import (
     collect,
     purl,
@@ -137,12 +137,12 @@ def settings(settings):
 
 
 @pytest.fixture
-def thesis(client, admin_token, workspace: Path) -> dict:
-    return register_thesis(client, admin_token, workspace)
+def thesis(client, workspace: Path) -> dict:
+    return register_thesis(client, workspace)
 
 
-def _ws(client, pid, token):
-    return client.websocket_connect(f"/api/v1/projects/{pid}/events", headers=bearer(token))
+def _ws(client, pid):
+    return client.websocket_connect(f"/api/v1/projects/{pid}/events", headers=dict(WEB))
 
 
 def _subscribe(ws) -> None:
@@ -159,10 +159,10 @@ def _is(event_type: str, **data):
     return pred
 
 
-def test_external_edit_emits_document_changed(client, admin_token, thesis, workspace) -> None:
+def test_external_edit_emits_document_changed(client, thesis, workspace) -> None:
     pid = thesis["id"]
     root = workspace / "thesis"
-    with _ws(client, pid, admin_token) as ws:
+    with _ws(client, pid) as ws:
         _subscribe(ws)
         wait_watching(client, pid)
         new = b"\\documentclass{article}\n% edited in another editor\n"
@@ -193,13 +193,11 @@ def test_external_edit_emits_document_changed(client, admin_token, thesis, works
             assert msg["data"]["origin"] == "external"
 
 
-def test_own_save_is_not_duplicated_by_the_watcher(
-    client, browser, admin_token, thesis, workspace
-) -> None:
+def test_own_save_is_not_duplicated_by_the_watcher(client, browser, thesis, workspace) -> None:
     pid = thesis["id"]
     root = workspace / "thesis"
     disk = sha((root / "main.tex").read_bytes())
-    with _ws(client, pid, admin_token) as ws:
+    with _ws(client, pid) as ws:
         _subscribe(ws)
         wait_watching(client, pid)
         r = put_doc(client, pid, "main.tex", "saved from the UI\n", browser, if_match=disk)
@@ -212,18 +210,18 @@ def test_own_save_is_not_duplicated_by_the_watcher(
     assert not [e for e in events if e.get("data", {}).get("origin") == "external"]
 
 
-def test_own_file_operations_not_duplicated(
-    client, browser, admin_token, thesis, workspace
-) -> None:
+def test_own_file_operations_not_duplicated(client, browser, thesis, workspace) -> None:
     pid = thesis["id"]
     root = workspace / "thesis"
-    with _ws(client, pid, admin_token) as ws:
+    with _ws(client, pid) as ws:
         _subscribe(ws)
         wait_watching(client, pid)
-        h = browser | {"Origin": ORIGIN}
+        h = browser
         assert (
             client.post(
-                purl(pid, "files"), data={"path": "figs", "kind": "directory"}, headers=h
+                purl(pid, "files"),
+                files={"path": (None, "figs"), "kind": (None, "directory")},  # multipart form
+                headers=h,
             ).status_code
             == 201
         )
@@ -245,13 +243,11 @@ def test_own_file_operations_not_duplicated(
     assert kinds == [("file.created", "ui"), ("file.renamed", "ui"), ("file.created", "ui")]
 
 
-def test_watcher_idles_out_and_rescans_on_restart(
-    client, admin_token, browser, thesis, workspace
-) -> None:
+def test_watcher_idles_out_and_rescans_on_restart(client, browser, thesis, workspace) -> None:
     pid = thesis["id"]
     root = workspace / "thesis"
     watcher = client.app.state.container.watcher
-    with _ws(client, pid, admin_token) as ws:
+    with _ws(client, pid) as ws:
         _subscribe(ws)
         wait_watching(client, pid)
     deadline = time.monotonic() + 10

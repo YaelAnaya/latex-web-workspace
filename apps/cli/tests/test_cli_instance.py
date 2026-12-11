@@ -17,7 +17,7 @@ args = sys.argv[1:]
 with open(os.environ["FAKE_DOCKER_LOG"], "a") as log:
     log.write(json.dumps({{"argv": args, "cwd": os.getcwd(), "env": {{
         k: os.environ.get(k)
-        for k in ("WORKSPACE_DIR", "BOOTSTRAP_FILE", "WEB_PORT", "LATEXWS_TOKEN")
+        for k in ("WORKSPACE_DIR", "BOOTSTRAP_FILE", "WEB_PORT")
     }}}}) + "\\n")
 if args[:2] == ["compose", "version"]:
     if os.environ.get("FAKE_DOCKER_NO_COMPOSE"):
@@ -105,23 +105,43 @@ def test_init_never_creates_the_workspace_and_writes_private_files_outside_the_r
     out = json.loads(result.stdout)
     directory = cli.config / "instances" / "default"
     assert out["envFile"] == str(directory / "instance.env") and out["webPort"] == 9191
-    secret = directory / "bootstrap.secret"
-    assert stat.S_IMODE(secret.stat().st_mode) == 0o600
-    assert len(secret.read_text().strip()) >= 32 and secret.read_text().strip() not in result.stdout
+    # no secret of any kind is created (ADR-0006)
+    assert sorted(p.name for p in directory.iterdir()) == ["instance.env"]
+    assert "ecret" not in result.stdout and "ootstrap" not in result.stdout
     assert stat.S_IMODE((directory / "instance.env").stat().st_mode) == 0o600
     assert stat.S_IMODE(directory.stat().st_mode) == 0o700
     env = (directory / "instance.env").read_text()
     assert f"WORKSPACE_DIR='{workspace.resolve()}'" in env
-    assert f"BOOTSTRAP_FILE='{secret}'" in env and "WEB_PORT='9191'" in env
+    assert "WEB_PORT='9191'" in env and "BOOTSTRAP" not in env and "SECRET" not in env.upper()
+    assert set(out) >= {"instance", "envFile", "workspaceDir", "installDir", "webPort", "baseUrl"}
+    assert "bootstrapFile" not in out and "secretCreated" not in out
     assert docker.compose_calls("version")  # compose availability verified
     repo = Path(__file__).resolve().parents[3]
     assert repo not in directory.parents  # configuration lives outside the repository
     profile = json.loads((cli.config / "config.json").read_text())["profiles"]["default"]
-    assert profile["baseUrl"] == "http://127.0.0.1:9191" and profile["instance"] == "default"
-    # re-running keeps the existing secret
-    before = secret.read_text()
-    again = json.loads(init(cli, workspace, install_dir, "--json").stdout)
-    assert secret.read_text() == before and again["secretCreated"] is False
+    assert profile == {"baseUrl": "http://127.0.0.1:9191"}  # no token, no instance, no scopes
+    assert "login" not in result.stdout  # the next step is `instance up`, nothing to log into
+
+
+def test_init_keeps_the_default_project_and_drops_a_stale_secret_file(
+    cli: Cli, docker: Docker, install_dir: Path, workspace: Path
+) -> None:
+    stale = cli.config / "instances" / "default" / "bootstrap.secret"
+    stale.parent.mkdir(parents=True)
+    stale.write_text("x" * 48)
+    cli.config.joinpath("config.json").write_text(
+        json.dumps(
+            {
+                "version": 1,
+                "defaultProfile": "default",
+                "profiles": {"default": {"projectId": "p-1", "tokenStorage": "file"}},
+            }
+        )
+    )
+    assert init(cli, workspace, install_dir).exit_code == 0
+    assert not stale.exists()
+    profile = json.loads((cli.config / "config.json").read_text())["profiles"]["default"]
+    assert profile == {"baseUrl": "http://127.0.0.1:8080", "projectId": "p-1"}
 
 
 def test_init_checks_docker_and_input(
@@ -279,12 +299,15 @@ def test_up_runs_a_fixed_argv_with_explicit_cwd_and_project_name(
     assert argv[argv.index("up") :] == ["up", "-d", "--wait", "--wait-timeout", "300", "--build"]
     assert call["cwd"] == str(install_dir.resolve())
     assert call["env"]["WORKSPACE_DIR"] == str(workspace.resolve())
-    assert call["env"]["WEB_PORT"] == str(live_api.port) and call["env"]["LATEXWS_TOKEN"] is None
+    assert call["env"]["WEB_PORT"] == str(live_api.port) and call["env"]["BOOTSTRAP_FILE"] is None
     assert "compose.dev.yaml" not in " ".join(argv)
 
     assert cli.run("instance", "up", "--dev", "--no-build", "--json").exit_code == 0
     argv = docker.compose_calls("up")[1]["argv"]
     assert "--build" not in argv and str(install_dir.resolve() / "compose.dev.yaml") in argv
+
+    human = cli.run("instance", "up", "--no-color")
+    assert f"open {live_api.base_url}" in human.stdout and "login" not in human.stdout
 
 
 def test_up_failures(

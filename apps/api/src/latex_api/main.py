@@ -18,10 +18,11 @@ from starlette.concurrency import run_in_threadpool
 from . import __version__
 from .config import Settings
 from .container import Container, build_container, prepare_runtime
-from .transport.http.middleware import HostOriginGuardMiddleware, RequestContextMiddleware
+from .transport.http.access import AccessGuardMiddleware
+from .transport.http.middleware import RequestContextMiddleware
 from .transport.http.problems import install_exception_handlers
-from .transport.http.routes import auth, builds, health, projects, tokens
 from .transport.http.routes import bibliography as bibliography_routes
+from .transport.http.routes import builds, health, projects
 from .transport.http.routes import documents as documents_routes
 from .transport.http.routes import editor as editor_routes
 from .transport.http.routes import files as files_routes
@@ -37,14 +38,23 @@ API_PREFIX = "/api/v1"
 DESCRIPTION = """\
 Local-first LaTeX workspace API.
 
-**Authentication.** CLI/MCP clients send `Authorization: Bearer <token>`. Browsers use the
-HttpOnly `latexws_session` cookie obtained from `POST /api/v1/auth/session`; every
-cookie-authenticated mutation must also send `X-CSRF-Token` (from the session response)
-and an allowed `Origin`. Tokens are never accepted in query strings.
+**Access (no authentication, ADR-0006).** The API is reachable only on loopback and from the
+app's own origin. Every request needs an allowed `Host`; a request carrying `Origin` must come
+from an allowed origin and `Sec-Fetch-Site` (when sent) must be `same-origin` or `none`
+(403 `CROSS_ORIGIN_FORBIDDEN`); requests that change state must be
+`Content-Type: application/json` (415 `UNSUPPORTED_MEDIA_TYPE`; multipart only for asset
+uploads). No CORS headers are ever sent. Requests without `Origin` (CLI, MCP adapter, curl) are
+accepted: any local process of the user can use the API.
+
+**Client identity (self-declared; audit/UX only, not a security control).** Optional headers
+`X-Latexws-Client: web|cli|mcp` (default `web` with an `Origin`, else `cli`),
+`X-Latexws-Client-Label` (1-100 printable characters) and `X-Latexws-Client-Id` (UUID; scopes
+idempotency keys and proposal ownership). Invalid values → 422 `CLIENT_INVALID`.
 
 **Errors** are `application/problem+json` (RFC 9457) with `code`, `requestId` and `retryable`.
 
-**Events.** `WS /api/v1/projects/{projectId}/events` (see `latexws_contracts.events`).
+**Events.** `WS /api/v1/projects/{projectId}/events` (allowed `Origin` required; see
+`latexws_contracts.events`).
 """
 
 
@@ -77,6 +87,11 @@ async def _lifespan(app: FastAPI) -> AsyncIterator[None]:
         container.engine.dispose()
 
 
+def _problem_entry(description: str) -> dict[str, Any]:
+    ref = {"$ref": "#/components/schemas/ProblemDetails"}
+    return {"description": description, "content": {PROBLEM_CONTENT_TYPE: {"schema": ref}}}
+
+
 def _install_openapi(app: FastAPI) -> None:
     """Document errors as problem+json and drop FastAPI's default validation schemas."""
 
@@ -98,7 +113,14 @@ def _install_openapi(app: FastAPI) -> None:
         components["ProblemDetails"] = problem
         problem_ref = {"$ref": "#/components/schemas/ProblemDetails"}
         for path_item in schema.get("paths", {}).values():
-            for operation in path_item.values():
+            for method, operation in path_item.items():
+                # The access middleware (ADR-0006) can answer any route with these.
+                responses = operation.setdefault("responses", {})
+                responses.setdefault("403", _problem_entry("Cross-origin request refused"))
+                if method in ("post", "put", "patch", "delete"):
+                    responses.setdefault(
+                        "415", _problem_entry("Content-Type must be application/json")
+                    )
                 for status, response in operation.get("responses", {}).items():
                     content = response.get("content", {})
                     json_schema = content.get("application/json", {}).get("schema", {})
@@ -141,7 +163,7 @@ def create_app(settings: Settings | None = None) -> FastAPI:
     app.state.container = container
     install_exception_handlers(app)
     _install_openapi(app)
-    for router in (health.router, auth.router, tokens.router, projects.router, builds.router):
+    for router in (health.router, projects.router, builds.router):
         app.include_router(router, prefix=API_PREFIX)
     for router in (
         files_routes.router,
@@ -157,9 +179,10 @@ def create_app(settings: Settings | None = None) -> FastAPI:
     app.include_router(git_routes.router, prefix=API_PREFIX)
     # add_middleware wraps: the last added is outermost.
     app.add_middleware(
-        HostOriginGuardMiddleware,
+        AccessGuardMiddleware,
         allowed_hosts=settings.allowed_hosts,
         allowed_origins=settings.allowed_origins,
+        multipart_routes=[("POST", API_PREFIX + r"/projects/[^/]+/files")],
     )
     app.add_middleware(
         RequestContextMiddleware,

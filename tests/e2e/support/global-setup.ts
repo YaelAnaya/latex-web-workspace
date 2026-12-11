@@ -63,22 +63,12 @@ export default async function globalSetup(_config: FullConfig): Promise<() => Pr
         : ['pnpm', '--filter', '@latexws/web', 'exec', 'vite', '--port', String(WEB_PORT), '--strictPort'];
     const web = startProcess('web', webArgs, env, dirs.logs);
     pids.push(web.pid!);
-    await waitFor(`${WEB_ORIGIN}/login`, 90_000);
+    await waitFor(`${WEB_ORIGIN}/projects`, 90_000);
     await waitFor(`${WEB_ORIGIN}/api/v1/health`, 30_000);
-
-    const secret = fs.readFileSync(dirs.secretFile, 'utf8').trim();
-    const res = await fetch(`${API_ORIGIN}/api/v1/auth/bootstrap`, {
-      method: 'POST',
-      headers: { 'Content-Type': 'application/json' },
-      body: JSON.stringify({ secret, label: 'e2e admin' }),
-    });
-    if (res.status !== 201) throw new Error(`bootstrap failed: HTTP ${res.status} ${await res.text()}`);
-    const { token } = (await res.json()) as { token: string };
 
     // Visible to every test worker (Playwright forwards globalSetup's process.env).
     process.env.E2E_ROOT = dirs.root;
     process.env.E2E_WORKSPACE = dirs.workspace;
-    process.env.E2E_ADMIN_TOKEN = token;
     process.env.E2E_LOGS = dirs.logs;
     console.log(`[e2e] stack up: api ${API_ORIGIN}, web ${WEB_ORIGIN} (${mode}), data ${dirs.root}`);
   } catch (error) {

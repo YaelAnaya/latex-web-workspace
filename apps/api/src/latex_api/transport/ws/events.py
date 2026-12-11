@@ -1,9 +1,9 @@
 """``WS /api/v1/projects/{projectId}/events``.
 
-Authentication: ``Authorization: Bearer`` (CLI/MCP) or the session cookie plus an allowed
-``Origin`` header (browser). Tokens are never accepted in the query string. Host/Origin
-allowlists are enforced by middleware before the handshake is accepted. Each principal may hold
-at most ``ws_max_connections_per_principal`` open event sockets (close code 4429 beyond that).
+No authentication (ADR-0006): the access middleware rejects the handshake unless the ``Host``
+is allowed and an allowed ``Origin`` is present (browsers always send it), so only pages of the
+app itself can subscribe. At most ``ws_max_event_connections`` event sockets are open at once,
+globally (close code 4429 beyond that).
 """
 
 from __future__ import annotations
@@ -28,13 +28,8 @@ from latexws_contracts.events import (
 from pydantic import TypeAdapter, ValidationError
 from starlette.concurrency import run_in_threadpool
 
-from latex_api.application.context import CallContext
-from latex_api.domain.auth import Principal, PrincipalKind
-from latex_api.domain.errors import DomainError, Forbidden, NotFound, Unauthenticated
+from latex_api.domain.errors import DomainError, NotFound
 from latex_api.infrastructure.events.bus import Subscription
-
-from ..http.deps import SESSION_COOKIE
-from ..http.middleware import normalize_origin
 
 if TYPE_CHECKING:
     from latex_api.container import Container
@@ -44,8 +39,6 @@ router = APIRouter()
 
 MAX_CLIENT_MESSAGE_BYTES = 4096
 FIRST_MESSAGE_TIMEOUT_S = 10.0
-CLOSE_UNAUTHENTICATED = 4401
-CLOSE_FORBIDDEN = 4403
 CLOSE_NOT_FOUND = 4404
 CLOSE_PROTOCOL = 4400
 CLOSE_TOO_MANY = 4429
@@ -57,29 +50,8 @@ class _ProtocolError(Exception):
     pass
 
 
-def _authenticate(websocket: WebSocket, container: Container) -> Principal:
-    auth = websocket.headers.get("authorization")
-    if auth is not None:
-        scheme, _, token = auth.partition(" ")
-        if scheme.lower() != "bearer" or not token.strip():
-            raise Unauthenticated("Malformed Authorization header", code="TOKEN_INVALID")
-        return container.auth.authenticate(
-            token.strip(), kinds=(PrincipalKind.CLI, PrincipalKind.MCP)
-        )
-    session = websocket.cookies.get(SESSION_COOKIE)
-    if session:
-        origin = websocket.headers.get("origin")
-        if origin is None or normalize_origin(origin) not in container.settings.allowed_origins:
-            raise Forbidden("Origin header required", code="ORIGIN_REQUIRED")
-        return container.auth.authenticate(session, kinds=(PrincipalKind.BROWSER,))
-    raise Unauthenticated("Authentication required", code="AUTH_REQUIRED")
-
-
-def _authorize(websocket: WebSocket, container: Container, project_id: str) -> Principal:
-    principal = _authenticate(websocket, container)
-    rid = websocket.scope.get("state", {}).get("request_id", "unknown")
-    container.projects.authorize_events(CallContext(principal, rid), project_id)
-    return principal
+def _check_project(container: Container, project_id: str) -> None:
+    container.projects.ensure_exists(project_id)
 
 
 async def _send(websocket: WebSocket, payload: dict[str, Any]) -> None:
@@ -116,26 +88,18 @@ async def project_events(websocket: WebSocket, projectId: str) -> None:  # noqa:
 
     await websocket.accept()
     try:
-        principal = await run_in_threadpool(_authorize, websocket, container, project_id)
-    except Unauthenticated as exc:
-        await _close_with_error(websocket, CLOSE_UNAUTHENTICATED, exc)
-        return
-    except Forbidden as exc:
-        await _close_with_error(websocket, CLOSE_FORBIDDEN, exc)
-        return
+        await run_in_threadpool(_check_project, container, project_id)
     except NotFound as exc:
         await _close_with_error(websocket, CLOSE_NOT_FOUND, exc)
         return
 
     limiter = container.ws_connections
-    slot = f"events:{principal.id}"
+    slot = "events"
     if not limiter.acquire(slot):
         await _close_with_error(
             websocket,
             CLOSE_TOO_MANY,
-            DomainError(
-                "Too many open event connections for this principal", code="TOO_MANY_CONNECTIONS"
-            ),
+            DomainError("Too many open event connections", code="TOO_MANY_CONNECTIONS"),
         )
         return
     try:
@@ -231,14 +195,11 @@ async def _pump(
                         await websocket.close(code=1000)
                     return
                 continue
-            # Heartbeat tick: re-check credentials so revocation/expiry ends the stream.
+            # Heartbeat tick: end the stream if the project was unregistered meanwhile.
             try:
-                await run_in_threadpool(_authorize, websocket, container, project_id)
-            except Unauthenticated as exc:
-                await _close_with_error(websocket, CLOSE_UNAUTHENTICATED, exc)
-                return
-            except (Forbidden, NotFound) as exc:
-                await _close_with_error(websocket, CLOSE_FORBIDDEN, exc)
+                await run_in_threadpool(_check_project, container, project_id)
+            except NotFound as exc:
+                await _close_with_error(websocket, CLOSE_NOT_FOUND, exc)
                 return
             await _send(
                 websocket,

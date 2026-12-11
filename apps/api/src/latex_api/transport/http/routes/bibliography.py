@@ -52,7 +52,7 @@ def _warning(w: IndexWarning) -> dto.BibWarning:
     "/projects/{projectId}/bibliography",
     operation_id="getBibliography",
     response_model=dto.BibliographyIndex,
-    responses=problem_responses(401, 403, 404, 422, 503),
+    responses=problem_responses(403, 404, 422, 503),
 )
 def get_bibliography(
     project_id: ProjectId,

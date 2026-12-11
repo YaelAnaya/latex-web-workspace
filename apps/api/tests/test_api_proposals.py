@@ -6,9 +6,11 @@ import difflib
 import json
 from datetime import UTC, datetime, timedelta
 from pathlib import Path
+from uuid import uuid4
 
 import pytest
-from api_helpers import assert_problem, bearer
+from api_helpers import CLI, assert_problem
+from api_helpers import mcp as mcp_headers
 from fastapi.testclient import TestClient
 from files_helpers import bus_events, purl, register_thesis, sha
 from sqlalchemy import select, update
@@ -27,8 +29,8 @@ def settings(settings):
 
 
 @pytest.fixture
-def thesis(client, admin_token, workspace: Path) -> dict:
-    return register_thesis(client, admin_token, workspace)
+def thesis(client, workspace: Path) -> dict:
+    return register_thesis(client, workspace)
 
 
 @pytest.fixture
@@ -44,15 +46,15 @@ def doc(root: Path) -> Path:
 
 
 @pytest.fixture
-def mcp(make_token, thesis) -> dict[str, str]:
-    scopes = ["project:read", "patches:propose", "patches:apply"]
-    return bearer(make_token(kind="mcp", scopes=scopes, project_id=thesis["id"]))
+def mcp() -> dict[str, str]:
+    """The agent that proposes and applies (one ``latexws-mcp`` process)."""
+    return mcp_headers(label="agent")
 
 
 @pytest.fixture
-def human(make_token) -> dict[str, str]:
-    """A human CLI reviewer (not the proposer)."""
-    return bearer(make_token(kind="cli", scopes=["project:read", "files:write"]))
+def human() -> dict[str, str]:
+    """A human CLI reviewer (a different client key than the proposing agent)."""
+    return dict(CLI)
 
 
 def udiff(old: str, new: str, path: str = "doc.tex") -> str:
@@ -84,6 +86,13 @@ def propose(client, pid, headers, *, diff=None, path="doc.tex", base=None, key="
 def approve(client, pid, prop, headers, **override):
     body = {"digest": prop["digest"], "baseHash": prop["baseHash"], **override}
     return client.post(purl(pid, f"proposals/{prop['id']}/approve"), json=body, headers=headers)
+
+
+def reject(client, pid, prop, headers):
+    return client.post(
+        purl(pid, f"proposals/{prop['id']}/reject"),
+        headers={**headers, "Content-Type": "application/json"},
+    )
 
 
 def apply_(client, pid, prop, headers, digest=None):
@@ -128,7 +137,8 @@ def test_propose_approve_apply_happy_path(client, thesis, doc, mcp, human) -> No
     prop = r.json()
     assert prop["status"] == "pending"
     assert prop["path"] == "doc.tex"
-    assert prop["proposerKind"] == "mcp"
+    assert prop["proposerKind"] == "mcp" and prop["proposerLabel"] == "agent"
+    assert prop["approvedByKind"] is None and prop["approvedByLabel"] is None
     assert (prop["additions"], prop["deletions"]) == (1, 1)
     assert prop["unifiedDiff"].startswith("--- a/doc.tex\n+++ b/doc.tex\n@@ -1,5 +1,5 @@\n")
     assert prop["digest"] == proposal_digest(
@@ -142,7 +152,10 @@ def test_propose_approve_apply_happy_path(client, thesis, doc, mcp, human) -> No
 
     a = approve(client, pid, prop, human)
     assert a.status_code == 200, a.text
-    assert a.json()["status"] == "approved" and a.json()["approvedBy"]
+    assert a.json()["status"] == "approved" and a.json()["approvedByKind"] == "cli"
+    assert a.json()["approvedByLabel"] is None
+    assert prop["proposerLabel"] == "agent" and "proposerId" not in prop
+    assert "approvedBy" not in a.json()
 
     done = apply_(client, pid, prop, mcp)
     assert done.status_code == 200, done.text
@@ -187,12 +200,15 @@ def test_events_and_audit_never_carry_content(client, thesis, doc, mcp, human) -
     assert act.status_code == 200, act.text
     page = act.json()
     assert [i["action"] for i in page["items"]] == ["proposal.apply", "proposal.apply.start"]
-    assert page["items"][0]["principalKind"] == "mcp"
+    assert page["items"][0]["clientKind"] == "mcp"
+    assert page["items"][0]["clientLabel"] == "agent"
+    assert "principalKind" not in page["items"][0]
     assert page["nextCursor"]
     nxt = client.get(
         purl(pid, "activity"), params={"limit": 200, "cursor": page["nextCursor"]}, headers=human
     ).json()
     assert nxt["items"][0]["action"] == "proposal.approve"
+    assert nxt["items"][0]["clientKind"] == "cli" and nxt["items"][0]["clientLabel"] is None
     assert "BETA" not in json.dumps(nxt)
     assert_problem(client.get(purl(pid, "activity"), headers=mcp), 403, "HUMAN_REQUIRED")
     bad = client.get(purl(pid, "activity"), params={"cursor": "!!"}, headers=human)
@@ -220,34 +236,84 @@ def test_idempotency_key_required_same_payload_same_proposal(client, thesis, doc
     assert len(events) == 2
 
 
-# --- authorization -----------------------------------------------------------------------
+# --- client rules --------------------------------------------------------------------------
 
 
-def test_mcp_cannot_approve_even_with_every_scope(client, make_token, thesis, doc) -> None:
+def test_idempotency_key_is_scoped_per_client(client, thesis, doc, mcp, human) -> None:
     pid = thesis["id"]
-    scopes = [
-        "project:read", "files:write", "builds:read", "builds:run", "git:read", "git:write",
-        "patches:propose", "patches:apply",
-    ]  # fmt: skip
-    agent = bearer(make_token(kind="mcp", scopes=scopes, project_id=pid))
-    other_agent = bearer(make_token(kind="mcp", scopes=scopes, project_id=pid))
-    prop = propose(client, pid, agent).json()
-    # self-approval and approval by another MCP token: both refused
-    assert_problem(approve(client, pid, prop, agent), 403, "HUMAN_REQUIRED")
+    other_agent = mcp_headers(client_id=str(uuid4()), label="second")
+    diff_a, diff_b = udiff(BASE, EDITED), udiff(BASE, BASE.replace("alpha", "A"))
+    first = propose(client, pid, mcp, key="shared", diff=diff_a)
+    assert first.status_code == 201
+    # the same key from another agent (and from a human) is an independent request
+    second = propose(client, pid, other_agent, key="shared", diff=diff_b)
+    assert second.status_code == 201 and second.json()["id"] != first.json()["id"]
+    third = propose(client, pid, human, key="shared", diff=diff_b)
+    assert third.status_code == 201 and third.json()["id"] not in (
+        first.json()["id"],
+        second.json()["id"],
+    )
+    # each client still replays its own
+    again = propose(client, pid, mcp, key="shared", diff=diff_a)
+    assert again.status_code == 200 and again.json()["id"] == first.json()["id"]
+    assert_problem(propose(client, pid, mcp, key="shared", diff=diff_b), 409)
+
+
+def test_any_client_can_propose_and_mcp_sees_only_its_own(client, browser, thesis, doc, mcp, human):
+    pid = thesis["id"]
+    other_agent = mcp_headers(client_id=str(uuid4()), label="second")
+    mine = propose(client, pid, mcp, key="m").json()
+    theirs = propose(client, pid, other_agent, key="o", diff=udiff(BASE, BASE + "x\n")).json()
+    by_cli = propose(client, pid, human, key="c", diff=udiff(BASE, BASE + "y\n"))
+    by_web = propose(client, pid, browser, key="w", diff=udiff(BASE, BASE + "z\n"))
+    assert by_cli.status_code == 201 and by_cli.json()["proposerKind"] == "cli"
+    assert by_web.status_code == 201 and by_web.json()["proposerKind"] == "web"
+    assert theirs["proposerLabel"] == "second"
+
+    def ids(headers) -> set[str]:
+        r = client.get(purl(pid, "proposals"), headers=headers)
+        assert r.status_code == 200, r.text
+        return {p["id"] for p in r.json()["items"]}
+
+    everything = {mine["id"], theirs["id"], by_cli.json()["id"], by_web.json()["id"]}
+    assert ids(mcp) == {mine["id"]}
+    assert ids(other_agent) == {theirs["id"]}
+    assert ids(human) == everything and ids(browser) == everything
+    # reading another agent's proposal looks like "not found"; humans see every one
+    assert_problem(client.get(purl(pid, f"proposals/{theirs['id']}"), headers=mcp), 404)
+    assert client.get(purl(pid, f"proposals/{theirs['id']}"), headers=human).status_code == 200
+    assert client.get(purl(pid, f"proposals/{mine['id']}"), headers=other_agent).status_code == 404
+
+
+def test_mcp_cannot_approve_or_reject(client, thesis, doc, mcp) -> None:
+    pid = thesis["id"]
+    other_agent = mcp_headers(client_id=str(uuid4()), label="second")
+    prop = propose(client, pid, mcp).json()
+    # self-approval and approval by another agent: both refused (self-declared, best effort)
+    assert_problem(approve(client, pid, prop, mcp), 403, "HUMAN_REQUIRED")
     assert_problem(approve(client, pid, prop, other_agent), 403, "HUMAN_REQUIRED")
-    rej = client.post(purl(pid, f"proposals/{prop['id']}/reject"), headers=agent)
-    assert_problem(rej, 403, "HUMAN_REQUIRED")
-    got = client.get(purl(pid, f"proposals/{prop['id']}"), headers=agent).json()
+    assert_problem(reject(client, pid, prop, mcp), 403, "HUMAN_REQUIRED")
+    got = client.get(purl(pid, f"proposals/{prop['id']}"), headers=mcp).json()
     assert got["status"] == "pending"
     denied = [r for r in audit_rows(client, pid) if r["outcome"] == "denied"]
     assert {r["action"] for r in denied} >= {"proposal.approve", "proposal.reject"}
 
 
-def test_human_proposer_cannot_self_approve(client, make_token, thesis, doc) -> None:
+def test_human_proposer_cannot_self_approve(client, browser, thesis, doc) -> None:
     pid = thesis["id"]
-    cli = bearer(make_token(kind="cli", scopes=["project:read", "files:write", "patches:propose"]))
-    prop = propose(client, pid, cli).json()
-    assert_problem(approve(client, pid, prop, cli), 403, "SELF_APPROVAL_FORBIDDEN")
+    prop = propose(client, pid, CLI).json()
+    assert prop["proposerKind"] == "cli"
+    assert_problem(approve(client, pid, prop, CLI), 403, "SELF_APPROVAL_FORBIDDEN")
+    # the client key is the declared client id, else the kind: a web reviewer is a different key
+    assert approve(client, pid, prop, browser).status_code == 200
+    web_prop = propose(client, pid, browser, key="w", diff=udiff(BASE, BASE + "x\n")).json()
+    assert_problem(approve(client, pid, web_prop, browser), 403, "SELF_APPROVAL_FORBIDDEN")
+    # two CLI processes with distinct client ids are distinct keys
+    first = {**CLI, "X-Latexws-Client-Id": str(uuid4())}
+    second = {**CLI, "X-Latexws-Client-Id": str(uuid4())}
+    third = propose(client, pid, first, key="x", diff=udiff(BASE, BASE + "y\n")).json()
+    assert_problem(approve(client, pid, third, first), 403, "SELF_APPROVAL_FORBIDDEN")
+    assert approve(client, pid, third, second).status_code == 200
 
 
 def test_browser_can_approve_and_reject(client, browser, thesis, doc, mcp) -> None:
@@ -255,8 +321,9 @@ def test_browser_can_approve_and_reject(client, browser, thesis, doc, mcp) -> No
     prop = propose(client, pid, mcp, key="a").json()
     r = approve(client, pid, prop, browser)
     assert r.status_code == 200, r.text
+    assert r.json()["approvedByKind"] == "web" and r.json()["approvedByLabel"] is None
     other = propose(client, pid, mcp, key="b", diff=udiff(BASE, BASE + "x\n")).json()
-    rej = client.post(purl(pid, f"proposals/{other['id']}/reject"), headers=browser)
+    rej = reject(client, pid, other, browser)
     assert rej.status_code == 200 and rej.json()["status"] == "rejected"
     assert rej.json()["unifiedDiff"] is None and rej.json()["additions"] is None  # purged
     with client.app.state.container.engine.connect() as conn:
@@ -267,50 +334,27 @@ def test_browser_can_approve_and_reject(client, browser, thesis, doc, mcp) -> No
     assert_problem(approve(client, pid, other, browser), 409, "PROPOSAL_NOT_PENDING")
 
 
-def test_apply_by_a_different_principal_forbidden(client, make_token, thesis, doc, mcp, human):
+def test_apply_by_a_different_client_forbidden(client, thesis, doc, mcp, human):
     pid = thesis["id"]
     prop = approved(client, pid, mcp, human)
-    scopes = ["project:read", "patches:propose", "patches:apply"]
-    other = bearer(make_token(kind="mcp", scopes=scopes, project_id=pid))
-    assert_problem(apply_(client, pid, prop, other), 403, "PROPOSAL_PRINCIPAL_MISMATCH")
-    # the other agent cannot even see it; a human with files:write but no patches:apply neither
+    other = mcp_headers(client_id=str(uuid4()), label="second")
+    assert_problem(apply_(client, pid, prop, other), 403, "PROPOSAL_CLIENT_MISMATCH")
+    # the other agent cannot even see it; the human reviewer is not the proposer either
     assert_problem(client.get(purl(pid, f"proposals/{prop['id']}"), headers=other), 404)
-    assert_problem(apply_(client, pid, prop, human), 403, "SCOPE_MISSING")
+    assert_problem(apply_(client, pid, prop, human), 403, "PROPOSAL_CLIENT_MISMATCH")
     assert client.get(purl(pid, "proposals"), headers=other).json()["items"] == []
     assert doc.read_bytes() == BASE.encode()
+    # the proposing agent (same client id) still can
+    assert apply_(client, pid, prop, mcp).status_code == 200
 
 
-def test_scopes_and_project_binding(client, make_token, thesis, doc, admin_token, workspace):
+def test_proposal_ids_are_project_scoped(client, thesis, doc, workspace, mcp):
     pid = thesis["id"]
-    read_only = bearer(make_token(kind="mcp", scopes=["project:read"], project_id=pid))
-    assert_problem(propose(client, pid, read_only), 403, "SCOPE_MISSING")
-    assert_problem(client.get(purl(pid, "proposals"), headers=read_only), 403, "SCOPE_MISSING")
-    other = register_thesis(client, admin_token, workspace, name="other")
-    scopes = ["project:read", "patches:propose", "patches:apply"]
-    bound = bearer(make_token(kind="mcp", scopes=scopes, project_id=other["id"]))
-    assert_problem(propose(client, pid, bound), 403, "PROJECT_OUT_OF_SCOPE")
-    assert_problem(client.get(purl(pid, "proposals"), headers=bound), 403, "PROJECT_OUT_OF_SCOPE")
-    assert_problem(client.get(purl(pid, "activity"), headers=bound), 403)
-    # a proposal id from another project is not found there
-    mine = propose(client, pid, bearer(make_token(kind="mcp", scopes=scopes, project_id=pid)))
-    r = client.get(purl(other["id"], f"proposals/{mine.json()['id']}"), headers=bearer(admin_token))
+    other = register_thesis(client, workspace, name="other")
+    mine = propose(client, pid, mcp)
+    r = client.get(purl(other["id"], f"proposals/{mine.json()['id']}"), headers=CLI)
     assert_problem(r, 404, "PROPOSAL_NOT_FOUND")
-    assert_problem(client.get(purl(pid, "proposals")), 401)
-
-
-def test_revoked_token_cannot_apply(client, admin_token, make_token, thesis, doc, human) -> None:
-    pid = thesis["id"]
-    scopes = ["project:read", "patches:propose", "patches:apply"]
-    token = make_token(kind="mcp", scopes=scopes, project_id=pid)
-    prop = approved(client, pid, bearer(token), human)
-    tokens = client.get("/api/v1/tokens", headers=bearer(admin_token)).json()["items"]
-    tid = next(x["id"] for x in tokens if x["id"] == prop["proposerId"])
-    assert client.delete(f"/api/v1/tokens/{tid}", headers=bearer(admin_token)).status_code in (
-        200,
-        204,
-    )
-    assert_problem(apply_(client, pid, prop, bearer(token)), 401)
-    assert doc.read_bytes() == BASE.encode()
+    assert client.get(purl(other["id"], "proposals"), headers=CLI).json()["items"] == []
 
 
 # --- apply preconditions -----------------------------------------------------------------
@@ -369,7 +413,7 @@ def test_dirty_buffer_and_draft_block_apply(client, browser, thesis, doc, mcp, h
     )
     r = client.delete(
         purl(pid, "drafts"), params={"path": "doc.tex", "generation": gen, "bufferVersion": 1},
-        headers=browser,
+        headers={**browser, "Content-Type": "application/json"},
     )  # fmt: skip
     assert r.status_code in (200, 204), r.text
     assert apply_(client, pid, prop, mcp).status_code == 200

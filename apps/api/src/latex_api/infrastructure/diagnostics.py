@@ -1,4 +1,7 @@
-"""Doctor probes: database, directories, workspace mount, bootstrap secret, worker heartbeat."""
+"""Doctor probes: database, directories, workspace mount, worker heartbeat, toolchain.
+
+``GET /doctor`` is public (ADR-0006): details are short statuses, never secrets or host paths.
+"""
 
 from __future__ import annotations
 
@@ -14,7 +17,6 @@ from typing import Any
 from sqlalchemy import Engine, text
 
 from .db import migrate
-from .security.bootstrap import FileBootstrapSecret
 
 HEARTBEAT_STALE_SECONDS = 15
 MAX_HEARTBEAT_BYTES = 64 * 1024
@@ -32,7 +34,6 @@ class DoctorProbe:
         requests_dir: Path,
         results_dir: Path,
         workspace_dir: Path,
-        bootstrap: FileBootstrapSecret,
         texlab_path: Path | None,
         now: Callable[[], datetime] = lambda: datetime.now(UTC),
     ) -> None:
@@ -44,7 +45,6 @@ class DoctorProbe:
         }
         self._results = results_dir
         self._workspace = workspace_dir
-        self._bootstrap = bootstrap
         self._texlab = texlab_path
         self._now = now
         # Set by the composition root: TexLab version (``--version``) and supervisor state.
@@ -65,7 +65,6 @@ class DoctorProbe:
         checks += [self._writable(name, path) for name, path in self._dirs.items()]
         checks.append(self._readable("results_dir", self._results))
         checks.append(self._workspace_check())
-        checks.append(self._bootstrap_check())
         heartbeat = self._read_heartbeat()
         checks.append(self._worker_check(heartbeat))
         checks.append(self._toolchain_check(heartbeat))
@@ -123,13 +122,6 @@ class DoctorProbe:
         if stat.S_ISLNK(st.st_mode):
             return ("workspace", "ok", "present (configured path is a symlink)")
         return ("workspace", "ok", "present and writable")
-
-    def _bootstrap_check(self) -> Check:
-        if self._bootstrap.read() is None:
-            return ("bootstrap_secret", "warn", "missing or invalid; bootstrap disabled")
-        if self._bootstrap.permissions_too_open():
-            return ("bootstrap_secret", "warn", "file is readable by group/others")
-        return ("bootstrap_secret", "ok", "present")
 
     def _read_heartbeat(self) -> dict[str, Any] | None:
         path = self._results / "_worker" / "heartbeat.json"

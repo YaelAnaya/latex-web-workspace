@@ -2,23 +2,21 @@
 
 ## 1. Integration principle
 
-The application has a single API. `latexws` is the human/automatable CLI, `latexws-mcp` is the adapter for agents. They share the `python-client` package, not domain/DB nor direct TeX execution. MCP uses the official Python SDK (compatible pin in M0), stdio transport; do not offer a public HTTP MCP in the MVP. Streamable HTTP may be added later with authentication and specific origin validation; no legacy SSE. The stdio process writes exclusively JSON-RPC to stdout, logs to stderr.
+The application has a single API. `latexws` is the human/automatable CLI, `latexws-mcp` is the adapter for agents. They share the `python-client` package, not domain/DB nor direct TeX execution. MCP uses the official Python SDK (compatible pin in M0), stdio transport; do not offer a public HTTP MCP in the MVP. Streamable HTTP may be added later only with a new access-model ADR (the API has no authentication, see [ADR-0006](adr/ADR-0006-local-no-auth.md)); no legacy SSE. The stdio process writes exclusively JSON-RPC to stdout, logs to stderr.
 
 ## 2. Proposed CLI (Typer/Rich)
 
 | Command | Behavior |
 |---|---|
-| `instance init / up / down / status` | bootstrap and Docker Compose host; confirmation when stopping; never `down -v` by default |
-| `doctor` | API, worker, TeX, TexLab, Git, mounts, version and auth |
-| `login / logout` | local profile, tokens and browser code; do not print token in logs |
+| `instance init / up / down / status` | Docker Compose host (`init` records the workspace and install dirs, creates no secret); confirmation when stopping; never `down -v` by default |
+| `doctor` | API, worker, TeX, TexLab, Git, mounts and version |
 | `project list / create / open / info / trust` | register/create in shared root, trust only explicit human |
 | `file list / read / write / mkdir / rename / delete` | relative paths; write `--if-match` or `--create`, confirm delete |
 | `build start / status / cancel / logs` | `--wait`, `--saved-only`, `--follow`, timeout and engine allowlist |
 | `pdf download` | artifact id/latest, `--output` host, no overwrite unless `--force` |
 | `diagnostics list` | filter source/build/path, location and stale |
-| `git status / diff / log / init / stage / unstage / commit` | local, scope, revisions, no remotes |
-| `token create / list / revoke` | project-scoped token, TTL, read-only default for MCP |
-| `profile add / list / remove` | `add NAME --token-stdin`: store an existing token (stdin only, validated through `/auth/session`, 0600/keyring, no secret printed); see MCP_CLIENTS.md |
+| `git status / diff / log / init / stage / unstage / commit` | local, trusted projects, revisions, no remotes |
+| `profile add / list / remove` | a profile is a base URL plus an optional default project; no secrets are stored; see MCP_CLIENTS.md |
 | `proposal list / show / approve / reject` | exact human review with digest and diff |
 | `mcp serve` | host alias to the stdio process; requires MCP extra |
 
@@ -33,66 +31,73 @@ latexws build start --project thesis --wait --json
 latexws build logs --project thesis --build "$BUILD_ID" --follow
 latexws pdf download --project thesis --output ./thesis.pdf
 latexws diagnostics list --project thesis --json
-latexws token create --kind mcp --project thesis --scope project:read --scope builds:read --ttl 7d --profile thesis-agent
+latexws proposal list --project thesis
+latexws proposal approve --project thesis --proposal "$PROPOSAL_ID"   # human review step; see section 3
 ```
 
-`--project` accepts UUID or unambiguous alias, resolved via API; `--json` returns one object per command (NDJSON only `--follow --json`); logs/progress to stderr; `--quiet`, `--no-color`, `--timeout`, `--profile`. Exit codes: 0 success, 1 generic failure, 2 usage, 3 auth, 4 missing, 5 conflict, 6 build failed, 7 timeout/canceled, 8 service unavailable. `--wait` returns terminal exit; `start` async returns acceptance and build_id. Ctrl+C leaves the job alive unless `--cancel-on-interrupt`. Client retries only idempotent operations; no auto apply on 412.
+`--project` accepts UUID or unambiguous alias, resolved via API; `--json` returns one object per command (NDJSON only `--follow --json`); logs/progress to stderr; `--quiet`, `--no-color`, `--timeout`, `--profile`. Exit codes: 0 success, 1 generic failure, 2 usage, 3 forbidden (403: `CROSS_ORIGIN_FORBIDDEN`, `HUMAN_REQUIRED`, ...; never "not logged in"), 4 missing, 5 conflict, 6 build failed, 7 timeout/canceled, 8 service unavailable. `--wait` returns terminal exit; `start` async returns acceptance and build_id. Ctrl+C leaves the job alive unless `--cancel-on-interrupt`. Client retries only idempotent operations; no auto apply on 412.
 
-Profiles in `~/.config/latexws/` or the XDG/OS-equivalent directory, loopback base URL by default, token stored in keyring if available or in a protected file 0600/ACL; do not include it in shared commands or repo. API version check before mutating. CLI lifecycle uses fixed-argv subprocess and explicit installation `cwd`; do not invoke Docker from API or MCP. `doctor` does not print secrets.
+The CLI sends `X-Latexws-Client: cli`; there is no login and no credential store. Profiles in `~/.config/latexws/` or the XDG/OS-equivalent directory hold only a loopback base URL (default `http://127.0.0.1:8080`) and an optional default project. API version check before mutating. CLI lifecycle uses fixed-argv subprocess and explicit installation `cwd`; do not invoke Docker from API or MCP. `doctor` is also a public API endpoint and shows no secrets.
 
 ## 3. MCP resources/tools
 
-| Tool | Minimum parameters | Scope / effect |
-|---|---|---|
-| `get_project` | project_id | project:read, metadata |
-| `list_files` | project_id, parent, cursor | project:read |
-| `read_file` | project_id, path | project:read, text/baseHash |
-| `get_diagnostics` | project_id, build_id?, path? | project:read; filter build scope |
-| `get_bibliography` | project_id, query?, cursor? | project:read |
-| `get_build` | project_id, build_id | builds:read |
-| `get_build_logs` | project_id, build_id, offset, limit | builds:read, bounded |
-| `get_pdf_metadata` | project_id, artifact_id? | builds:read, no raw large PDF |
-| `propose_patch` | project_id, path, base_hash, unified_diff, idempotency_key | patches:propose, no file mutation |
-| `get_proposal` | project_id, proposal_id | proposer scope |
-| `apply_patch` | project_id, proposal_id, patch_digest | patches:apply, approved only |
-| `start_build` | project_id, idempotency_key | builds:run + human trust |
-| `cancel_build` | project_id, build_id | builds:run + trust |
-| `get_git_status` | project_id | git:read + trust |
+Launch: `latexws-mcp --project <id|name> [--allow-propose] [--allow-apply] [--allow-build] [--allow-git-read] [--label NAME] [--base-url URL] [--profile NAME] [--transport stdio]`. `--project` is required: the adapter is bound to one project and no tool takes a `project_id` argument. Safety lives in the adapter, not in credentials ([ADR-0006](adr/ADR-0006-local-no-auth.md)): there is no token or scope; tools that are not allowed are not even listed.
 
-Resource templates `latexws://projects/{projectId}/files/{encodedPath}`, `.../diagnostics`, `.../builds/{buildId}`; dynamic list/pagination; same scopes, no bypass; use read tools for large files. Optional prompts `review_latex_errors`, `review_document_patch`: guide review, do not order command execution or replace approval. Do not expose `exec`, direct file write, arbitrary fetch, Git commit or trust change. Tools announce readOnly/destructive annotations according to real effect (hints are not authorization control). Structured results with status, data, error code and retryable; mark content as untrusted. Limit response to 64 KiB or paginate; never dump secrets or unsaved buffers.
+| Tool | Minimum parameters | Enabled by / effect |
+|---|---|---|
+| `get_project` | - | default (read-only), metadata |
+| `list_files` | parent, cursor | default |
+| `read_file` | path | default, text/baseHash |
+| `get_diagnostics` | build_id?, path? | default |
+| `get_bibliography` | query?, cursor? | default |
+| `get_build` | build_id | default |
+| `get_build_logs` | build_id, offset, limit | default, bounded |
+| `get_pdf_metadata` | artifact_id? | default, no raw large PDF |
+| `propose_patch` | path, base_hash, unified_diff, idempotency_key | `--allow-propose`, no file mutation |
+| `get_proposal` | proposal_id | `--allow-propose` |
+| `apply_patch` | proposal_id, patch_digest | `--allow-apply` (requires `--allow-propose`), approved only |
+| `start_build` | idempotency_key | `--allow-build`, project must be trusted by a human |
+| `cancel_build` | build_id | `--allow-build` |
+| `get_git_status` | - | `--allow-git-read`, trusted project |
+
+Capability to tool mapping: default = read-only tools (first eight); `--allow-propose` adds `propose_patch`, `get_proposal`; `--allow-apply` adds `apply_patch`; `--allow-build` adds `start_build`, `cancel_build`; `--allow-git-read` adds `get_git_status`. There is no approve, reject, trust, write, commit or exec tool, ever; approval happens only in the web UI or with `latexws proposal approve`.
+
+The adapter sends `X-Latexws-Client: mcp`, `X-Latexws-Client-Id: <random UUID generated per process>` and `X-Latexws-Client-Label: <--label or "latexws-mcp">`. The client id scopes idempotency keys and proposal ownership: a proposal can only be applied by the process that proposed it, and an `mcp` client only lists its own proposals. The event WebSocket requires a browser `Origin`, so the adapter polls REST.
+
+Resource templates `latexws://projects/{projectId}/files/{encodedPath}`, `.../diagnostics`, `.../builds/{buildId}` (restricted to the bound project); dynamic list/pagination; use read tools for large files. Optional prompts `review_latex_errors`, `review_document_patch`: guide review, do not order command execution or replace approval. Do not expose `exec`, direct file write, arbitrary fetch, Git commit or trust change. Tools announce readOnly/destructive annotations according to real effect (hints are not authorization control). Structured results with status, data, error code and retryable; mark content as untrusted. Limit response to 64 KiB or paginate; never dump secrets or unsaved buffers.
 
 ### Patch process
 
-1. Agent reads saved version and base hash; proposes a unified diff of a single existing file, without fuzz or binaries.
-2. API validates scope, path, hash and format, saves proposal/digest with 15 min TTL and notifies UI.
-3. Human reviews exact diff, path and actor; approves digest/baseHash (or rejects). Self-approval by the agent is not allowed, nor using an MCP token on the approval endpoint.
-4. Agent checks status; calls apply with approved digest, scope and same principal; if there is a dirty draft, different hash, TTL, revocation or proposal modification, 409/403 without writing. Apply CAS atomically; `document.changed` event and audit.
-5. User with clean tab sees the update; dirty is not overwritten. Agent may start a build with independent scope and trust; obtains diagnostics and proposes another iteration with new approval.
+1. Agent reads saved version and base hash; proposes a unified diff of a single existing file, without fuzz or binaries (`--allow-propose`).
+2. API validates path, hash and format, saves proposal/digest with 15 min TTL, records the proposer client (kind, label, id) and notifies UI.
+3. Human reviews exact diff, path and proposing client; approves digest/baseHash (or rejects) in the web UI or with `latexws proposal approve`. The API refuses approval from a caller declaring `mcp` (`HUMAN_REQUIRED`) or with the proposer's own client key (`SELF_APPROVAL_FORBIDDEN`).
+4. Agent checks status; calls apply (`--allow-apply`) with the approved digest from the same client id; if there is a dirty draft, different hash, TTL or proposal modification, 409/403 without writing (`PROPOSAL_CLIENT_MISMATCH` for another client). Apply CAS atomically; `document.changed` event with origin `mcp` and audit.
+5. User with clean tab sees the update; dirty is not overwritten. Agent may start a build (`--allow-build`) if a human trusted the project; obtains diagnostics and proposes another iteration with new approval.
 
-There is no batch approval, multi-file patches or arbitrary commands. An agent without scopes cannot self-elevate privileges. If the agent has direct host access through other tools, this MCP does not restrict it; the policy applies to operations of this app. Logs/sources may contain prompt injection; treat as data.
+There is no batch approval, multi-file patches or arbitrary commands. Honest limitation: the MCP flags constrain the agent's tool surface, not the machine. An agent with shell access can call the HTTP API directly, exactly as it can edit files on disk; the API's `HUMAN_REQUIRED` and proposal client checks rely on self-declared headers and are guard rails, not a boundary. Logs/sources may contain prompt injection; treat as data.
 
 ### Example client configuration
 
-Illustrative format for clients that support `mcpServers` configuration (adapt to client/version and validate during M0):
+Illustrative format for clients that support `mcpServers` configuration (adapt to client/version and validate during M0). Details per client are in [MCP_CLIENTS.md](MCP_CLIENTS.md):
 
 ```json
 {
   "mcpServers": {
     "latex-workspace": {
       "command": "latexws-mcp",
-      "args": ["--profile", "thesis-agent", "--transport", "stdio"]
+      "args": ["--project", "thesis", "--allow-propose", "--transport", "stdio"]
     }
   }
 }
 ```
 
-For Codex/Claude Code, use their stdio registration mechanism with an absolute executable if PATH differs, `--profile` not a literal secret. Test discovery, resource read, tools call, permissions and stdout framing. Do not claim the generic configuration applies identically to all clients. The MCP profile token is never admin; do not unnecessarily inherit API keys from other processes. Logs redacted; connection errors are not confused with MCP results.
+For Codex/Claude Code, use their stdio registration mechanism with an absolute executable if PATH differs. No token or secret is involved. Test discovery, resource read, tools call and stdout framing. Do not claim the generic configuration applies identically to all clients. Logs redacted; connection errors are not confused with MCP results.
 
 ## 4. Tests and acceptance
 
 - API contract parity: CLI and MCP read same ETag, build_id, diagnostics, errors; integration with real API and SQLite.
-- MCP handshake/list/tools/read, schema and error propagation via SDK client; real smoke test in Codex/Claude Code with documented version; revocation/expiry and tool disabled.
-- Negative tests: project out of scope, path traversal, direct access to PUT with MCP token, digest replay, altered diff, dirty buffer, stale baseHash, approval from agent, sensitive logs, oversized patch.
-- CLI: exit codes, parseable JSON/NDJSON, no colors in JSON mode, Ctrl+C and timeouts, invalid profile, `--help`, Unicode paths, clean installation on host.
+- MCP handshake/list/tools/read, schema and error propagation via SDK client; real smoke test in Codex/Claude Code with documented version; tools not allowed by `--allow-*` are not listed.
+- Negative tests: path traversal, PUT or approve declared as `mcp` (`HUMAN_REQUIRED`), cross-origin and rebinding requests, digest replay, altered diff, dirty buffer, stale baseHash, apply from another client id, sensitive logs, oversized patch.
+- CLI: exit codes, parseable JSON/NDJSON, no colors in JSON mode, Ctrl+C and timeouts, invalid profile, 403 mapped to exit code 3, `--help`, Unicode paths, clean installation on host.
 
 Reference: [MCP Python SDK](https://py.sdk.modelcontextprotocol.io/), [MCP specification](https://modelcontextprotocol.io/specification/), [Typer](https://typer.tiangolo.com/).

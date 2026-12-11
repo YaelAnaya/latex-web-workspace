@@ -19,7 +19,7 @@ ProjectId = Annotated[uuid.UUID, Path(alias="projectId")]
     "/workspace/directories",
     operation_id="listWorkspaceDirectories",
     response_model=dto.WorkspaceDirectoryList,
-    responses=problem_responses(401, 403, 404, 422, 503),
+    responses=problem_responses(403, 404, 422, 503),
 )
 def list_workspace_directories(
     request: Request,
@@ -48,7 +48,7 @@ def list_workspace_directories(
     "/projects",
     operation_id="listProjects",
     response_model=dto.ProjectList,
-    responses=problem_responses(401, 403, 422),
+    responses=problem_responses(403, 422),
 )
 def list_projects(
     request: Request,
@@ -56,7 +56,7 @@ def list_projects(
     cursor: Annotated[str | None, Query(max_length=2048)] = None,
     limit: Annotated[int, Query(ge=1, le=200)] = 50,
 ) -> dto.ProjectList:
-    """Registered projects. A project-bound token sees only its project."""
+    """Registered projects."""
     views, next_cursor = get_container(request).projects.list_projects(
         ctx, cursor=cursor, limit=limit
     )
@@ -68,7 +68,7 @@ def list_projects(
     operation_id="createProject",
     status_code=status.HTTP_201_CREATED,
     response_model=dto.Project,
-    responses=problem_responses(401, 403, 404, 409, 422, 503),
+    responses=problem_responses(403, 404, 409, 422, 503),
 )
 def create_project(body: dto.ProjectCreateRequest, request: Request, ctx: Ctx) -> dto.Project:
     """Register an existing directory, or create one from a template (new or empty dir)."""
@@ -85,7 +85,7 @@ def create_project(body: dto.ProjectCreateRequest, request: Request, ctx: Ctx) -
     "/projects/{projectId}",
     operation_id="getProject",
     response_model=dto.Project,
-    responses=problem_responses(401, 403, 404),
+    responses=problem_responses(403, 404),
 )
 def get_project(project_id: ProjectId, request: Request, ctx: Ctx) -> dto.Project:
     return project_dto(get_container(request).projects.get_project(ctx, str(project_id)))
@@ -95,7 +95,7 @@ def get_project(project_id: ProjectId, request: Request, ctx: Ctx) -> dto.Projec
     "/projects/{projectId}/settings",
     operation_id="updateProjectSettings",
     response_model=dto.Project,
-    responses=problem_responses(401, 403, 404, 422),
+    responses=problem_responses(403, 404, 422),
 )
 def update_project_settings(
     project_id: ProjectId, body: dto.ProjectSettingsPatch, request: Request, ctx: Ctx
@@ -110,12 +110,12 @@ def update_project_settings(
     "/projects/{projectId}/trust",
     operation_id="setProjectTrust",
     response_model=dto.Project,
-    responses=problem_responses(401, 403, 404, 422),
+    responses=problem_responses(403, 404, 422),
 )
 def set_project_trust(
     project_id: ProjectId, body: dto.ProjectTrustRequest, request: Request, ctx: Ctx
 ) -> dto.Project:
-    """Admin human only. Trust gates builds, LSP and Git (later milestones)."""
+    """Web UI or CLI only (an explicit human action). Trust gates builds, LSP and Git."""
     view = get_container(request).projects.set_trust(ctx, str(project_id), body.trusted)
     return project_dto(view)
 
@@ -125,7 +125,7 @@ def set_project_trust(
     operation_id="deleteProject",
     status_code=status.HTTP_204_NO_CONTENT,
     response_class=Response,
-    responses=problem_responses(401, 403, 404),
+    responses=problem_responses(403, 404),
 )
 def delete_project(project_id: ProjectId, request: Request, ctx: Ctx) -> Response:
     """Unregister the project. Files on disk are never deleted."""

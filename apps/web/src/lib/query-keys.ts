@@ -4,7 +4,6 @@
  */
 export const queryKeys = {
   health: () => ['health'] as const,
-  session: () => ['auth', 'session'] as const,
   projects: {
     all: () => ['projects'] as const,
     list: () => ['projects', 'list'] as const,
@@ -12,7 +11,6 @@ export const queryKeys = {
   },
   directories: (parent: string) => ['workspace', 'directories', parent] as const,
   gitIdentity: () => ['git', 'identity'] as const,
-  tokens: () => ['tokens'] as const,
   project: (projectId: string) => ({
     files: (parent: string) => ['projects', projectId, 'files', parent] as const,
     document: (path: string) => ['projects', projectId, 'document', path] as const,

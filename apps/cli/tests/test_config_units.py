@@ -1,7 +1,8 @@
-"""Unit tests for pure helpers: TTLs, env files, redaction, profile store, paths."""
+"""Unit tests for pure helpers: env files, profile store, paths."""
 
 from __future__ import annotations
 
+import json
 import os
 import stat
 from pathlib import Path
@@ -9,19 +10,7 @@ from pathlib import Path
 import pytest
 
 from latex_cli import config
-from latex_cli.commands.tokens import parse_ttl
-from latex_cli.exit_codes import CliError, ExitCode
-from latex_cli.output import dumps, redact
-
-
-def test_parse_ttl() -> None:
-    assert parse_ttl("7d") == 7 * 86400
-    assert parse_ttl("12h") == 43200 and parse_ttl("90m") == 5400 and parse_ttl("3600") == 3600
-    assert parse_ttl("1w") == 604800 and parse_ttl(" 2D ") == 172800
-    for bad in ("", "d", "-5d", "1.5d", "10y", "59s", "366d"):
-        with pytest.raises(CliError) as info:
-            parse_ttl(bad)
-        assert info.value.exit_code == ExitCode.USAGE
+from latex_cli.exit_codes import CliError
 
 
 def test_config_dir_honours_xdg(monkeypatch: pytest.MonkeyPatch, tmp_path: Path) -> None:
@@ -65,21 +54,87 @@ def test_write_private_is_atomic_and_0600(tmp_path: Path) -> None:
     assert stat.S_IMODE(target.stat().st_mode) == 0o600
 
 
-def test_profile_store_roundtrip(tmp_path: Path, monkeypatch: pytest.MonkeyPatch) -> None:
-    monkeypatch.setenv("LATEXWS_NO_KEYRING", "1")
+def test_profile_has_only_name_url_and_default_project() -> None:
+    assert [f for f in config.Profile.__dataclass_fields__] == ["name", "base_url", "project_id"]
+    assert config.Profile("a").to_json() == {"baseUrl": config.DEFAULT_BASE_URL}
+    profile = config.Profile("a", "http://127.0.0.1:1", "11111111-1111-4111-8111-111111111111")
+    assert profile.to_json() == {
+        "baseUrl": "http://127.0.0.1:1",
+        "projectId": "11111111-1111-4111-8111-111111111111",
+    }
+
+
+def test_profile_from_json_ignores_unknown_and_removed_keys() -> None:
+    loaded = config.Profile.from_json(
+        "old",
+        {
+            "baseUrl": "http://127.0.0.1:1",
+            "projectId": "p",
+            "tokenStorage": "keyring",
+            "scopes": ["admin"],
+            "principalId": "x",
+            "label": "l",
+            "kind": "cli",
+            "expiresAt": "2030-01-01",
+            "instance": "default",
+            "somethingNew": 1,
+        },
+    )
+    assert loaded == config.Profile("old", "http://127.0.0.1:1", "p")
+
+
+def test_profile_store_roundtrip(tmp_path: Path) -> None:
     store = config.ProfileStore(tmp_path)
     assert store.get("default") is None and store.names() == []
-    store.put(
-        config.Profile("agent", "http://127.0.0.1:1", "file", scopes=["project:read"]),
-        make_default=True,
-    )
-    assert store.default_name() == "agent"
-    assert store.set_token("agent", "lws_secret") == "file"
-    assert store.get_token("agent", "file") == "lws_secret"
-    loaded = store.get("agent")
-    assert loaded is not None and loaded.scopes == ["project:read"]
+    assert store.default_name() == config.DEFAULT_PROFILE
+    store.put(config.Profile("agent", "http://127.0.0.1:1", "proj"), make_default=True)
+    store.put(config.Profile("other", "http://127.0.0.1:2"))
+    assert store.default_name() == "agent" and store.names() == ["agent", "other"]
+    assert store.get("agent") == config.Profile("agent", "http://127.0.0.1:1", "proj")
+    on_disk = json.loads((tmp_path / "config.json").read_text())
+    assert on_disk["profiles"]["other"] == {"baseUrl": "http://127.0.0.1:2"}
     store.delete("agent")
-    assert store.get("agent") is None and store.get_token("agent") is None
+    assert store.get("agent") is None and store.default_name() == config.DEFAULT_PROFILE
+    assert not hasattr(store, "get_token") and not hasattr(store, "set_token")
+
+
+def test_profile_store_drops_removed_keys_on_rewrite_and_deletes_legacy_token_file(
+    tmp_path: Path,
+) -> None:
+    (tmp_path / "credentials").mkdir()
+    legacy = tmp_path / "credentials" / "old.token"
+    legacy.write_text("lws_whatever\n")
+    (tmp_path / "config.json").write_text(
+        json.dumps(
+            {
+                "version": 1,
+                "defaultProfile": "old",
+                "profiles": {"old": {"baseUrl": "http://127.0.0.1:1", "tokenStorage": "file"}},
+            }
+        )
+    )
+    store = config.ProfileStore(tmp_path)
+    assert store.get("old") == config.Profile("old", "http://127.0.0.1:1")  # loads fine
+    store.put(config.Profile("new"))
+    assert json.loads((tmp_path / "config.json").read_text())["profiles"]["old"] == {
+        "baseUrl": "http://127.0.0.1:1"
+    }
+    assert legacy.exists()  # only deleted together with its profile, and never read
+    store.delete("old")
+    assert not legacy.exists()
+
+
+def test_instance_config_has_no_bootstrap_file(tmp_path: Path) -> None:
+    assert "bootstrap_file" not in config.InstanceConfig.__dataclass_fields__
+    directory = config.instance_dir("default", tmp_path)
+    directory.mkdir(parents=True)
+    # an instance.env written by an older version still loads (the extra key is ignored)
+    (directory / "instance.env").write_text(
+        "WORKSPACE_DIR='/w'\nBOOTSTRAP_FILE='/old/secret'\nWEB_PORT='9000'\n"
+        "LATEXWS_INSTALL_DIR='/i'\n"
+    )
+    cfg = config.load_instance("default", tmp_path)
+    assert cfg.web_port == 9000 and cfg.workspace_dir == Path("/w")
 
 
 def test_corrupt_profile_file_is_a_clear_error(tmp_path: Path) -> None:
@@ -88,13 +143,4 @@ def test_corrupt_profile_file_is_a_clear_error(tmp_path: Path) -> None:
     with pytest.raises(CliError) as info:
         store.get("default")
     assert info.value.code == "INVALID_PROFILE"
-
-
-def test_redaction() -> None:
-    token = "lws_" + "A1b2" * 11
-    session = "lwss_" + "x" * 43
-    assert redact(f"token {token} and {session}") == "token [redacted-token] and [redacted-token]"
-    assert "Bearer [redacted]" in redact("Authorization: Bearer abcdefghijklmnop")
-    assert token not in dumps({"message": f"bad {token}"})
-    assert token in dumps({"token": token}, redact_secrets=False)
-    assert redact("plain text lws_ok") == "plain text lws_ok"
+    assert "login" not in (info.value.hint or "")

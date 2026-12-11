@@ -5,7 +5,6 @@ Nothing here mocks the HTTP layer; shared classes live in ``cli_support``.
 
 from __future__ import annotations
 
-import os
 import socket
 import threading
 import time
@@ -15,7 +14,7 @@ from typing import Any
 
 import pytest
 import uvicorn
-from cli_support import SECRET, AutoWorker, Cli, LiveApi, RealWorker
+from cli_support import AutoWorker, Cli, LiveApi, RealWorker
 from latex_api.config import Settings
 from latex_api.main import create_app
 
@@ -24,9 +23,6 @@ from latex_api.main import create_app
 def live_api(tmp_path: Path) -> Iterator[LiveApi]:
     workspace = tmp_path / "workspace"
     workspace.mkdir()
-    secret_file = tmp_path / "bootstrap.secret"
-    secret_file.write_text(SECRET + "\n")
-    os.chmod(secret_file, 0o600)
     sock = socket.socket()
     sock.bind(("127.0.0.1", 0))
     port = sock.getsockname()[1]
@@ -36,7 +32,6 @@ def live_api(tmp_path: Path) -> Iterator[LiveApi]:
         artifacts_dir=tmp_path / "artifacts",
         requests_dir=tmp_path / "requests",
         results_dir=tmp_path / "results",
-        bootstrap_file=secret_file,
         allowed_hosts=[f"127.0.0.1:{port}"],
         allowed_origins=[f"http://127.0.0.1:{port}"],
         dev_mode=False,
@@ -55,9 +50,7 @@ def live_api(tmp_path: Path) -> Iterator[LiveApi]:
         assert time.monotonic() < deadline, "API did not start"
         time.sleep(0.02)
     try:
-        yield LiveApi(
-            f"http://127.0.0.1:{port}", port, settings, workspace, secret_file, server, thread
-        )
+        yield LiveApi(f"http://127.0.0.1:{port}", port, settings, workspace, server, thread)
     finally:
         server.should_exit = True
         thread.join(15)
@@ -101,15 +94,12 @@ def cli(tmp_path: Path, monkeypatch: pytest.MonkeyPatch) -> Cli:
     home.mkdir()
     monkeypatch.setenv("XDG_CONFIG_HOME", str(xdg))
     monkeypatch.setenv("HOME", str(home))
-    monkeypatch.setenv("LATEXWS_NO_KEYRING", "1")
     for name in (
-        "LATEXWS_TOKEN",
         "LATEXWS_PROFILE",
         "LATEXWS_BASE_URL",
         "LATEXWS_PROJECT",
         "LATEXWS_DEBUG",
         "LATEXWS_INSTALL_DIR",
-        "LATEXWS_BOOTSTRAP_SECRET_FILE",
         "NO_COLOR",
         "WORKSPACE_DIR",
     ):
@@ -118,18 +108,17 @@ def cli(tmp_path: Path, monkeypatch: pytest.MonkeyPatch) -> Cli:
 
 
 @pytest.fixture
-def logged_in(cli: Cli, live_api: LiveApi) -> Cli:
-    """A CLI whose default profile holds an admin token for the live API."""
-    result = cli.run(
-        "login", "--base-url", live_api.base_url, "--secret-file", str(live_api.secret_file)
-    )
+def live_cli(cli: Cli, live_api: LiveApi) -> Cli:
+    """A CLI whose default profile points at the live API. No login exists: the profile only
+    holds the base URL (there is nothing else to configure)."""
+    result = cli.run("profile", "add", "default", "--base-url", live_api.base_url)
     assert result.exit_code == 0, (result.stdout, result.stderr)
     return cli
 
 
 @pytest.fixture
-def project(logged_in: Cli, live_api: LiveApi) -> dict[str, Any]:
+def project(live_cli: Cli, live_api: LiveApi) -> dict[str, Any]:
     """A registered, trusted minimal project called ``paper``."""
-    created = logged_in.json("project", "create", "--name", "paper", "--path", "paper")
-    logged_in.run("project", "trust", "--project", created["id"], "--yes")
+    created = live_cli.json("project", "create", "--name", "paper", "--path", "paper")
+    live_cli.run("project", "trust", "--project", created["id"], "--yes")
     return created

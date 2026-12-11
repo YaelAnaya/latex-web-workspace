@@ -1,6 +1,6 @@
 import { queryOptions, useMutation, useQuery, useQueryClient } from '@tanstack/react-query';
 import { api } from '@/lib/api';
-import type { ActivityList, PrincipalInfo, Proposal, ProposalApproveRequest, ProposalList, TokenCreated, TokenCreateRequest } from '@/lib/api-contract';
+import type { ActivityList, Proposal, ProposalApproveRequest, ProposalList } from '@/lib/api-contract';
 import { queryKeys } from '@/lib/query-keys';
 import { fetchManifest } from '@/features/projects/api';
 import { EVENT_TYPES, useProjectEvents, useProjectResync } from '@/features/workspace/lib/events';
@@ -155,45 +155,3 @@ export function activityQueryOptions(projectId: string, enabled = true) {
 }
 
 export const useActivity = (projectId: string, enabled = true) => useQuery(activityQueryOptions(projectId, enabled));
-
-/* ---------- tokens (FR-16) ---------- */
-
-/** `GET /api/v1/tokens` (the plaintext secret is never part of the list). */
-export function useTokens(includeRevoked = true) {
-  return useQuery({
-    queryKey: [...queryKeys.tokens(), { includeRevoked }],
-    queryFn: async ({ signal }): Promise<PrincipalInfo[]> => {
-      const { data } = await api.typed.GET('/api/v1/tokens', { params: { query: { includeRevoked } }, signal });
-      return data!.items;
-    },
-  });
-}
-
-/**
- * `POST /api/v1/tokens`. The plaintext `token` exists only in the mutation result
- * held by the caller; it is not cached (`gcTime: 0` below) nor persisted anywhere.
- */
-export function useCreateToken() {
-  const queryClient = useQueryClient();
-  return useMutation({
-    mutationKey: ['tokens', 'create'],
-    gcTime: 0,
-    mutationFn: async (body: TokenCreateRequest): Promise<TokenCreated> => {
-      const { data } = await api.typed.POST('/api/v1/tokens', { body });
-      return data!;
-    },
-    onSuccess: () => void queryClient.invalidateQueries({ queryKey: queryKeys.tokens() }),
-  });
-}
-
-/** `DELETE /api/v1/tokens/{id}` (revoke). */
-export function useRevokeToken() {
-  const queryClient = useQueryClient();
-  return useMutation({
-    mutationKey: ['tokens', 'revoke'],
-    mutationFn: async (tokenId: string): Promise<void> => {
-      await api.typed.DELETE('/api/v1/tokens/{tokenId}', { params: { path: { tokenId } } });
-    },
-    onSettled: () => void queryClient.invalidateQueries({ queryKey: queryKeys.tokens() }),
-  });
-}

@@ -1,24 +1,11 @@
-import { createApiClient, type ApiClient, type ApiError } from '@latexws/api-client';
-
-type UnauthorizedListener = (error: ApiError) => void;
-const unauthorizedListeners = new Set<UnauthorizedListener>();
-
-/** Register a 401 listener (the router installs one that redirects to /login). */
-export function onUnauthorized(listener: UnauthorizedListener): () => void {
-  unauthorizedListeners.add(listener);
-  return () => unauthorizedListeners.delete(listener);
-}
+import { createApiClient, type ApiClient } from '@latexws/api-client';
 
 /**
  * Application-wide API client. Same-origin: in development Vite proxies
  * `/api` (HTTP + WS) to 127.0.0.1:8000; in Compose the web proxy does.
- * The CSRF token lives only inside this client's in-memory store.
+ * There is no authentication: the API only accepts local same-origin access.
  */
-export const api: ApiClient = createApiClient({
-  onUnauthorized: (error) => {
-    for (const listener of unauthorizedListeners) listener(error);
-  },
-});
+export const api: ApiClient = createApiClient();
 
 export const API_PREFIX = '/api/v1';
 

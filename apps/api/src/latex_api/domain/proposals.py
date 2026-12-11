@@ -80,7 +80,7 @@ def proposal_digest(project_id: str, path: str, base_hash: str, canonical_diff: 
 class PatchProposal:
     id: str
     project_id: str
-    proposer_id: str
+    proposer_client_id: str  # client key of the proposer (see domain.clients)
     path: str
     base_hash: str
     patch_text: str  # canonical diff; "" once purged
@@ -89,7 +89,10 @@ class PatchProposal:
     status: ProposalStatus
     created_at: datetime
     expires_at: datetime
-    approved_by: str | None = None
+    proposer_kind: str | None = None  # self-declared, for display only
+    proposer_label: str | None = None
+    approved_by_kind: str | None = None
+    approved_by_label: str | None = None
     approved_at: datetime | None = None
     applied_at: datetime | None = None
     result_hash: str | None = None
@@ -105,14 +108,14 @@ class PatchProposal:
 class ProposalRepository(Protocol):
     def get(self, project_id: str, proposal_id: str) -> PatchProposal | None: ...
     def find_idempotent(
-        self, project_id: str, proposer_id: str, key: str
+        self, project_id: str, client_id: str, key: str
     ) -> PatchProposal | None: ...
     def add(self, proposal: PatchProposal) -> None: ...
     def list(
         self,
         project_id: str,
         *,
-        proposer_id: str | None,
+        client_id: str | None,
         statuses: Sequence[ProposalStatus] | None,
         limit: int,
         after: tuple[datetime, str] | None,
@@ -143,9 +146,8 @@ class ActivityRecord:
     id: int
     action: str
     outcome: str
-    principal_id: str | None
-    principal_kind: str | None
-    principal_label: str | None
+    client_kind: str | None
+    client_label: str | None
     request_id: str
     metadata: Mapping[str, Any]
     created_at: datetime

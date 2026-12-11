@@ -39,7 +39,7 @@ async function placeOnBlankLine(page: Page): Promise<number> {
 }
 
 test.describe('equation builder (FR-13)', () => {
-  test('MathLive loads lazily; palette fraction + keyboard produce \\frac{..}{..}; display insert is one undo step', async ({ loggedIn: page }) => {
+  test('MathLive loads lazily; palette fraction + keyboard produce \\frac{..}{..}; display insert is one undo step', async ({ page }) => {
     const mathliveRequests: string[] = [];
     page.on('request', (req) => {
       if (/mathlive/i.test(req.url())) mathliveRequests.push(req.url());
@@ -96,7 +96,7 @@ test.describe('equation builder (FR-13)', () => {
     await expect.poll(() => editorText(page)).toBe(original);
   });
 
-  test('pure keyboard fraction (typing "/") and a 2x2 matrix from the palette', async ({ loggedIn: page }) => {
+  test('pure keyboard fraction (typing "/") and a 2x2 matrix from the palette', async ({ page }) => {
     const { project } = await fixtureProject('thesis', { trusted: true });
     await openWorkspace(page, project.id);
     await openFile(page, INTRO);
@@ -133,7 +133,7 @@ test.describe('equation builder (FR-13)', () => {
     await expect(dialog.getByRole('button', { name: 'Insert', exact: true })).toBeEnabled();
   });
 
-  test('Cancel leaves the document untouched (no dirty state)', async ({ loggedIn: page }) => {
+  test('Cancel leaves the document untouched (no dirty state)', async ({ page }) => {
     const { project } = await fixtureProject('thesis', { trusted: true });
     await openWorkspace(page, project.id);
     await openFile(page, INTRO);
@@ -184,7 +184,7 @@ test.describe('table builder (FR-15)', () => {
     await expect(dialog.getByRole('switch', { name: 'Header row' })).toBeChecked();
   }
 
-  test('3x4 table with special characters: escaped code, one undo, redo, save, and it compiles', async ({ loggedIn: page }) => {
+  test('3x4 table with special characters: escaped code, one undo, redo, save, and it compiles', async ({ page }) => {
     const { project } = await fixtureProject('thesis', { trusted: true });
     await openWorkspace(page, project.id);
     await openFile(page, 'main.tex');
@@ -237,7 +237,7 @@ test.describe('table builder (FR-15)', () => {
     expect(diagnostics.items.filter((d) => d.severity === 'error'), JSON.stringify(diagnostics.items)).toEqual([]);
   });
 
-  test('missing booktabs warns (known preamble) and Cancel never alters the source', async ({ loggedIn: page }) => {
+  test('missing booktabs warns (known preamble) and Cancel never alters the source', async ({ page }) => {
     // Same fixture, but the root preamble does not load booktabs.
     const name = uniqueName('thesis-nobooktabs');
     const dir = copyFixture('thesis', name);
@@ -270,7 +270,7 @@ test.describe('table builder (FR-15)', () => {
     expect((await getDocument(project.id, 'main.tex')).text).toBe(original);
   });
 
-  test('in a file without \\documentclass the builder says the preamble cannot be checked', async ({ loggedIn: page }) => {
+  test('in a file without \\documentclass the builder says the preamble cannot be checked', async ({ page }) => {
     const { project } = await fixtureProject('thesis', { trusted: true });
     await openWorkspace(page, project.id);
     await openFile(page, INTRO);

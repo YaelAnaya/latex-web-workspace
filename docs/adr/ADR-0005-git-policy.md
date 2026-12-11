@@ -14,9 +14,13 @@ paths; the tests below exercise them separately.
 
 ### 1. Who may run Git at all (`git_service`)
 
-- Reads (`status`, `diff`, `log`) need `git:read`; writes (`init`, stage, unstage, `commit`) need
-  `git:write` **and a human principal**: an MCP token can never write.
-- The project must be **trusted** by an administrator. For an untrusted project the API answers
+- Reads (`status`, `diff`, `log`) and writes (`init`, stage, unstage, `commit`) are "local" and
+  "human (not mcp)" operations respectively: a request that declares `X-Latexws-Client: mcp` is
+  refused with 403 `HUMAN_REQUIRED`, and the MCP adapter has no Git write tool (only
+  `get_git_status` behind `--allow-git-read`). *(Superseded wording: this originally required the
+  `git:read`/`git:write` scopes and a human principal; scopes were removed by ADR-0006, and the
+  caller's client kind is self-declared, so this is a guard rail, not a boundary.)*
+- The project must be **trusted** by a human (explicit action in the UI or CLI). For an untrusted project the API answers
   409 `PROJECT_NOT_TRUSTED` and no Git process is started.
 - Writes run under the per-project mutation lock. `commit` re-reads the status and compares the
   **stage token** (sha256 of HEAD plus the staged entries and unmerged paths) with the one the
@@ -111,7 +115,7 @@ All in `apps/api/tests`, against a real `git` binary:
   `test_pathspec_magic_is_literal`; `test_identity_never_comes_from_repo_or_host`;
   `test_runner_timeout_kills_process_group`, `test_runner_caps_output`,
   `test_runner_passes_fixed_argv_and_private_env`.
-- `test_api_git.py` (HTTP): untrusted project never starts Git, MCP is read-only, status-token
+- `test_api_git.py` (HTTP): untrusted project never starts Git, an `mcp` client is refused writes (`HUMAN_REQUIRED`), status-token
   mismatch is 409, init refused inside a parent repository, unsafe config is 409,
   `test_hooks_do_not_run_on_commit_over_http`, `test_pathspec_magic_is_literal_over_http`,
   detached HEAD blocks commit, commit blocked while a proposal is pending for a staged file.

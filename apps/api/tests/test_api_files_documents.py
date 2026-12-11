@@ -7,7 +7,7 @@ import os
 from pathlib import Path
 
 import pytest
-from api_helpers import assert_problem, bearer
+from api_helpers import CLI, WEB, assert_problem, mcp
 from files_helpers import bus_events, get_doc, purl, put_doc, register_thesis, sha
 
 
@@ -17,8 +17,8 @@ def settings(settings):
 
 
 @pytest.fixture
-def thesis(client, admin_token, workspace: Path) -> dict:
-    return register_thesis(client, admin_token, workspace)
+def thesis(client, workspace: Path) -> dict:
+    return register_thesis(client, workspace)
 
 
 @pytest.fixture
@@ -27,14 +27,25 @@ def root(workspace: Path, thesis) -> Path:
 
 
 @pytest.fixture
-def cli(make_token) -> dict[str, str]:
-    return bearer(make_token(kind="cli", scopes=["project:read", "files:write"]))
+def cli() -> dict[str, str]:
+    return dict(CLI)
+
+
+def delete_(client, url, **kwargs):
+    """DELETE carries no body, but every mutation must still declare ``application/json``."""
+    headers = {**kwargs.pop("headers", {}), "Content-Type": "application/json"}
+    return client.delete(url, headers=headers, **kwargs)
+
+
+def _dir(path: str) -> dict:
+    """Multipart parts that create a directory (mutations never use form-urlencoded)."""
+    return {"path": (None, path), "kind": (None, "directory")}
 
 
 # --- tree ----------------------------------------------------------------------------------
 
 
-def test_tree_dirs_first_natural_order_hidden_entries(client, admin_token, thesis, root) -> None:
+def test_tree_dirs_first_natural_order_hidden_entries(client, thesis, root) -> None:
     for name in ("ch10.tex", "ch2.tex", "Ch1.tex", "fig.png", "main.aux", "notes"):
         (root / name).write_bytes(b"\x89PNG" if name.endswith(".png") else b"x")
     (root / "b").mkdir()
@@ -43,7 +54,7 @@ def test_tree_dirs_first_natural_order_hidden_entries(client, admin_token, thesi
     (root / ".latexws").mkdir()
     (root / ".~lws-0123456789abcdef.tmp").write_bytes(b"temp")
     os.symlink(root / "main.tex", root / "link.tex")
-    r = client.get(purl(thesis["id"], "files"), headers=bearer(admin_token))
+    r = client.get(purl(thesis["id"], "files"), headers=CLI)
     assert r.status_code == 200, r.text
     body = r.json()
     names = [i["name"] for i in body["items"]]
@@ -59,39 +70,33 @@ def test_tree_dirs_first_natural_order_hidden_entries(client, admin_token, thesi
     assert body["parent"] == "" and body["nextCursor"] is None
 
     with_aux = client.get(
-        purl(thesis["id"], "files"), params={"includeAux": "true"}, headers=bearer(admin_token)
+        purl(thesis["id"], "files"), params={"includeAux": "true"}, headers=CLI
     ).json()
     assert "main.aux" in [i["name"] for i in with_aux["items"]]
 
-    sub = client.get(
-        purl(thesis["id"], "files"), params={"parent": "chapters"}, headers=bearer(admin_token)
-    ).json()
+    sub = client.get(purl(thesis["id"], "files"), params={"parent": "chapters"}, headers=CLI).json()
     assert [i["path"] for i in sub["items"]] == ["chapters/intro.tex", "chapters/method.tex"]
 
 
-def test_tree_pagination_cursor(client, admin_token, thesis, root) -> None:
+def test_tree_pagination_cursor(client, thesis, root) -> None:
     for i in range(1, 8):
         (root / f"s{i}.tex").write_text("x")
     seen: list[str] = []
     cursor = None
     while True:
         params = {"limit": 3} | ({"cursor": cursor} if cursor else {})
-        body = client.get(
-            purl(thesis["id"], "files"), params=params, headers=bearer(admin_token)
-        ).json()
+        body = client.get(purl(thesis["id"], "files"), params=params, headers=CLI).json()
         seen += [i["name"] for i in body["items"]]
         cursor = body["nextCursor"]
         if cursor is None:
             break
     assert seen[0] == "chapters" and len(seen) == len(set(seen)) == 10
-    bad = client.get(
-        purl(thesis["id"], "files"), params={"cursor": "!!"}, headers=bearer(admin_token)
-    )
+    bad = client.get(purl(thesis["id"], "files"), params={"cursor": "!!"}, headers=CLI)
     assert_problem(bad, 422, "CURSOR_INVALID")
 
 
-def test_tree_missing_parent_and_file_parent(client, admin_token, thesis) -> None:
-    h = bearer(admin_token)
+def test_tree_missing_parent_and_file_parent(client, thesis) -> None:
+    h = CLI
     assert_problem(
         client.get(purl(thesis["id"], "files"), params={"parent": "nope"}, headers=h),
         404,
@@ -104,9 +109,9 @@ def test_tree_missing_parent_and_file_parent(client, admin_token, thesis) -> Non
 # --- documents ----------------------------------------------------------------------------
 
 
-def test_get_document_snapshot_etag_and_304(client, admin_token, thesis, root) -> None:
+def test_get_document_snapshot_etag_and_304(client, thesis, root) -> None:
     raw = (root / "main.tex").read_bytes()
-    r = get_doc(client, thesis["id"], "main.tex", bearer(admin_token))
+    r = get_doc(client, thesis["id"], "main.tex", CLI)
     assert r.status_code == 200, r.text
     assert r.headers["etag"] == f'"{sha(raw)}"'
     assert r.json() == {
@@ -116,11 +121,9 @@ def test_get_document_snapshot_etag_and_304(client, admin_token, thesis, root) -
         "eol": "LF",
         "bom": False,
     }
-    again = get_doc(
-        client, thesis["id"], "main.tex", bearer(admin_token) | {"If-None-Match": r.headers["etag"]}
-    )
+    again = get_doc(client, thesis["id"], "main.tex", CLI | {"If-None-Match": r.headers["etag"]})
     assert again.status_code == 304
-    assert_problem(get_doc(client, thesis["id"], "nope.tex", bearer(admin_token)), 404)
+    assert_problem(get_doc(client, thesis["id"], "nope.tex", CLI), 404)
 
 
 def test_put_requires_precondition_and_detects_conflicts(client, cli, thesis, root) -> None:
@@ -254,29 +257,30 @@ def test_document_size_limits(client, cli, thesis, root) -> None:
     assert ok.status_code == 201, ok.text
 
 
-def test_document_permissions(client, make_token, thesis) -> None:
+def test_document_writes_are_human_only(client, thesis, root) -> None:
     pid = thesis["id"]
-    mcp = bearer(make_token(kind="mcp", scopes=["project:read", "files:write"], project_id=pid))
-    assert get_doc(client, pid, "main.tex", mcp).status_code == 200
-    assert_problem(put_doc(client, pid, "x.tex", "x", mcp, create=True), 403, "HUMAN_REQUIRED")
-    reader = bearer(make_token(kind="cli", scopes=["project:read"]))
-    assert_problem(put_doc(client, pid, "x.tex", "x", reader, create=True), 403, "SCOPE_MISSING")
-    other = bearer(
-        make_token(
-            kind="mcp", scopes=["project:read"], project_id=_other_project(client, make_token)
-        )
+    # agents (self-declared mcp) may read, never write
+    assert get_doc(client, pid, "main.tex", mcp()).status_code == 200
+    assert_problem(put_doc(client, pid, "x.tex", "x", mcp(), create=True), 403, "HUMAN_REQUIRED")
+    disk = sha((root / "main.tex").read_bytes())
+    assert_problem(
+        put_doc(client, pid, "main.tex", "x", mcp(), if_match=disk), 403, "HUMAN_REQUIRED"
     )
-    assert_problem(get_doc(client, pid, "main.tex", other), 403, "PROJECT_OUT_OF_SCOPE")
-    assert_problem(get_doc(client, pid, "main.tex", {}), 401)
+    assert not (root / "x.tex").exists()
+    # web and CLI clients may
+    assert put_doc(client, pid, "x.tex", "x", WEB, create=True).status_code == 201
+    assert put_doc(client, pid, "y.tex", "y", CLI, create=True).status_code == 201
 
 
-def _other_project(client, make_token) -> str:
-    admin = bearer(make_token(kind="cli", scopes=["project:read", "files:write"]))
-    r = client.post(
-        "/api/v1/projects", json={"rootRelativePath": "other", "template": "minimal"}, headers=admin
-    )
-    assert r.status_code == 201, r.text
-    return r.json()["id"]
+def test_document_changed_origin_follows_the_declared_client(client, thesis, root) -> None:
+    pid = thesis["id"]
+    for name, headers, origin in (("ui.tex", WEB, "ui"), ("cli.tex", CLI, "cli")):
+        assert put_doc(client, pid, name, "x\n", headers, create=True).status_code == 201
+        assert put_doc(client, pid, name, "y\n", headers, if_match=sha(b"x\n")).status_code == 200
+        events = [e["data"] for e in bus_events(client, pid) if e["type"] == "document.changed"]
+        assert events[-1] == {"path": name, "diskHash": sha(b"y\n"), "origin": origin}
+        created = [e["data"] for e in bus_events(client, pid) if e["type"] == "file.created"]
+        assert created[-1]["path"] == name and created[-1]["origin"] == origin
 
 
 # --- file operations -----------------------------------------------------------------------
@@ -290,18 +294,14 @@ def _manifest(client, pid, path, h) -> str:
 
 def test_create_directory_never_overwrites(client, cli, thesis, root) -> None:
     pid = thesis["id"]
-    r = client.post(purl(pid, "files"), data={"path": "figures", "kind": "directory"}, headers=cli)
+    r = client.post(purl(pid, "files"), files=_dir("figures"), headers=cli)
     assert r.status_code == 201, r.text
     assert r.json()["kind"] == "dir" and (root / "figures").is_dir()
-    again = client.post(
-        purl(pid, "files"), data={"path": "figures", "kind": "directory"}, headers=cli
-    )
+    again = client.post(purl(pid, "files"), files=_dir("figures"), headers=cli)
     assert_problem(again, 409, "FILE_EXISTS")
-    clash = client.post(
-        purl(pid, "files"), data={"path": "main.tex", "kind": "directory"}, headers=cli
-    )
+    clash = client.post(purl(pid, "files"), files=_dir("main.tex"), headers=cli)
     assert_problem(clash, 409, "FILE_EXISTS")
-    nested = client.post(purl(pid, "files"), data={"path": "x/y", "kind": "directory"}, headers=cli)
+    nested = client.post(purl(pid, "files"), files=_dir("x/y"), headers=cli)
     assert_problem(nested, 404, "PARENT_NOT_FOUND")
 
 
@@ -371,31 +371,43 @@ def test_delete_file_and_directory(client, cli, thesis, root) -> None:
     url = purl(pid, "files")
     refs = (root / "refs.bib").read_bytes()
     assert_problem(
-        client.delete(url, params={"path": "refs.bib", "expectedHash": sha(refs)}, headers=cli),
+        delete_(client, url, params={"path": "refs.bib", "expectedHash": sha(refs)}, headers=cli),
         422,
         "CONFIRMATION_REQUIRED",
     )
     assert_problem(
-        client.delete(url, params={"path": "refs.bib", "confirm": "true"}, headers=cli), 428
+        delete_(client, url, params={"path": "refs.bib", "confirm": "true"}, headers=cli), 428
     )
-    wrong = client.delete(
-        url, params={"path": "refs.bib", "expectedHash": "2" * 64, "confirm": "true"}, headers=cli
+    wrong = delete_(
+        client,
+        url,
+        params={"path": "refs.bib", "expectedHash": "2" * 64, "confirm": "true"},
+        headers=cli,
     )
     assert assert_problem(wrong, 412)["currentHash"] == sha(refs)
-    ok = client.delete(
-        url, params={"path": "refs.bib", "expectedHash": sha(refs), "confirm": "true"}, headers=cli
+    ok = delete_(
+        client,
+        url,
+        params={"path": "refs.bib", "expectedHash": sha(refs), "confirm": "true"},
+        headers=cli,
     )
     assert ok.status_code == 204 and not (root / "refs.bib").exists()
     # directory (with a nested hidden dir) needs its manifest hash
     (root / "chapters" / ".cache").mkdir()
     (root / "chapters" / ".cache" / "x").write_text("x")
     manifest = _manifest(client, pid, "chapters", cli)
-    ok = client.delete(
-        url, params={"path": "chapters", "expectedHash": manifest, "confirm": "true"}, headers=cli
+    ok = delete_(
+        client,
+        url,
+        params={"path": "chapters", "expectedHash": manifest, "confirm": "true"},
+        headers=cli,
     )
     assert ok.status_code == 204 and not (root / "chapters").exists()
-    missing = client.delete(
-        url, params={"path": "chapters", "expectedHash": manifest, "confirm": "true"}, headers=cli
+    missing = delete_(
+        client,
+        url,
+        params={"path": "chapters", "expectedHash": manifest, "confirm": "true"},
+        headers=cli,
     )
     assert_problem(missing, 404)
     deleted = [e["data"] for e in bus_events(client, pid) if e["type"] == "file.deleted"]
@@ -413,7 +425,8 @@ def test_delete_directory_does_not_follow_inner_symlinks(
     (outside / "keep.txt").write_text("keep")
     os.symlink(outside, root / "chapters" / "escape")
     manifest = _manifest(client, thesis["id"], "chapters", cli)
-    r = client.delete(
+    r = delete_(
+        client,
         purl(thesis["id"], "files"),
         params={"path": "chapters", "expectedHash": manifest, "confirm": "true"},
         headers=cli,
@@ -497,25 +510,48 @@ def test_asset_upload_limits(client, cli, thesis, root) -> None:
     assert not (root / "big2.bin").exists()
     assert not [p for p in os.listdir(root) if p.startswith(".~lws-")]
     assert_problem(client.get(purl(pid, "assets"), params={"path": "big.bin"}, headers=cli), 413)
-    no_file = client.post(purl(pid, "files"), data={"path": "a.png", "kind": "asset"}, headers=cli)
+    no_file = client.post(
+        purl(pid, "files"),
+        files={"path": (None, "a.png"), "kind": (None, "asset")},
+        headers=cli,
+    )
     assert_problem(no_file, 422, "FILE_PART_REQUIRED")
 
 
-def test_file_mutations_require_human_writer(client, make_token, thesis) -> None:
+def test_file_mutations_require_human_writer(client, thesis) -> None:
     pid = thesis["id"]
-    mcp = bearer(make_token(kind="mcp", scopes=["project:read", "files:write"], project_id=pid))
-    r = client.post(purl(pid, "files"), data={"path": "d", "kind": "directory"}, headers=mcp)
+    agent = mcp()
+    r = client.post(purl(pid, "files"), files=_dir("d"), headers=agent)
     assert_problem(r, 403, "HUMAN_REQUIRED")
-    r = client.delete(
+    r = client.post(
         purl(pid, "files"),
-        params={"path": "main.tex", "expectedHash": "0" * 64, "confirm": "true"},
-        headers=mcp,
+        data={"path": "a.png", "kind": "asset"},
+        files={"file": ("a.png", PNG, "image/png")},
+        headers=agent,
     )
     assert_problem(r, 403, "HUMAN_REQUIRED")
-    assert client.get(purl(pid, "files"), headers=mcp).status_code == 200
+    r = client.post(
+        purl(pid, "files/rename"),
+        json={"from": "main.tex", "to": "m.tex", "baseHash": "0" * 64},
+        headers=agent,
+    )
+    assert_problem(r, 403, "HUMAN_REQUIRED")
+    r = delete_(
+        client,
+        purl(pid, "files"),
+        params={"path": "main.tex", "expectedHash": "0" * 64, "confirm": "true"},
+        headers=agent,
+    )
+    assert_problem(r, 403, "HUMAN_REQUIRED")
+    assert client.get(purl(pid, "files"), headers=agent).status_code == 200
+    # web and CLI clients are accepted
+    assert client.post(purl(pid, "files"), files=_dir("d"), headers=WEB).status_code == 201
+    assert client.post(purl(pid, "files"), files=_dir("e"), headers=CLI).status_code == 201
 
 
 # --- path safety on every endpoint -------------------------------------------------------------
+
+JSON = {"Content-Type": "application/json"}
 
 BAD_PATHS = [
     ("../outside.tex", "PATH_TRAVERSAL"),
@@ -541,7 +577,7 @@ def _calls(pid: str, path: str):
         ("GET", purl(pid, "assets"), {"params": {"path": path}}),
         ("GET", purl(pid, "files"), {"params": {"parent": path}}),
         ("GET", purl(pid, "files/manifest"), {"params": {"path": path}}),
-        ("POST", purl(pid, "files"), {"data": {"path": path, "kind": "directory"}}),
+        ("POST", purl(pid, "files"), {"files": _dir(path)}),
         (
             "POST",
             purl(pid, "files"),
@@ -560,7 +596,10 @@ def _calls(pid: str, path: str):
         (
             "DELETE",
             purl(pid, "files"),
-            {"params": {"path": path, "expectedHash": "0" * 64, "confirm": "true"}},
+            {
+                "params": {"path": path, "expectedHash": "0" * 64, "confirm": "true"},
+                "headers": JSON,
+            },
         ),
     ]
 
@@ -603,7 +642,7 @@ def test_symlinks_never_followed(client, cli, thesis, root, tmp_path) -> None:
         ("GET", purl(pid, "assets"), {"params": {"path": "leak.tex"}}),
         ("GET", purl(pid, "files"), {"params": {"parent": "linkdir"}}),
         ("GET", purl(pid, "files/manifest"), {"params": {"path": "linkdir"}}),
-        ("POST", purl(pid, "files"), {"data": {"path": "linkdir/d", "kind": "directory"}}),
+        ("POST", purl(pid, "files"), {"files": _dir("linkdir/d")}),
         (
             "POST",
             purl(pid, "files"),
@@ -622,7 +661,10 @@ def test_symlinks_never_followed(client, cli, thesis, root, tmp_path) -> None:
         (
             "DELETE",
             purl(pid, "files"),
-            {"params": {"path": "linkdir", "expectedHash": "0" * 64, "confirm": "true"}},
+            {
+                "params": {"path": "linkdir", "expectedHash": "0" * 64, "confirm": "true"},
+                "headers": JSON,
+            },
         ),
     ]
     for method, url, kwargs in checks:

@@ -9,11 +9,8 @@ from typing import Any, Self
 
 from sqlalchemy import Connection, Engine, and_, delete, insert, or_, select, update
 
-from latex_api.domain.auth import Principal, PrincipalKind, Scope
 from latex_api.domain.ports import (
     AuditRepository,
-    LoginCodeRepository,
-    PrincipalRepository,
     ProjectRepository,
     UnitOfWork,
 )
@@ -24,7 +21,7 @@ from . import tables as t
 from .build_repository import SqlBuildRepository
 from .editor_repositories import SqlDraftRepository, SqlLeaseRepository, SqlSessionRepository
 from .patch_repository import SqlActivityRepository, SqlProposalRepository
-from .timefmt import from_db, opt_from_db, to_db
+from .timefmt import from_db, to_db
 
 
 class SqlProjectRepository:
@@ -62,12 +59,8 @@ class SqlProjectRepository:
         row = self._c.execute(self._query().where(t.project.c.id == project_id)).first()
         return None if row is None else self._to_entity(row)
 
-    def list(
-        self, *, limit: int, after: tuple[datetime, str] | None, only_id: str | None
-    ) -> Sequence[Project]:
+    def list(self, *, limit: int, after: tuple[datetime, str] | None) -> Sequence[Project]:
         q = self._query()
-        if only_id is not None:
-            q = q.where(t.project.c.id == only_id)
         if after is not None:
             created, pid = to_db(after[0]), after[1]
             q = q.where(
@@ -129,97 +122,6 @@ def _settings_row(s: ProjectSettings) -> dict[str, Any]:
     }
 
 
-class SqlPrincipalRepository:
-    def __init__(self, conn: Connection) -> None:
-        self._c = conn
-
-    @staticmethod
-    def _to_entity(row: Any) -> Principal:
-        m = row._mapping
-        scopes = frozenset(Scope(s) for s in json.loads(m["scopes_json"]) if s in Scope)
-        return Principal(
-            id=m["id"],
-            kind=PrincipalKind(m["kind"]),
-            label=m["label"],
-            project_id=m["project_id"],
-            scopes=scopes,
-            created_at=from_db(m["created_at"]),
-            expires_at=from_db(m["expires_at"]),
-            revoked_at=opt_from_db(m["revoked_at"]),
-        )
-
-    def _select(self):  # type: ignore[no-untyped-def]
-        cols = [c for c in t.principal.c if c.name != "token_hash"]
-        return select(*cols)
-
-    def get(self, principal_id: str) -> Principal | None:
-        row = self._c.execute(self._select().where(t.principal.c.id == principal_id)).first()
-        return None if row is None else self._to_entity(row)
-
-    def get_by_token_hash(self, token_hash: str) -> Principal | None:
-        row = self._c.execute(self._select().where(t.principal.c.token_hash == token_hash)).first()
-        return None if row is None else self._to_entity(row)
-
-    def add(self, principal: Principal, token_hash: str) -> None:
-        self._c.execute(
-            insert(t.principal).values(
-                id=principal.id,
-                kind=principal.kind.value,
-                label=principal.label,
-                project_id=principal.project_id,
-                token_hash=token_hash,
-                scopes_json=json.dumps(sorted(s.value for s in principal.scopes)),
-                created_at=to_db(principal.created_at),
-                expires_at=to_db(principal.expires_at),
-                revoked_at=None,
-            )
-        )
-
-    def list(self, *, include_revoked: bool, limit: int) -> Sequence[Principal]:
-        q = self._select()
-        if not include_revoked:
-            q = q.where(t.principal.c.revoked_at.is_(None))
-        q = q.order_by(t.principal.c.created_at.desc(), t.principal.c.id).limit(limit)
-        return [self._to_entity(r) for r in self._c.execute(q)]
-
-    def revoke(self, principal_id: str, at: datetime) -> bool:
-        res = self._c.execute(
-            update(t.principal)
-            .where(t.principal.c.id == principal_id, t.principal.c.revoked_at.is_(None))
-            .values(revoked_at=to_db(at))
-        )
-        return res.rowcount == 1
-
-
-class SqlLoginCodeRepository:
-    def __init__(self, conn: Connection) -> None:
-        self._c = conn
-
-    def add(self, code_hash: str, expires_at: datetime) -> None:
-        self._c.execute(
-            insert(t.browser_login_code).values(code_hash=code_hash, expires_at=to_db(expires_at))
-        )
-
-    def consume(self, code_hash: str, now: datetime) -> bool:
-        """Atomic single use: succeeds only for an unconsumed, unexpired code."""
-        res = self._c.execute(
-            update(t.browser_login_code)
-            .where(
-                t.browser_login_code.c.code_hash == code_hash,
-                t.browser_login_code.c.consumed_at.is_(None),
-                t.browser_login_code.c.expires_at > to_db(now),
-            )
-            .values(consumed_at=to_db(now))
-        )
-        return res.rowcount == 1
-
-    def purge_expired(self, now: datetime) -> int:
-        res = self._c.execute(
-            delete(t.browser_login_code).where(t.browser_login_code.c.expires_at <= to_db(now))
-        )
-        return res.rowcount
-
-
 class SqlAuditRepository:
     def __init__(self, conn: Connection) -> None:
         self._c = conn
@@ -227,7 +129,8 @@ class SqlAuditRepository:
     def add(
         self,
         *,
-        principal_id: str | None,
+        client_kind: str | None,
+        client_label: str | None,
         project_id: str | None,
         action: str,
         outcome: str,
@@ -237,7 +140,8 @@ class SqlAuditRepository:
     ) -> None:
         self._c.execute(
             insert(t.audit_event).values(
-                principal_id=principal_id,
+                client_kind=client_kind,
+                client_label=client_label,
                 project_id=project_id,
                 action=action,
                 outcome=outcome,
@@ -252,8 +156,6 @@ class SqlUnitOfWork:
     """One connection + one transaction per use case. Rolls back unless committed."""
 
     projects: ProjectRepository
-    principals: PrincipalRepository
-    login_codes: LoginCodeRepository
     audit: AuditRepository
     builds: SqlBuildRepository
     leases: SqlLeaseRepository
@@ -275,8 +177,6 @@ class SqlUnitOfWork:
         conn.begin()
         self._conn = conn
         self.projects = SqlProjectRepository(conn)
-        self.principals = SqlPrincipalRepository(conn)
-        self.login_codes = SqlLoginCodeRepository(conn)
         self.audit = SqlAuditRepository(conn)
         self.builds = SqlBuildRepository(conn)
         self.leases = SqlLeaseRepository(conn)

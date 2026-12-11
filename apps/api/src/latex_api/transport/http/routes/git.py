@@ -18,8 +18,8 @@ router = APIRouter(tags=["git"])
 
 ProjectId = Annotated[uuid.UUID, Path(alias="projectId")]
 P = "/projects/{projectId}/git"
-_READ_ERRORS = problem_responses(401, 403, 404, 409, 422, 503)
-_WRITE_ERRORS = problem_responses(401, 403, 404, 409, 422, 503)
+_READ_ERRORS = problem_responses(403, 404, 409, 422, 503)
+_WRITE_ERRORS = problem_responses(403, 404, 409, 422, 503)
 
 
 # --- mapping --------------------------------------------------------------------
@@ -108,7 +108,7 @@ def _identity_value(identity: dto.GitIdentity | None) -> GitIdentityValue | None
     responses=_READ_ERRORS,
 )
 async def get_git_status(project_id: ProjectId, request: Request, ctx: Ctx) -> dto.GitStatus:
-    """Branch, HEAD and staged/unstaged/untracked/conflicted entries (`git:read`, trusted).
+    """Branch, HEAD and staged/unstaged/untracked/conflicted entries (trusted projects only).
 
     `repository: false` when there is no repository at the project root. 409
     `GIT_CONFIG_UNSAFE` (problem member `unsafeKeys`) when the repository configuration
@@ -164,7 +164,7 @@ async def get_git_log(
     responses=_WRITE_ERRORS,
 )
 async def init_git_repository(project_id: ProjectId, request: Request, ctx: Ctx) -> dto.GitStatus:
-    """Create a repository at the project root (`git:write` human, trusted). 409
+    """Create a repository at the project root (web UI or CLI, trusted project). 409
     `GIT_REPOSITORY_EXISTS` / `GIT_PARENT_REPOSITORY` (inside another repository)."""
     view = await get_container(request).git.init(ctx, str(project_id))
     return status_dto(view)
@@ -235,7 +235,7 @@ async def commit_git(
     "/git/identity",
     operation_id="getGitIdentity",
     response_model=dto.GitIdentitySetting,
-    responses=problem_responses(401, 403),
+    responses=problem_responses(403),
 )
 def get_git_identity(request: Request, ctx: Ctx) -> dto.GitIdentitySetting:
     """The app-wide commit identity (`git.identity`); never read from the host config."""
@@ -247,11 +247,11 @@ def get_git_identity(request: Request, ctx: Ctx) -> dto.GitIdentitySetting:
     "/git/identity",
     operation_id="setGitIdentity",
     response_model=dto.GitIdentitySetting,
-    responses=problem_responses(401, 403, 422),
+    responses=problem_responses(403, 422),
 )
 def set_git_identity(
     body: dto.GitIdentityUpdate, request: Request, ctx: Ctx
 ) -> dto.GitIdentitySetting:
-    """Set or clear (`identity: null`) the app-wide commit identity (`git:write` human)."""
+    """Set or clear (`identity: null`) the app-wide commit identity (web UI or CLI)."""
     value = get_container(request).git.set_identity(ctx, _identity_value(body.identity))
     return dto.GitIdentitySetting(identity=_identity(value))

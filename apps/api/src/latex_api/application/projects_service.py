@@ -11,7 +11,6 @@ from dataclasses import dataclass
 from datetime import datetime
 from typing import Any
 
-from latex_api.domain.auth import Requirement, Scope
 from latex_api.domain.errors import Conflict, DomainError, InvalidInput, NotFound
 from latex_api.domain.ports import Clock, EventPublisher, UnitOfWorkFactory, WorkspaceFilesystem
 from latex_api.domain.projects import (
@@ -87,11 +86,7 @@ class ProjectService:
     def list_directories(
         self, ctx: CallContext, *, parent: str, cursor: str | None, limit: int
     ) -> tuple[str, list[DirectoryView], str | None]:
-        self._guard.require(
-            ctx,
-            Requirement(scopes=(Scope.PROJECT_READ,), human=True, unbound=True),
-            action="workspace.list_directories",
-        )
+        self._guard.require_human(ctx, action="workspace.list_directories")
         self._fs.ensure_available()
         parent = self._fs.normalize(parent, allow_empty=True)
         after = None
@@ -113,9 +108,6 @@ class ProjectService:
     def list_projects(
         self, ctx: CallContext, *, cursor: str | None, limit: int
     ) -> tuple[list[ProjectView], str | None]:
-        principal = self._guard.require(
-            ctx, Requirement(scopes=(Scope.PROJECT_READ,)), action="project.list"
-        )
         after: tuple[datetime, str] | None = None
         if cursor:
             decoded = _decode_cursor(cursor)
@@ -125,9 +117,7 @@ class ProjectService:
                 raise InvalidInput("Invalid cursor", code="CURSOR_INVALID") from exc
         limit = max(1, min(limit, MAX_PAGE))
         with self._uow() as uow:
-            rows = list(
-                uow.projects.list(limit=limit + 1, after=after, only_id=principal.project_id)
-            )
+            rows = list(uow.projects.list(limit=limit + 1, after=after))
         has_more = len(rows) > limit
         rows = rows[:limit]
         next_cursor = None
@@ -137,20 +127,10 @@ class ProjectService:
         return [self._view(p) for p in rows], next_cursor
 
     def get_project(self, ctx: CallContext, project_id: str) -> ProjectView:
-        self._guard.require(
-            ctx,
-            Requirement(scopes=(Scope.PROJECT_READ,), project_id=project_id),
-            action="project.get",
-        )
         return self._view(self._load(project_id))
 
-    def authorize_events(self, ctx: CallContext, project_id: str) -> None:
-        """Read access check for the events WebSocket."""
-        self._guard.require(
-            ctx,
-            Requirement(scopes=(Scope.PROJECT_READ,), project_id=project_id),
-            action="project.events",
-        )
+    def ensure_exists(self, project_id: str) -> None:
+        """``404 PROJECT_NOT_FOUND`` unless registered (events WebSocket handshake/heartbeat)."""
         self._load(project_id)
 
     # -- commands ----------------------------------------------------------------
@@ -163,11 +143,7 @@ class ProjectService:
         display_name: str | None,
         template: str | None,
     ) -> ProjectView:
-        self._guard.require(
-            ctx,
-            Requirement(scopes=(Scope.FILES_WRITE,), human=True, unbound=True),
-            action="project.create",
-        )
+        self._guard.require_human(ctx, action="project.create")
         if template is not None and template not in TEMPLATES:
             raise InvalidInput("Unknown template", code="TEMPLATE_UNKNOWN")
         self._fs.ensure_available()
@@ -229,11 +205,7 @@ class ProjectService:
     def update_settings(
         self, ctx: CallContext, project_id: str, changes: Mapping[str, Any]
     ) -> ProjectView:
-        self._guard.require(
-            ctx,
-            Requirement(scopes=(Scope.FILES_WRITE,), human=True, project_id=project_id),
-            action="project.settings.update",
-        )
+        self._guard.require_human(ctx, action="project.settings.update", project_id=project_id)
         project = self._load(project_id)
         updates = self._validate_settings(project, changes)
         with self._uow(write=True) as uow:
@@ -254,9 +226,7 @@ class ProjectService:
         return self._view(self._load(project_id))
 
     def set_trust(self, ctx: CallContext, project_id: str, trusted: bool) -> ProjectView:
-        self._guard.require(
-            ctx, Requirement(admin=True, project_id=project_id), action="project.trust"
-        )
+        self._guard.require_human(ctx, action="project.trust", project_id=project_id)
         with self._uow(write=True) as uow:
             if uow.projects.get(project_id) is None:
                 raise NotFound("Project not found", code="PROJECT_NOT_FOUND")
@@ -274,11 +244,7 @@ class ProjectService:
 
     def unregister(self, ctx: CallContext, project_id: str) -> None:
         """Remove the project from the registry. Never deletes files on disk."""
-        self._guard.require(
-            ctx,
-            Requirement(scopes=(Scope.FILES_WRITE,), human=True, project_id=project_id),
-            action="project.unregister",
-        )
+        self._guard.require_human(ctx, action="project.unregister", project_id=project_id)
         with self._registry_lock, self._uow(write=True) as uow:
             project = uow.projects.get(project_id)
             if project is None:

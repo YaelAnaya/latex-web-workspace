@@ -66,7 +66,7 @@ async function openNewProjectDialog(page: Page): Promise<Locator> {
 }
 
 test.describe('create a project from the minimal template', () => {
-  test('New project dialog creates main.tex in a new folder and lands in the workspace', async ({ loggedIn: page }) => {
+  test('New project dialog creates main.tex in a new folder and lands in the workspace', async ({ page }) => {
     const dirName = uniqueName('tpl');
     const dialog = await openNewProjectDialog(page);
     await dialog.getByLabel('Name').fill('Template paper');
@@ -90,7 +90,7 @@ test.describe('create a project from the minimal template', () => {
     expect(project.settings.rootTex).toBe('main.tex');
   });
 
-  test('an existing empty folder is accepted', async ({ loggedIn: page }) => {
+  test('an existing empty folder is accepted', async ({ page }) => {
     const dirName = uniqueName('empty');
     fs.mkdirSync(path.join(workspaceDir(), dirName));
     const dialog = await openNewProjectDialog(page);
@@ -102,7 +102,7 @@ test.describe('create a project from the minimal template', () => {
     expect(fs.existsSync(path.join(workspaceDir(), dirName, 'main.tex'))).toBe(true);
   });
 
-  test('a non-empty folder is rejected with a visible error and left untouched', async ({ loggedIn: page }) => {
+  test('a non-empty folder is rejected with a visible error and left untouched', async ({ page }) => {
     const dirName = uniqueName('busy');
     const dir = path.join(workspaceDir(), dirName);
     fs.mkdirSync(dir);
@@ -122,7 +122,7 @@ test.describe('create a project from the minimal template', () => {
     expect((await api<{ items: unknown[] }>('GET', '/projects?limit=200')).items.length).toBe(before);
   });
 
-  test('the dialog validates paths: "../x" and absolute paths show the invalid-path error', async ({ loggedIn: page }) => {
+  test('the dialog validates paths: "../x" and absolute paths show the invalid-path error', async ({ page }) => {
     const dialog = await openNewProjectDialog(page);
     await dialog.getByLabel('Name').fill('Escape');
     const pathField = dialog.getByLabel('Relative path');
@@ -141,7 +141,7 @@ test.describe('create a project from the minimal template', () => {
 });
 
 test.describe('open an existing folder from the mounted root', () => {
-  test('the picker registers the thesis fixture and the workspace shows main.tex, chapters/ and refs.bib', async ({ loggedIn: page }) => {
+  test('the picker registers the thesis fixture and the workspace shows main.tex, chapters/ and refs.bib', async ({ page }) => {
     const name = uniqueName('thesis-open');
     copyFixture('thesis', name);
     const dialog = await openFolderPicker(page);
@@ -165,7 +165,7 @@ test.describe('open an existing folder from the mounted root', () => {
     expect(fs.readdirSync(path.join(workspaceDir(), name)).sort()).toEqual(['chapters', 'main.tex', 'refs.bib']);
   });
 
-  test('the picker can browse into a folder and register a nested project', async ({ loggedIn: page }) => {
+  test('the picker can browse into a folder and register a nested project', async ({ page }) => {
     const outer = uniqueName('outer');
     const inner = 'thesis';
     copyFixture('thesis', `${outer}/${inner}`);
@@ -188,7 +188,7 @@ test.describe('open an existing folder from the mounted root', () => {
     expect(project.rootRelativePath).toBe(`${outer}/${inner}`);
   });
 
-  test('an already registered folder is shown as such and cannot be selected', async ({ loggedIn: page }) => {
+  test('an already registered folder is shown as such and cannot be selected', async ({ page }) => {
     const { name } = await fixtureProject('thesis');
     const dialog = await openFolderPicker(page);
     const option = await pickerOption(dialog, name);
@@ -201,7 +201,7 @@ test.describe('open an existing folder from the mounted root', () => {
 });
 
 test.describe('the mounted root cannot be escaped', () => {
-  test('a symlink to a directory outside the root is not listed, nor can it be browsed or registered', async ({ loggedIn: page }) => {
+  test('a symlink to a directory outside the root is not listed, nor can it be browsed or registered', async ({ page }) => {
     const outside = fs.mkdtempSync(path.join(os.tmpdir(), 'e2e-outside-'));
     fs.mkdirSync(path.join(outside, 'secret-sub'));
     const linkName = uniqueName('link-out');
@@ -238,7 +238,7 @@ test.describe('the mounted root cannot be escaped', () => {
     }
   });
 
-  test('the picker never goes above the workspace root', async ({ loggedIn: page }) => {
+  test('the picker never goes above the workspace root', async ({ page }) => {
     const name = uniqueName('nav');
     fs.mkdirSync(path.join(workspaceDir(), name, 'child'), { recursive: true });
     const dialog = await openFolderPicker(page);

@@ -1,6 +1,6 @@
 /**
  * Accessibility (NFR-07): keyboard-operable core flows, visible focus, WCAG 2.1 A/AA with no
- * serious/critical axe violations on the main screens (login, project list, workspace incl. a
+ * serious/critical axe violations on the main screens (project list, settings, workspace incl. a
  * populated PDF pane and an open dialog), and a working "Skip to content" link.
  */
 import AxeBuilder from '@axe-core/playwright';
@@ -22,20 +22,22 @@ async function expectNoSeriousViolations(page: Page, label: string): Promise<voi
 }
 
 test.describe('a11y', () => {
-  test('login page has no serious or critical axe violations', async ({ page }) => {
-    await page.goto('/login');
-    await expect(page.getByLabel('Access code')).toBeVisible();
-    await expectNoSeriousViolations(page, '/login');
+  test('settings (agents / MCP panel) has no serious or critical axe violations', async ({ page }) => {
+    await fixtureProject('thesis');
+    await page.goto('/settings');
+    await expect(page.getByText('Agents (MCP)', { exact: true })).toBeVisible();
+    await expect(page.getByTestId('mcp-command')).toBeVisible();
+    await expectNoSeriousViolations(page, '/settings');
   });
 
-  test('project list has no serious or critical axe violations', async ({ loggedIn: page }) => {
+  test('project list has no serious or critical axe violations', async ({ page }) => {
     const { project } = await fixtureProject('thesis');
     await page.goto('/projects');
     await expect(page.getByRole('link', { name: new RegExp(project.displayName) })).toBeVisible();
     await expectNoSeriousViolations(page, '/projects');
   });
 
-  test('workspace (file open, PDF built) and an open dialog have no serious or critical axe violations', async ({ loggedIn: page }) => {
+  test('workspace (file open, PDF built) and an open dialog have no serious or critical axe violations', async ({ page }) => {
     const { project } = await fixtureProject('thesis', { trusted: true });
     await openWorkspace(page, project.id);
     await openFile(page, 'main.tex');
@@ -60,7 +62,7 @@ test.describe('a11y', () => {
     await expectNoSeriousViolations(page, 'identity dialog');
   });
 
-  test('keyboard only: reach the editor, build with the shortcut, visible focus on toolbar controls, skip link', async ({ loggedIn: page }) => {
+  test('keyboard only: reach the editor, build with the shortcut, visible focus on toolbar controls, skip link', async ({ page }) => {
     const { project } = await fixtureProject('thesis', { trusted: true });
     await openWorkspace(page, project.id);
     // macOS WebKit only moves focus over links/buttons with Option+Tab (system "full keyboard access" is off by default).

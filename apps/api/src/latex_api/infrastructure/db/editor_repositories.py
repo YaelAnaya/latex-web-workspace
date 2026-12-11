@@ -30,7 +30,6 @@ class SqlLeaseRepository:
         return EditorLease(
             project_id=m["project_id"],
             generation=m["generation"],
-            principal_id=m["principal_id"],
             expires_at=from_db(m["expires_at"]),
             dirty_paths=tuple(json.loads(m["dirty_paths_json"])),
         )
@@ -38,7 +37,6 @@ class SqlLeaseRepository:
     def put(self, lease: EditorLease) -> None:
         values = {
             "generation": lease.generation,
-            "principal_id": lease.principal_id,
             "expires_at": to_db(lease.expires_at),
             "dirty_paths_json": json.dumps(list(lease.dirty_paths), ensure_ascii=False),
         }

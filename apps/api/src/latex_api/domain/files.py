@@ -19,7 +19,7 @@ from datetime import datetime
 from enum import StrEnum
 from typing import BinaryIO, Protocol
 
-from .auth import Principal, PrincipalKind
+from .clients import Client, ClientKind
 from .errors import InvalidInput
 
 MAX_SOURCE_BYTES = 5 * 1024 * 1024
@@ -52,12 +52,12 @@ class ChangeOrigin(StrEnum):
     EXTERNAL = "external"
 
 
-def origin_for(principal: Principal) -> ChangeOrigin:
+def origin_for(client: Client) -> ChangeOrigin:
     return {
-        PrincipalKind.BROWSER: ChangeOrigin.UI,
-        PrincipalKind.CLI: ChangeOrigin.CLI,
-        PrincipalKind.MCP: ChangeOrigin.MCP,
-    }[principal.kind]
+        ClientKind.WEB: ChangeOrigin.UI,
+        ClientKind.CLI: ChangeOrigin.CLI,
+        ClientKind.MCP: ChangeOrigin.MCP,
+    }[client.kind]
 
 
 class UnsupportedEncoding(InvalidInput):

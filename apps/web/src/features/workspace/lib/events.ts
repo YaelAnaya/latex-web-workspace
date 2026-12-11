@@ -11,7 +11,7 @@ import { projectPath } from '@/lib/api';
  * - treats `resync_required`, an epoch change or a sequence gap as "state may
  *   be lost" and notifies resync listeners (callers refetch over REST);
  * - reconnects with exponential backoff + jitter, except after auth/permission
- *   close codes (4401/4403/4404), which are terminal;
+ *   close codes (1008 policy/4403/4404), which are terminal;
  * - reconnects when nothing (not even a heartbeat) arrives for `idleTimeoutMs`.
  *
  * React reads connection state through `useSyncExternalStore`
@@ -60,14 +60,14 @@ export const CONNECTION_STATES = {
   CONNECTING: 'connecting',
   OPEN: 'open',
   RECONNECTING: 'reconnecting',
-  /** Terminal: 4401 / 4403 / 4404. */
+  /** Terminal: 1008 / 4403 / 4404. */
   CLOSED: 'closed',
 } as const;
 export type ConnectionState = (typeof CONNECTION_STATES)[keyof typeof CONNECTION_STATES];
 
 export interface EventsConnectionSnapshot {
   state: ConnectionState;
-  /** Close code that made the connection terminal (4401, 4403, 4404). */
+  /** Close code that made the connection terminal (1008, 4403, 4404). */
   closeCode: number | null;
   epoch: string | null;
   lastSeq: number;
@@ -81,8 +81,8 @@ export const RESYNC_REASONS = {
 } as const;
 export type ResyncReason = (typeof RESYNC_REASONS)[keyof typeof RESYNC_REASONS];
 
-export const CLOSE_CODES = { UNAUTHENTICATED: 4401, FORBIDDEN: 4403, NOT_FOUND: 4404, PROTOCOL: 4400 } as const;
-const TERMINAL_CLOSE_CODES = new Set<number>([CLOSE_CODES.UNAUTHENTICATED, CLOSE_CODES.FORBIDDEN, CLOSE_CODES.NOT_FOUND]);
+export const CLOSE_CODES = { ORIGIN_REJECTED: 1008, FORBIDDEN: 4403, NOT_FOUND: 4404, PROTOCOL: 4400 } as const;
+const TERMINAL_CLOSE_CODES = new Set<number>([CLOSE_CODES.ORIGIN_REJECTED, CLOSE_CODES.FORBIDDEN, CLOSE_CODES.NOT_FOUND]);
 
 /** Minimal WebSocket surface (lets tests inject a fake). */
 export interface SocketLike {
