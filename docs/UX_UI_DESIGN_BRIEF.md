@@ -1,0 +1,126 @@
+# UX/UI Design Brief
+
+**Version:** 0.2.0 · **Objective:** professional web interface oriented to desktop, minimalist and writing-centered; inspired by the density and hierarchy of modern code editors, without copying their identity.
+
+## 1. Principles
+
+- The code and PDF take up most of the space. Show controls relevant to the context, not a metrics dashboard.
+- The user always identifies the active file, unsaved changes, compiled root and PDF freshness.
+- Frequent operations via keyboard; destructive actions with specific confirmation; waiting states do not block editing.
+- Light-first design with an equivalent dark theme, subtle borders, no decorative shadows, legible typography and density tuned for desktop. The interface uses Spanish/English via translation keys; MVP ships Spanish and English if text review is included, at minimum Spanish with a prepared i18n architecture.
+
+## 2. Main workspace
+
+```text
+┌──────────────────────────────────────────────────────────────────────────────────────┐
+│ Project ▾         main.tex ▾        [▶ Build]    [Auto ○]      [ƒx] [▦] [⚙]          │
+├────┬──────────────────┬─────────────────────────────┬────────────────────────────────┤
+│ ▣  │ EXPLORER         │ main.tex ● | refs.bib ×     │ PDF    1 / 8   − 100% +  ↔     │
+│ ≡  │ + file       ... │─────────────────────────────│────────────────────────────────│
+│ ♧  │ ▾ chapters       │  1  \documentclass{article} │           ┌──────────┐         │
+│ ⚑  │   intro.tex      │  2  \begin{document}        │           │  Title   │         │
+│    │ main.tex         │  3  \section{Introduction}  │           │          │         │
+│    │ refs.bib         │  4  ...                     │           │  PDF     │         │
+│    │                  │                             │           │          │         │
+│    │                  │                             │           └──────────┘         │
+│    │                  ├─────────────────────────────┴────────────────────────────────┤
+│    │                  │ Problems (2) | Build log | References            −    ×      │
+│    │                  │ Error · chapters/intro.tex:12 · Undefined control sequence   │
+├────┴──────────────────┴──────────────────────────────────────────────────────────────┤
+│ Git: main   | TexLab ready   | pdfLaTeX   | Ln 12, Col 4   | UTF-8   | Build: stale  │
+└──────────────────────────────────────────────────────────────────────────────────────┘
+```
+
+Schematic wireframe; not a high-fidelity visual design. Top toolbar 48 px; activity rail 44 px; default sidebar 248 px (180–420); status bar 24 px; default bottom panel 180 px (96–420); editor/PDF split 50/50 with a minimum of 320 px per pane. Accessible resizers, persisted; show/hide button for sidebar, PDF and bottom panel. Target minimum window 900×600; at reduced width collapse the sidebar and offer editor/PDF toggling without losing state. Not a full editing mobile interface; informational status on small screens.
+
+### Views and components
+
+| View/component | Content and behavior |
+|---|---|
+| Welcome | Recent files with name/path/date, Create, Open, discreet toolchain status. Empty: template and open existing. |
+| Toolbar | Project/close, root selector, build button, auto, cancel while running, insert menu, settings. Engine and version visible in status bar. |
+| Activity rail | Explorer, Outline, Bibliography, Source Control; Lucide icons with labels/tooltip. Selection by icon and title. |
+| Explorer | Tree with 16 px indentation, lazy expand, file icons, context menu, dirty badges and clear operations. |
+| Editor | Horizontal scrollable tabs, dirty dot, close, gutter with diagnostics; CM6; context menu for definition/references and sync. |
+| PDF | Compact toolbar, page, search, zoom, fit, export, sync; stale state persistent. White pages even in dark theme. |
+| Bottom panel | Problems, Build log, References; counters, filters, navigation, selectable text, optional follow tail. |
+| Outline | Tree of sections/symbols, active selection and update per version; empty with explanation. |
+| Bibliography | Search, list key/title/author/year, open source and insert citation, Add entry dialog. |
+| Source control | Branch, staged/unstaged/untracked, read-only diff, stage/unstage, commit and recent revisions. |
+| Settings | General, Editor, Toolchain, Build, Appearance, Project Trust; settings with global/project scopes visible. |
+
+## 3. Proposed design system
+
+Tailwind 4 + shadcn/ui; semantic CSS tokens, no hardcoded colors in features. Lucide icons 16/18 px. Typography: system UI (13 px base, 12 px secondary, 14 px section heading, 20–24 px welcome), editor monospace system fallback (14 px, line-height 1.6), font size 10–24 px adjustable. Spacing 4/8/12/16/24/32; radius 4–6 px on controls, 8 px dialogs; border 1 px. Hover/active/focus distinguishable; motion 100–150 ms for UI only, respect reduced motion.
+
+| Token | Light initial | Dark initial |
+|---|---|---|
+| background | #FFFFFF | #18181B |
+| surface | #FAFAFA | #202024 |
+| muted | #F4F4F5 | #27272A |
+| border | #E4E4E7 | #3F3F46 |
+| foreground | #18181B | #FAFAFA |
+| muted foreground | #52525B | #A1A1AA |
+| primary | #2563EB | #93C5FD |
+| primary foreground | #FFFFFF | #172554 |
+| error | #B91C1C | #FCA5A5 |
+| warning | #92400E | #FCD34D |
+| success | #166534 | #86EFAC |
+
+Starting values subject to contrast measured per combination, not WCAG certification. Code with specific tokens (`command`, `comment`, `math`, `string`, `delimiter`, `citation`); distinguish diagnostics by underline/icon in addition to color. Do not use shadows except if an overlay requires accessible separation. Focus ring 2 px visible, toolbar controls at least 28×28, hit areas 32 px when possible, menus with text.
+
+## 4. Visual builders
+
+### Equation Builder
+
+Dialog approx. 720×520 adaptable to window. Header: Insert equation + file context. Categorized palette (Greek letters, relations, operators, fractions, roots, matrices), MathLive centered with optional virtual keyboard; selector Inline / Display / Numbered; copyable generated-code section and package warnings. Footer Cancel / Insert. In edit mode show original and preview; do not promise conversion of unsupported macros. Tab key cycles through controls without trapping the user in the mathfield; Escape closes submenus and then the dialog; restore focus. If there are pending changes in the builder, confirm closing if they would be lost.
+
+### Table Builder
+
+Dialog 840×560 adaptable, dimensions toolbar, header, column alignment and style (plain / grid / booktabs). Editable grid with Tab and arrow navigation, add/remove rows/columns; cells show text/raw mode. Inspector: caption, label, optional `table` wrapper, package requirements. Generated-code preview in separate panel; do not simulate exact typographic equivalence with PDF. Deleting rows with data requires confirmation. Insert disabled with inline validations; cancel without editing the file.
+
+## 5. Shortcuts and accessibility
+
+| Action | Proposal |
+|---|---|
+| Open project | Open action (configurable shortcut; the browser may reserve Ctrl/Cmd+O) |
+| Save / Save all | Ctrl/Cmd+S / Ctrl/Cmd+Shift+S |
+| Build | Ctrl/Cmd+Enter |
+| Autocomplete | Ctrl/Cmd+Space (menu alternative if the OS intercepts) |
+| Definition / References | F12 / Shift+F12 |
+| Find / replace | Ctrl/Cmd+F / Ctrl/Cmd+H or validated macOS alternative |
+| Forward SyncTeX | Toolbar action and Ctrl/Cmd+Shift+Enter (validate collisions) |
+| Inverse SyncTeX | Alt+Click on PDF + keyboard action «Go to source from selected point» |
+| Undo / redo | Ctrl/Cmd+Z / Ctrl/Cmd+Shift+Z |
+| Location navigation | Alt+Left/Right (adapt if OS intercepts) |
+
+Shortcuts are not OS-global; a single keymap per context, without conflict with MathLive/CM6 or native shortcuts. All with equivalent menu item. Focus trap in dialogs, aria-live for build status without announcing every line, tree/tablist/grid semantics, labels on icon buttons, escape and focus restoration. The viewer will have a text layer and accessible page navigation; validate limitations of PDFs without structure. Testing with VoiceOver/NVDA and keyboard. Do not rely only on drag (resizers with arrows and controls). Support UI zoom and fonts; verify 900×600.
+
+## 6. Error states and microcopy
+
+| Case | Text / action |
+|---|---|
+| TeX missing | «The build worker is not available. You can keep editing.» View status / retry |
+| LSP down | «LaTeX assistance unavailable. Editing still works.» Retry |
+| Build fails | «Build finished with errors. The last valid PDF is kept.» View problems |
+| PDF stale | «This PDF does not include recent changes.» Build |
+| Sync stale | «The location corresponds to another revision of the file.» Save and build |
+| External conflict | «The file changed outside the editor.» Compare / Reload / Keep copy |
+| Draft | «We found unsaved changes from your previous session.» Review / Later |
+| No Git | «Git is not available in the backend.» View status; do not show remote actions |
+
+## 7. Design deliverables and validation
+
+Before implementing complex screens, prepare wireframes of Welcome, Workspace, Build error, Recovery, Git, Equation and Table; component and state variants; optional navigable prototype. No Figma files are included in this specification. Criterion: traceable APP_FLOW flows, defined error states, verified contrasts, usable keyboard navigation and recovery. Validate with 5–8 users per PRD; iterate before publishing Docker images.
+
+## 8. Web-version-specific interactions and agents
+
+- Welcome: server folder selector limited to registered root; do not use native browser dialog to promise arbitrary host access. Show relative path and mount status; option to copy import instructions.
+- Connection: connected/reconnecting/offline indicator; local editing and IndexedDB draft on disconnection, disk save and build disabled. On reconnect compare revisions before sending changes.
+- Agent activity: secondary panel with token identity, operation, project, time and diff, without exposing secrets. Change proposals appear with Approve/Reject; approval bound to hash and patch, expires. Do not bulk-approve by default.
+- If affected file has an unsaved draft: «Save or resolve your changes before applying the proposal». The agent does not replace buffers. Clean tabs reload while keeping selection when possible.
+- Settings > Integrations: create read token by default, limit project, show once, revoke; copyable MCP stdio configuration without literal secret; example CLI commands.
+- New states: build worker offline, revoked token, 409 conflict, incompatible client version, quota limit, expired approval. Errors keep editing and the last valid view.
+- Browser keymap: do not depend on reserved shortcuts (F12, Ctrl/Cmd+O, Ctrl/Cmd+S, navigation); test and provide visible alternatives. Avoid `beforeunload` as the only recovery.
+
+Also validate from two tabs, terminal and agent running simultaneously; focus and accessibility of the diff dialog, and recovery after backend crash.

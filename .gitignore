@@ -1,0 +1,31 @@
+# Python
+__pycache__/
+*.py[cod]
+.venv/
+.pytest_cache/
+.mypy_cache/
+.ruff_cache/
+*.egg-info/
+# Node
+node_modules/
+dist/
+.vite/
+coverage/
+playwright-report/
+test-results/
+# Runtime data (never commit)
+.data/
+.env
+secrets/
+*.sqlite
+*.sqlite-wal
+*.sqlite-shm
+# LaTeX build outputs inside fixtures
+tests/fixtures/**/*.aux
+tests/fixtures/**/*.log
+tests/fixtures/**/*.fls
+tests/fixtures/**/*.fdb_latexmk
+tests/fixtures/**/*.synctex.gz
+tests/fixtures/**/*.pdf
+!tests/fixtures/**/expected/*.pdf
+.DS_Store
