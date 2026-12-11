@@ -5,14 +5,14 @@ import { useEditorTabs } from '../editor-context';
 import { CodeEditor } from './CodeEditor';
 import { EditorTabs } from './EditorTabs';
 
-export function EditorPane({ onRequestClose }: { onRequestClose: (path: string) => void }) {
+export function EditorPane({ onRequestClose, recoveryPending }: { onRequestClose: (path: string) => void; recoveryPending?: readonly string[] }) {
   const { t } = useTranslation();
   const { tabs, activePath } = useEditorTabs();
   const hasTabs = tabs.length > 0;
 
   return (
     <section aria-label={t('workspace.editor.tabsLabel')} className="flex h-full min-h-0 flex-col bg-background">
-      <EditorTabs onRequestClose={onRequestClose} />
+      <EditorTabs onRequestClose={onRequestClose} {...(recoveryPending ? { recoveryPending } : {})} />
       <div
         id="editor-tabpanel"
         role={hasTabs ? 'tabpanel' : undefined}

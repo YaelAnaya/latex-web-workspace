@@ -46,7 +46,7 @@ export function RecoveryDialog({ recovery, readOnly }: { recovery: RecoveryContr
           {readOnly && <p className="text-[12px] text-warning">{t('docs.recovery.readOnly')}</p>}
           <ul className="flex max-h-[50vh] flex-col divide-y divide-border overflow-auto rounded-md border border-border" aria-label={t('docs.recovery.listLabel')}>
             {drafts.map((draft) => (
-              <li key={draft.path} className="flex flex-wrap items-center gap-2 px-3 py-2">
+              <li key={draft.id} className="flex flex-wrap items-center gap-2 px-3 py-2" data-draft-source={draft.source}>
                 <div className="min-w-0 flex-1">
                   <p className="truncate font-mono text-[13px]" title={draft.path}>
                     {draft.path}
@@ -59,6 +59,11 @@ export function RecoveryDialog({ recovery, readOnly }: { recovery: RecoveryContr
                     {draft.source === 'local' && (
                       <Badge variant="outline" className="h-4 px-1 text-[11px]">
                         {t('docs.recovery.local')}
+                      </Badge>
+                    )}
+                    {draft.source === 'server' && recovery.pendingPaths.includes(draft.path) && (
+                      <Badge variant="outline" className="h-4 px-1 text-[11px] text-warning">
+                        {t('docs.recovery.blocking')}
                       </Badge>
                     )}
                   </p>
@@ -147,6 +152,9 @@ export function RecoveryBanner({ recovery }: { recovery: RecoveryController }) {
       <HistoryIcon aria-hidden />
       <AlertDescription className="flex flex-wrap items-center gap-x-3">
         <span>{t('recovery.found', { count: recovery.drafts.length })}</span>
+        {recovery.pendingPaths.length > 0 && (
+          <span>{t('recovery.pendingEdits', { count: recovery.pendingPaths.length, name: recovery.pendingPaths[0] })}</span>
+        )}
         <Button size="xs" variant="outline" onClick={() => recovery.setDialogOpen(true)}>
           {t('docs.recovery.review')}
         </Button>

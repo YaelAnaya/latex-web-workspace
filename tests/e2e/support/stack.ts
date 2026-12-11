@@ -29,7 +29,19 @@ export interface StackDirs {
 export function makeDirs(): StackDirs {
   // realpath: macOS's tmpdir is a /var → /private/var symlink; the API resolves real paths.
   const root = fs.realpathSync(fs.mkdtempSync(path.join(os.tmpdir(), 'latexws-e2e-')));
-  const dirs: StackDirs = {
+  const dirs = dirsFor(root);
+  for (const [key, dir] of Object.entries(dirs)) {
+    if (key === 'root' || key === 'secretFile') continue;
+    fs.mkdirSync(dir, { recursive: true });
+  }
+  fs.mkdirSync(path.dirname(dirs.secretFile), { recursive: true, mode: 0o700 });
+  fs.writeFileSync(dirs.secretFile, `${crypto.randomBytes(32).toString('base64url')}\n`, { mode: 0o600 });
+  return dirs;
+}
+
+/** Directory layout of a stack rooted at `root` (see makeDirs). */
+export function dirsFor(root: string): StackDirs {
+  return {
     root,
     workspace: path.join(root, 'workspace'),
     state: path.join(root, 'state'),
@@ -40,13 +52,6 @@ export function makeDirs(): StackDirs {
     secretFile: path.join(root, 'secrets', 'bootstrap.secret'),
     logs: path.join(root, 'logs'),
   };
-  for (const [key, dir] of Object.entries(dirs)) {
-    if (key === 'root' || key === 'secretFile') continue;
-    fs.mkdirSync(dir, { recursive: true });
-  }
-  fs.mkdirSync(path.dirname(dirs.secretFile), { recursive: true, mode: 0o700 });
-  fs.writeFileSync(dirs.secretFile, `${crypto.randomBytes(32).toString('base64url')}\n`, { mode: 0o600 });
-  return dirs;
 }
 
 export function stackEnv(dirs: StackDirs): NodeJS.ProcessEnv {
@@ -130,4 +135,38 @@ export async function waitFor(url: string, timeoutMs: number, ok: (status: numbe
     await new Promise((r) => setTimeout(r, 250));
   }
   throw new Error(`timed out waiting for ${url} (${last})`);
+}
+
+/* ----------------------------- API process (restartable) ----------------------------- */
+
+const apiPidFile = (dirs: StackDirs) => path.join(dirs.root, 'api.pid');
+
+/** Starts the API and records its process group in `<root>/api.pid` (teardown and restarts read it). */
+export function startApi(dirs: StackDirs): ChildProcess {
+  const child = startProcess('api', ['uv', 'run', 'latexws-api', 'serve'], stackEnv(dirs), dirs.logs);
+  fs.writeFileSync(apiPidFile(dirs), String(child.pid));
+  return child;
+}
+
+export function currentApiPid(dirs: StackDirs): number | undefined {
+  try {
+    const pid = Number(fs.readFileSync(apiPidFile(dirs), 'utf8'));
+    return Number.isInteger(pid) && pid > 0 ? pid : undefined;
+  } catch {
+    return undefined;
+  }
+}
+
+/**
+ * Restarts the API process (same state dir, same port) from a test: stops the current process
+ * group, starts a new one and waits for health. Used to check FR-12 across a backend restart.
+ */
+export async function restartApi(): Promise<void> {
+  const root = process.env.E2E_ROOT;
+  if (!root) throw new Error('E2E_ROOT missing: globalSetup did not run');
+  const dirs = dirsFor(root);
+  const old = currentApiPid(dirs);
+  if (old) await stopAll([old]);
+  startApi(dirs);
+  await waitFor(`${API_ORIGIN}/api/v1/health`, 90_000);
 }

@@ -79,6 +79,7 @@ function Workspace({ project }: { project: Project }) {
   const recovery = useRecovery({
     projectId: project.id,
     workspace,
+    drafts: docs.services.drafts,
     ready: restored && docs.lease.state !== LEASE_STATES.IDLE && docs.lease.state !== LEASE_STATES.ACQUIRING,
     ownGeneration: docs.lease.generation,
   });
@@ -222,7 +223,7 @@ function Workspace({ project }: { project: Project }) {
             sidebarOpen={sidebarOpen}
             rail={<ActivityRail sidebarOpen={sidebarOpen} onSelect={onSelectActivity} badges={{ [ACTIVITIES.PROPOSALS]: pendingProposals }} />}
             sidebar={sidebar}
-            editor={<EditorPane onRequestClose={requestClose} />}
+            editor={<EditorPane onRequestClose={requestClose} recoveryPending={recovery.pendingPaths} />}
             pdf={<PdfPane projectId={project.id} build={buildUi.build} sync={buildUi.sync} viewerRef={buildUi.viewerRef} />}
             panel={<BottomPanel projectId={project.id} build={buildUi.build.build} dirtyPaths={buildUi.dirtyPaths} notify={setNotice} references={<ReferencesPanel workspace={workspace} />} />}
           />

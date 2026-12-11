@@ -346,6 +346,7 @@ export const es = {
       noTabsDescription: 'Abre un archivo desde el explorador para empezar a escribir.',
       tabsLabel: 'Archivos abiertos',
       dirty: 'Cambios sin guardar',
+      recoveryPending: 'Hay cambios sin guardar de una sesión anterior pendientes de recuperar',
       closeTab: 'Cerrar {{name}}',
       saveUnavailable: 'Guardar estará disponible cuando se integre la API de documentos.',
       saved: 'Guardado',
@@ -625,6 +626,8 @@ export const es = {
   },
   recovery: {
     found: 'Encontramos cambios sin guardar de tu sesión anterior ({{count}}). Revísalos antes de seguir.',
+    pendingEdits_one: 'Tus nuevos cambios en «{{name}}» se guardan en este navegador hasta que restaures o descartes el borrador anterior.',
+    pendingEdits_other: 'Tus nuevos cambios en {{count}} archivos se guardan en este navegador hasta que restaures o descartes los borradores anteriores.',
   },
   confirm: {
     closeTitle: '¿Cerrar sin guardar?',
@@ -660,7 +663,7 @@ export const es = {
       takeover: 'Tomar el control',
       takeoverTitle: '¿Tomar el control de la edición?',
       takeoverWarning:
-        'La otra pestaña pasará a solo lectura y no podrá guardar. Sus cambios sin guardar quedan en sus borradores de recuperación, pero podrías sobrescribir su trabajo si editas los mismos archivos.',
+        'La otra pestaña pasará a solo lectura y no podrá guardar. Sus cambios sin guardar quedan en sus borradores de recuperación; si editas los mismos archivos se te pedirá restaurarlos o descartarlos antes.',
       takeoverConfirm: 'Tomar el control',
     },
     conflict: {
@@ -695,6 +698,7 @@ export const es = {
       baseMatches: 'basado en la versión actual',
       baseDiffers: 'el archivo cambió desde entonces',
       local: 'local',
+      blocking: 'retiene tus cambios nuevos',
       restore: 'Restaurar',
       restoreIntoEditor: 'Restaurar en el editor',
       compare: 'Comparar',

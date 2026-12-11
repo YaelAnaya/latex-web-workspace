@@ -8,7 +8,7 @@ from typing import Annotated
 from fastapi import APIRouter, Path, Query, Request, Response, status
 from latexws_contracts import files as dto
 
-from latex_api.application.recovery_service import DraftView, LeaseView
+from latex_api.application.recovery_service import DraftRef, DraftView, LeaseView
 from latex_api.domain.editor import SessionState, SessionTab
 from latex_api.domain.files import Eol
 
@@ -163,7 +163,10 @@ def put_draft(
     project_id: ProjectId, body: dto.DraftWriteRequest, request: Request, ctx: Ctx
 ) -> dto.Draft:
     """Store an unsaved buffer. ``409 DRAFT_VERSION_STALE`` for an older ``bufferVersion`` of
-    the same generation; ``409 DRAFT_QUOTA_EXCEEDED`` beyond the project quota."""
+    the same generation; ``409 DRAFT_RECOVERY_PENDING`` (with ``pendingDraft``) while a draft of
+    another generation exists for the path and ``supersede`` does not name it exactly;
+    ``409 DRAFT_QUOTA_EXCEEDED`` beyond the project quota."""
+    supersede = body.supersede
     view = get_container(request).recovery.put_draft(
         ctx,
         str(project_id),
@@ -174,6 +177,7 @@ def put_draft(
         bom=body.bom,
         generation=body.generation,
         buffer_version=body.buffer_version,
+        supersede=DraftRef(supersede.generation, supersede.version) if supersede else None,
     )
     return _draft(view)
 

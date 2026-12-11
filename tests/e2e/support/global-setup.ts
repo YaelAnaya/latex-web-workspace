@@ -7,8 +7,10 @@ import {
   REPO,
   WEB_ORIGIN,
   WEB_PORT,
+  currentApiPid,
   makeDirs,
   stackEnv,
+  startApi,
   startProcess,
   stopAll,
   waitFor,
@@ -27,7 +29,9 @@ export default async function globalSetup(_config: FullConfig): Promise<() => Pr
   const env = stackEnv(dirs);
   const pids: number[] = [];
   const teardown = async () => {
-    await stopAll(pids);
+    // A spec may have restarted the API (restartApi): stop whichever process is current.
+    const api = currentApiPid(dirs);
+    await stopAll(api && !pids.includes(api) ? [...pids, api] : pids);
     if (process.env.E2E_KEEP_TMP) {
       console.log(`[e2e] kept ${dirs.root}`);
     } else {
@@ -46,7 +50,7 @@ export default async function globalSetup(_config: FullConfig): Promise<() => Pr
       });
     }
 
-    const api = startProcess('api', ['uv', 'run', 'latexws-api', 'serve'], env, dirs.logs);
+    const api = startApi(dirs);
     pids.push(api.pid!);
     await waitFor(`${API_ORIGIN}/api/v1/health`, 90_000);
 

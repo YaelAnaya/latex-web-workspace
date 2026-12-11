@@ -1,4 +1,4 @@
-import { XIcon } from 'lucide-react';
+import { HistoryIcon, XIcon } from 'lucide-react';
 import { useRef } from 'react';
 import { useTranslation } from 'react-i18next';
 import { cn } from '@/lib/utils';
@@ -8,7 +8,14 @@ import { useEditorSessionInstance, useEditorTabs } from '../editor-context';
  * Horizontal, scrollable tablist (WAI-ARIA tabs with roving tabindex:
  * Left/Right/Home/End move focus+activation, Delete closes clean tabs).
  */
-export function EditorTabs({ onRequestClose }: { onRequestClose: (path: string) => void }) {
+export function EditorTabs({
+  onRequestClose,
+  recoveryPending = [],
+}: {
+  onRequestClose: (path: string) => void;
+  /** Tabs whose drafts wait until another session's draft for the file is resolved (FR-12). */
+  recoveryPending?: readonly string[];
+}) {
   const { t } = useTranslation();
   const session = useEditorSessionInstance();
   const { tabs, activePath } = useEditorTabs();
@@ -80,6 +87,12 @@ export function EditorTabs({ onRequestClose }: { onRequestClose: (path: string) 
               className="flex h-full min-w-0 items-center gap-1.5 pr-1 pl-3 outline-none focus-visible:outline-2 focus-visible:-outline-offset-2 focus-visible:outline-ring"
             >
               <span className="truncate">{tab.name}</span>
+              {recoveryPending.includes(tab.path) && (
+                <span data-recovery-pending className="flex shrink-0 items-center text-warning" title={t('workspace.editor.recoveryPending')}>
+                  <HistoryIcon aria-hidden className="size-3.5" />
+                  <span className="sr-only">({t('workspace.editor.recoveryPending')})</span>
+                </span>
+              )}
               {tab.dirty && (
                 <>
                   <span aria-hidden className="size-2 shrink-0 rounded-full bg-foreground/70" />

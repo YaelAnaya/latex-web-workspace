@@ -8,6 +8,10 @@
   (``GET …/files/manifest``). Delete also needs ``confirm=true``.
 * Every mutation runs under the per-project lock, informs the watcher (dedupe) and publishes an
   event with ``origin``.
+* Browser mutations carry the editor lease ``generation``: while a lease is active only its
+  holder may create, rename or delete (``409 LEASE_CONFLICT``), and rename/delete never touch a
+  path with another generation's recovery draft (``409 DRAFT_RECOVERY_PENDING``). Other
+  principals are refused while the editor has the path dirty or drafted (``DIRTY_DOCUMENT``).
 """
 
 from __future__ import annotations
@@ -18,7 +22,7 @@ from collections.abc import Sequence
 from dataclasses import dataclass
 from typing import Any, BinaryIO
 
-from latex_api.domain.auth import Principal, Requirement, Scope
+from latex_api.domain.auth import Principal, PrincipalKind, Requirement, Scope
 from latex_api.domain.errors import (
     InvalidInput,
     NotFound,
@@ -44,7 +48,12 @@ from latex_api.domain.ports import Clock, EventPublisher, UnitOfWorkFactory
 
 from .context import CallContext
 from .guard import Guard
-from .pending_edits import assert_no_pending_edits, load_project
+from .pending_edits import (
+    assert_browser_may_restructure,
+    assert_lease_holder,
+    assert_no_pending_edits,
+    load_project,
+)
 from .project_locks import ProjectLocks
 
 MAX_PAGE = 200
@@ -129,12 +138,27 @@ class FilesService:
         )
 
     def _check_pending(
-        self, principal: Principal, project_id: str, paths: Sequence[str], *, recursive: bool
+        self,
+        principal: Principal,
+        project_id: str,
+        paths: Sequence[str],
+        *,
+        generation: str | None,
     ) -> None:
+        """Rename/delete guard: editor lease + dirty buffers + pending recovery drafts."""
         with self._uow() as uow:
-            assert_no_pending_edits(
-                uow, principal, project_id, paths, self._clock.now(), recursive=recursive
-            )
+            now = self._clock.now()
+            if principal.kind is PrincipalKind.BROWSER:
+                assert_browser_may_restructure(uow, project_id, paths, generation, now)
+            else:
+                assert_no_pending_edits(uow, principal, project_id, paths, now, recursive=True)
+
+    def _check_lease(self, principal: Principal, project_id: str, generation: str | None) -> None:
+        """Create guard: a browser tab without the active lease may not change the tree."""
+        if principal.kind is not PrincipalKind.BROWSER:
+            return
+        with self._uow() as uow:
+            assert_lease_holder(uow, project_id, generation, self._clock.now())
 
     def _audit(self, ctx: CallContext, project_id: str, action: str, **metadata: Any) -> None:
         with self._uow(write=True) as uow:
@@ -217,11 +241,14 @@ class FilesService:
 
     # -- commands ------------------------------------------------------------------
 
-    def create_directory(self, ctx: CallContext, project_id: str, path: str) -> NodeInfo:
+    def create_directory(
+        self, ctx: CallContext, project_id: str, path: str, *, generation: str | None = None
+    ) -> NodeInfo:
         principal = self._write(ctx, project_id, "files.mkdir")
         rel = self._fs.normalize(path)
         root = self._root(project_id)
         with self._locks.hold(project_id):
+            self._check_lease(principal, project_id, generation)
             self._fs.make_dir(root, rel)
             self._tracker.note_dir_created(project_id, rel)
             node = self._fs.stat(root, rel)
@@ -234,12 +261,19 @@ class FilesService:
         return node
 
     def upload_asset(
-        self, ctx: CallContext, project_id: str, path: str, stream: BinaryIO
+        self,
+        ctx: CallContext,
+        project_id: str,
+        path: str,
+        stream: BinaryIO,
+        *,
+        generation: str | None = None,
     ) -> NodeInfo:
         principal = self._write(ctx, project_id, "files.upload")
         rel = self._fs.normalize(path)
         root = self._root(project_id)
         with self._locks.hold(project_id):
+            self._check_lease(principal, project_id, generation)
             try:
                 digest, size = self._fs.create_file_from_stream(
                     root, rel, stream, max_bytes=self._max_asset
@@ -273,6 +307,7 @@ class FilesService:
         target: str,
         base_hash: str | None,
         manifest: str | None,
+        generation: str | None = None,
     ) -> NodeInfo:
         principal = self._write(ctx, project_id, "files.rename")
         src = self._fs.normalize(source)
@@ -281,7 +316,7 @@ class FilesService:
             raise InvalidInput("Source and target are the same", code="RENAME_NOOP")
         root = self._root(project_id)
         with self._locks.hold(project_id):
-            self._check_pending(principal, project_id, [src, dst], recursive=True)
+            self._check_pending(principal, project_id, [src, dst], generation=generation)
             node = self._fs.stat(root, src)
             if node is None:
                 raise NotFound("Path does not exist", code="PATH_NOT_FOUND")
@@ -312,6 +347,7 @@ class FilesService:
         path: str,
         expected_hash: str | None,
         confirm: bool,
+        generation: str | None = None,
     ) -> None:
         principal = self._write(ctx, project_id, "files.delete")
         rel = self._fs.normalize(path)
@@ -319,7 +355,7 @@ class FilesService:
             raise InvalidInput("Deletion requires confirm=true", code="CONFIRMATION_REQUIRED")
         root = self._root(project_id)
         with self._locks.hold(project_id):
-            self._check_pending(principal, project_id, [rel], recursive=True)
+            self._check_pending(principal, project_id, [rel], generation=generation)
             node = self._fs.stat(root, rel)
             if node is None:
                 raise NotFound("Path does not exist", code="PATH_NOT_FOUND")

@@ -60,6 +60,10 @@ class FileRenameRequest(CamelRequest):
     to: RelPath
     base_hash: Sha256 | None = Field(default=None, description="Required for files")
     manifest_hash: Sha256 | None = Field(default=None, description="Required for directories")
+    generation: Generation | None = Field(
+        default=None,
+        description="Editor lease generation (browser editor; required while a lease is active)",
+    )
 
 
 # --- documents -------------------------------------------------------------------------
@@ -132,7 +136,21 @@ class LeaseStatus(CamelModel):
 # --- drafts -------------------------------------------------------------------------------
 
 
+class DraftSupersede(CamelRequest):
+    """The exact draft of another editor generation that this write replaces."""
+
+    generation: Generation
+    version: int = Field(ge=0, description="bufferVersion of the draft being replaced")
+
+
 class DraftWriteRequest(CamelRequest):
+    """Store an unsaved buffer.
+
+    A draft left by another editor generation (e.g. a crashed tab) is never replaced silently:
+    the write is refused with ``409 DRAFT_RECOVERY_PENDING`` (``pendingDraft`` describes it)
+    unless ``supersede`` names that exact draft, proving the user restored or resolved it.
+    """
+
     path: RelPath
     text: str
     base_hash: Sha256 | None = Field(description="diskHash the buffer was loaded from")
@@ -140,6 +158,7 @@ class DraftWriteRequest(CamelRequest):
     bom: bool
     generation: Generation
     buffer_version: int = Field(ge=0)
+    supersede: DraftSupersede | None = None
 
 
 class Draft(CamelModel):

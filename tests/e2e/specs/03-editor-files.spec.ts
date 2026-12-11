@@ -10,8 +10,9 @@
 import crypto from 'node:crypto';
 import fs from 'node:fs';
 import path from 'node:path';
-import type { Page } from '@playwright/test';
+import type { Browser, BrowserContext, Page } from '@playwright/test';
 import { copyFixture, fixtureProject, registerProject, uniqueName } from '../support/api';
+import { restartApi } from '../support/stack';
 import {
   editorContent,
   editorCursor,
@@ -20,11 +21,13 @@ import {
   expect,
   expectClean,
   expectDirty,
+  loginViaUi,
   mod,
   openFile,
   openWorkspace,
   placeCursor,
   saveActive,
+  setPreferences,
   statusBar,
   test,
   treeItem,
@@ -483,5 +486,132 @@ test.describe('recovery of unsaved drafts (FR-12)', () => {
     await expect(compare).toContainText('doe2020changed');
     await expect(compare).toContainText(marker);
     expect(read(dir, 'refs.bib')).toBe(external);
+  });
+
+  /* ----- crash (no lease release, no cleanup) and a restarted browser ----- */
+
+  /** Simulates a browser crash: the lease is never released and nothing is cleaned up. */
+  async function crash(context: BrowserContext): Promise<void> {
+    await context.route('**/api/v1/projects/*/lease**', (route) => (route.request().method() === 'DELETE' ? route.abort() : route.fallback()));
+    await context.close();
+  }
+
+  /** A fresh browser (new context = restarted browser profile) signed in with a new code. */
+  async function freshBrowser(browser: Browser): Promise<{ context: BrowserContext; page: Page }> {
+    const context = await browser.newContext({ baseURL: test.info().project.use.baseURL!, viewport: { width: 1440, height: 900 }, locale: 'en-US', timezoneId: 'UTC' });
+    const page = await context.newPage();
+    await setPreferences(page);
+    await loginViaUi(page);
+    return { context, page };
+  }
+
+  const recoveryDialog = (page: Page) => page.getByRole('dialog', { name: 'Unsaved changes from your previous session' });
+  const recoveryBanner = (page: Page) => page.getByRole('status').filter({ hasText: 'We found unsaved changes from your previous session' });
+
+  /**
+   * Opens the project after a crash. The crashed tab's lease may still be active (TTL): the
+   * dialog then opens read-only, so take over explicitly and come back to the dialog.
+   */
+  async function openAfterCrash(page: Page, projectId: string): Promise<void> {
+    await page.goto(`/projects/${projectId}`);
+    const dialog = recoveryDialog(page);
+    await expect(dialog).toBeVisible({ timeout: 30_000 });
+    const takeover = page.getByRole('button', { name: 'Take over' });
+    if (await dialog.getByText('Another tab is editing').isVisible()) {
+      await dialog.getByRole('button', { name: 'Later' }).click();
+      await takeover.click();
+      await page.getByRole('alertdialog', { name: 'Take over editing?' }).getByRole('button', { name: 'Take over' }).click();
+      await expect(takeover).toBeHidden();
+      await recoveryBanner(page).getByRole('button', { name: 'Review' }).click();
+      await expect(dialog).toBeVisible();
+    }
+  }
+
+  test('crash → "Later" → typing in the same file never replaces the draft; Restore still offers the original text', async ({ browser }) => {
+    const { project, dir } = await fixtureProject('thesis');
+    const before = hashTree(dir);
+
+    // Session 1: unsaved edit persisted as a draft, then the browser crashes.
+    const first = await freshBrowser(browser);
+    await openWorkspace(first.page, project.id);
+    const typed = await typeUnsaved(first.page, project.id, 'main.tex');
+    const [original] = await listDrafts(first.page, project.id, 'main.tex');
+    await crash(first.context);
+
+    // Session 2: recovery dialog → "Later"; open main.tex from disk and type.
+    const { context, page } = await freshBrowser(browser);
+    try {
+      await openAfterCrash(page, project.id);
+      const dialog = recoveryDialog(page);
+      await expect(dialog.getByRole('listitem').filter({ hasText: 'main.tex' })).toBeVisible();
+      await dialog.getByRole('button', { name: 'Later' }).click();
+      await expect(dialog).toBeHidden();
+      await openFile(page, 'main.tex');
+      expect(await editorText(page)).not.toContain(marker);
+      await typeAtEndOfLine(page, (await editorText(page)).split('\n')[0]!, ' % typed after Later');
+      await expectDirty(page, 'main.tex');
+
+      // The draft is refused (another session's draft is pending): the tab says so, the banner
+      // explains where the new edits are kept, and the server still holds the original draft.
+      await expect(editorTab(page, 'main.tex').locator('[data-recovery-pending]')).toBeVisible({ timeout: 20_000 });
+      await expect(recoveryBanner(page)).toContainText('Your new edits to “main.tex” are kept in this browser');
+      const [still] = await listDrafts(page, project.id, 'main.tex');
+      expect(still).toMatchObject({ generation: original!.generation, text: original!.text });
+      expect(hashTree(dir)).toEqual(before);
+
+      // Reload: Restore still offers the ORIGINAL text (the later edits are offered separately).
+      await page.reload();
+      await expect(dialog).toBeVisible({ timeout: 30_000 });
+      const rows = dialog.getByRole('listitem').filter({ hasText: 'main.tex' });
+      await expect(rows).toHaveCount(2);
+      const serverRow = dialog.locator('li[data-draft-source="server"]').filter({ hasText: 'main.tex' });
+      await expect(dialog.locator('li[data-draft-source="local"]').filter({ hasText: 'main.tex' })).toBeVisible();
+      await serverRow.getByRole('button', { name: 'Restore' }).click();
+      await expect(serverRow).toHaveCount(0);
+      await expect.poll(() => editorText(page)).toBe(typed);
+      expect(await editorText(page)).not.toContain('% typed after Later');
+      await expectDirty(page, 'main.tex');
+      // The restored text now is this session's draft (it superseded exactly that draft).
+      await expect
+        .poll(async () => {
+          const [d] = await listDrafts(page, project.id, 'main.tex');
+          return d && d.generation !== original!.generation ? d.text : null;
+        }, { timeout: 20_000 })
+        .toBe(original!.text);
+      await expect(editorTab(page, 'main.tex').locator('[data-recovery-pending]')).toHaveCount(0);
+      expect(hashTree(dir)).toEqual(before);
+    } finally {
+      await context.close();
+    }
+  });
+
+  test('a draft survives a browser crash and an API restart and is restored from the recovery dialog', async ({ browser }) => {
+    const { project, dir } = await fixtureProject('thesis');
+    const before = hashTree(dir);
+    const first = await freshBrowser(browser);
+    await openWorkspace(first.page, project.id);
+    const typed = await typeUnsaved(first.page, project.id, 'refs.bib');
+    await crash(first.context);
+
+    await restartApi();
+
+    const { context, page } = await freshBrowser(browser);
+    try {
+      await openAfterCrash(page, project.id);
+      const row = recoveryDialog(page).getByRole('listitem').filter({ hasText: 'refs.bib' });
+      await expect(row).toContainText('based on the current version');
+      // Compare with disk first, then restore from the comparison.
+      await row.getByRole('button', { name: 'Compare' }).click();
+      const compare = page.getByRole('dialog', { name: 'Compare “refs.bib”' });
+      await expect(compare).toContainText(marker);
+      await compare.getByRole('button', { name: 'Restore into editor' }).click();
+      await expect(compare).toBeHidden();
+      await expect(editorTab(page, 'refs.bib')).toHaveAttribute('aria-selected', 'true');
+      await expect.poll(() => editorText(page)).toBe(typed);
+      await expectDirty(page, 'refs.bib');
+      expect(hashTree(dir)).toEqual(before);
+    } finally {
+      await context.close();
+    }
   });
 });

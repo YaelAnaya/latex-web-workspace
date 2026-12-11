@@ -2524,7 +2524,7 @@
           "files"
         ],
         "summary": "Create File",
-        "description": "Create a directory or upload an asset (multipart). Never overwrites an existing entry.\nText files are created with ``PUT …/document`` and ``If-None-Match: *``.",
+        "description": "Create a directory or upload an asset (multipart). Never overwrites an existing entry.\nText files are created with ``PUT …/document`` and ``If-None-Match: *``. The browser editor\nsends its lease ``generation`` (``409 LEASE_CONFLICT`` while another tab holds the lease).",
         "operationId": "createFile",
         "security": [
           {
@@ -2644,7 +2644,7 @@
           "files"
         ],
         "summary": "Delete File",
-        "description": "Delete a file (``expectedHash`` = diskHash) or a directory tree (``expectedHash`` =\nmanifest hash). Requires ``confirm=true``.",
+        "description": "Delete a file (``expectedHash`` = diskHash) or a directory tree (``expectedHash`` =\nmanifest hash). Requires ``confirm=true``. Browser: ``generation`` of the lease holder;\n``409 DRAFT_RECOVERY_PENDING`` while a path below holds another session's recovery draft.",
         "operationId": "deleteFile",
         "security": [
           {
@@ -2701,6 +2701,24 @@
               "type": "boolean",
               "default": false,
               "title": "Confirm"
+            }
+          },
+          {
+            "name": "generation",
+            "in": "query",
+            "required": false,
+            "schema": {
+              "anyOf": [
+                {
+                  "type": "string",
+                  "minLength": 1,
+                  "maxLength": 64
+                },
+                {
+                  "type": "null"
+                }
+              ],
+              "title": "Generation"
             }
           }
         ],
@@ -2900,7 +2918,7 @@
           "files"
         ],
         "summary": "Rename File",
-        "description": "Rename/move without overwriting. Files need ``baseHash``, directories ``manifestHash``.",
+        "description": "Rename/move without overwriting. Files need ``baseHash``, directories ``manifestHash``.\nBrowser: ``generation`` of the lease holder; ``409 DRAFT_RECOVERY_PENDING`` while a path\nbelow holds another session's recovery draft.",
         "operationId": "renameFile",
         "security": [
           {
@@ -3942,7 +3960,7 @@
           "editor"
         ],
         "summary": "Put Draft",
-        "description": "Store an unsaved buffer. ``409 DRAFT_VERSION_STALE`` for an older ``bufferVersion`` of\nthe same generation; ``409 DRAFT_QUOTA_EXCEEDED`` beyond the project quota.",
+        "description": "Store an unsaved buffer. ``409 DRAFT_VERSION_STALE`` for an older ``bufferVersion`` of\nthe same generation; ``409 DRAFT_RECOVERY_PENDING`` (with ``pendingDraft``) while a draft of\nanother generation exists for the path and ``supersede`` does not name it exactly;\n``409 DRAFT_QUOTA_EXCEEDED`` beyond the project quota.",
         "operationId": "putDraft",
         "security": [
           {
@@ -6618,6 +6636,20 @@
             ],
             "title": "File",
             "description": "Asset bytes (kind=asset)"
+          },
+          "generation": {
+            "anyOf": [
+              {
+                "type": "string",
+                "maxLength": 64,
+                "minLength": 1
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Generation",
+            "description": "Editor lease generation (browser)"
           }
         },
         "type": "object",
@@ -7395,6 +7427,30 @@
         ],
         "title": "DraftList"
       },
+      "DraftSupersede": {
+        "properties": {
+          "generation": {
+            "type": "string",
+            "maxLength": 64,
+            "minLength": 1,
+            "title": "Generation"
+          },
+          "version": {
+            "type": "integer",
+            "minimum": 0.0,
+            "title": "Version",
+            "description": "bufferVersion of the draft being replaced"
+          }
+        },
+        "additionalProperties": false,
+        "type": "object",
+        "required": [
+          "generation",
+          "version"
+        ],
+        "title": "DraftSupersede",
+        "description": "The exact draft of another editor generation that this write replaces."
+      },
       "DraftWriteRequest": {
         "properties": {
           "path": {
@@ -7444,6 +7500,16 @@
             "type": "integer",
             "minimum": 0.0,
             "title": "Bufferversion"
+          },
+          "supersede": {
+            "anyOf": [
+              {
+                "$ref": "#/components/schemas/DraftSupersede"
+              },
+              {
+                "type": "null"
+              }
+            ]
           }
         },
         "additionalProperties": false,
@@ -7457,7 +7523,8 @@
           "generation",
           "bufferVersion"
         ],
-        "title": "DraftWriteRequest"
+        "title": "DraftWriteRequest",
+        "description": "Store an unsaved buffer.\n\nA draft left by another editor generation (e.g. a crashed tab) is never replaced silently:\nthe write is refused with ``409 DRAFT_RECOVERY_PENDING`` (``pendingDraft`` describes it)\nunless ``supersede`` names that exact draft, proving the user restored or resolved it."
       },
       "FileEntry": {
         "properties": {
@@ -7627,6 +7694,20 @@
             ],
             "title": "Manifesthash",
             "description": "Required for directories"
+          },
+          "generation": {
+            "anyOf": [
+              {
+                "type": "string",
+                "maxLength": 64,
+                "minLength": 1
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Generation",
+            "description": "Editor lease generation (browser editor; required while a lease is active)"
           }
         },
         "additionalProperties": false,

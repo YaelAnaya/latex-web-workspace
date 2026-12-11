@@ -132,18 +132,170 @@ describe('DraftPersister', () => {
   });
 
   it('settles after a save: cancels pending writes and drops local copies up to that version', async () => {
-    vi.useFakeTimers();
     const remove = vi.fn(async () => undefined);
     const persister = make({ remove });
+    generation = null;
+    expect(await persister.write(snap(4, 'offline'))).toBe(DRAFT_STORAGE.LOCAL);
+    generation = 'lease-1';
+    // A copy left by an earlier session is recovery data: a save here never drops it.
     await local.put({ projectId: 'p1', path: 'main.tex', text: 'x', baseHash: null, eol: 'LF', bom: false, generation: 'g', bufferVersion: 4, updatedAt: 'x' });
+    vi.useFakeTimers();
     persister.schedule('main.tex', () => snap(5));
     await persister.settled('main.tex', 5);
     await vi.advanceTimersByTimeAsync(2000);
     expect(puts).toHaveLength(0);
-    expect(await local.get('p1', 'main.tex')).toBeNull();
+    expect(await local.get('p1', 'main.tex', 'local')).toBeNull();
+    expect((await local.list('p1')).map((d) => d.generation)).toEqual(['g']);
     expect(remove).not.toHaveBeenCalled();
     await persister.settled('main.tex', 6, { deleteServer: true });
     expect(remove).toHaveBeenCalledWith({ path: 'main.tex', generation: 'lease-1', bufferVersion: 6 });
+  });
+});
+
+describe('DraftPersister: recovery pending (FR-12)', () => {
+  const FOREIGN = { path: 'main.tex', generation: 'crashed-tab', bufferVersion: 5, updatedAt: '2026-01-01T00:00:00Z', baseHash: 'a'.repeat(64) };
+  let local: LocalDraftStore;
+  let generation: string | null;
+  let server: { generation: string; bufferVersion: number; text: string } | null;
+  let puts: DraftWriteRequest[];
+  let removed: { path: string; generation: string; bufferVersion: number }[];
+
+  const recoveryPending = () =>
+    new ApiError({ status: 409, code: 'DRAFT_RECOVERY_PENDING', detail: 'pending', requestId: null, retryable: false, extensions: { pendingDraft: { ...FOREIGN, ...server } } });
+
+  /** Server model: a draft of another generation is only replaced when superseded exactly. */
+  const put = async (body: DraftWriteRequest): Promise<Draft> => {
+    puts.push(body);
+    if (server && server.generation !== body.generation) {
+      const s = body.supersede;
+      if (!s || s.generation !== server.generation || s.version !== server.bufferVersion) throw recoveryPending();
+    }
+    server = { generation: body.generation, bufferVersion: body.bufferVersion, text: body.text };
+    return { ...body, updatedAt: 'now', sizeBytes: body.text.length, diskHash: null } as Draft;
+  };
+
+  const make = (overrides: Partial<ConstructorParameters<typeof DraftPersister>[0]> = {}) =>
+    new DraftPersister({
+      projectId: 'p1',
+      put,
+      remove: async (draft) => {
+        removed.push(draft);
+        if (server && server.generation === draft.generation && server.bufferVersion <= draft.bufferVersion) server = null;
+      },
+      local,
+      getGeneration: () => generation,
+      ...overrides,
+    });
+
+  beforeEach(() => {
+    local = createMemoryDraftStore();
+    generation = 'new-tab';
+    server = { generation: FOREIGN.generation, bufferVersion: FOREIGN.bufferVersion, text: 'A: unsaved work' };
+    puts = [];
+    removed = [];
+  });
+
+  it('never replaces another session\'s draft: keeps our text locally and marks the path', async () => {
+    const onError = vi.fn();
+    const onRecoveryPending = vi.fn();
+    const persister = make({ onError, onRecoveryPending });
+    const listener = vi.fn();
+    persister.subscribe(listener);
+
+    // "Later", then the user types in the same file.
+    expect(await persister.write(snap(1, 'disk+x'))).toBe(DRAFT_STORAGE.LOCAL);
+    expect(server?.text).toBe('A: unsaved work');
+    expect(persister.getRecoveryPendingPaths()).toEqual(['main.tex']);
+    expect(persister.recoveryPending('main.tex')).toMatchObject({ generation: 'crashed-tab', bufferVersion: 5 });
+    expect(onRecoveryPending).toHaveBeenCalledOnce();
+    expect(listener).toHaveBeenCalledOnce();
+    expect(onError).not.toHaveBeenCalled();
+    expect((await local.get('p1', 'main.tex', 'new-tab'))?.text).toBe('disk+x');
+
+    // Further edits stay local (no more server attempts) and never overwrite the foreign draft.
+    expect(await persister.write(snap(2, 'disk+xy'))).toBe(DRAFT_STORAGE.LOCAL);
+    expect(puts).toHaveLength(1);
+    expect((await local.get('p1', 'main.tex', 'new-tab'))?.text).toBe('disk+xy');
+    // flushLocal (reconnect) does not push pending paths either.
+    expect(await persister.flushLocal()).toBe(0);
+    expect(puts).toHaveLength(1);
+    // Saving our buffer does not resolve the other session's draft …
+    await persister.settled('main.tex', 2);
+    expect(removed).toEqual([]);
+    expect(server?.text).toBe('A: unsaved work');
+    // … but nothing of ours waits any more; the next edit detects the pending draft again.
+    expect(persister.getRecoveryPendingPaths()).toEqual([]);
+    expect(await persister.write(snap(3, 'after save'))).toBe(DRAFT_STORAGE.LOCAL);
+    expect(server?.text).toBe('A: unsaved work');
+    expect(persister.getRecoveryPendingPaths()).toEqual(['main.tex']);
+  });
+
+  it('Restore: the next write supersedes exactly the restored draft, then resumes normally', async () => {
+    const persister = make();
+    await persister.write(snap(1, 'disk+x'));
+    // Restore (buffer version 7 after replaceContent): writes from v7 on name the foreign draft.
+    persister.supersede('main.tex', { generation: 'crashed-tab', version: 5 }, 7);
+    expect(persister.getRecoveryPendingPaths()).toEqual([]);
+    // A snapshot taken before the restore must not carry the supersede.
+    expect(await persister.write(snap(6, 'pre-restore'))).toBe(DRAFT_STORAGE.LOCAL);
+    expect(puts.at(-1)?.supersede).toBeUndefined();
+    expect(await persister.write(snap(7, 'A: unsaved work'))).toBe(DRAFT_STORAGE.SERVER);
+    expect(puts.at(-1)).toMatchObject({ generation: 'new-tab', bufferVersion: 7, supersede: { generation: 'crashed-tab', version: 5 } });
+    expect(server).toEqual({ generation: 'new-tab', bufferVersion: 7, text: 'A: unsaved work' });
+    expect(await persister.write(snap(8, 'A: unsaved work!'))).toBe(DRAFT_STORAGE.SERVER);
+    expect(puts.at(-1)?.supersede).toBeUndefined();
+    expect(await local.list('p1')).toEqual([]);
+  });
+
+  it('Restore with a stale reference (the other draft changed) asks again', async () => {
+    const persister = make();
+    persister.supersede('main.tex', { generation: 'crashed-tab', version: 4 }, 0);
+    expect(await persister.write(snap(1, 'restored'))).toBe(DRAFT_STORAGE.LOCAL);
+    expect(server?.text).toBe('A: unsaved work');
+    expect(persister.getRecoveryPendingPaths()).toEqual(['main.tex']);
+  });
+
+  it('Discard: after the foreign draft is deleted, resume() re-sends the text kept locally', async () => {
+    const persister = make();
+    await persister.write(snap(1, 'disk+x'));
+    await persister.write(snap(2, 'disk+xy'));
+    server = null; // DELETE of the foreign draft succeeded
+    await persister.resume('main.tex');
+    expect(persister.getRecoveryPendingPaths()).toEqual([]);
+    expect(puts.at(-1)).toMatchObject({ generation: 'new-tab', bufferVersion: 2, text: 'disk+xy' });
+    expect(puts.at(-1)?.supersede).toBeUndefined();
+    expect(server).toMatchObject({ generation: 'new-tab', text: 'disk+xy' });
+    expect(await local.list('p1')).toEqual([]);
+    expect(await persister.write(snap(3))).toBe(DRAFT_STORAGE.SERVER);
+  });
+
+  it('resume() keeps the local copy if the foreign draft is still there', async () => {
+    const persister = make();
+    await persister.write(snap(1, 'disk+x'));
+    await persister.resume('main.tex'); // e.g. delete failed silently elsewhere
+    expect(persister.getRecoveryPendingPaths()).toEqual(['main.tex']);
+    expect((await local.get('p1', 'main.tex', 'new-tab'))?.text).toBe('disk+x');
+  });
+
+  it('a restored draft that ends up saved (or equal to disk) is resolved on the server', async () => {
+    const persister = make();
+    persister.supersede('main.tex', { generation: 'crashed-tab', version: 5 }, 3);
+    await persister.settled('main.tex', 3);
+    expect(removed).toEqual([{ path: 'main.tex', generation: 'crashed-tab', bufferVersion: 5 }]);
+    expect(server).toBeNull();
+  });
+
+  it('supersedes its own earlier generation automatically (lease lost and re-acquired)', async () => {
+    server = null;
+    const onRecoveryPending = vi.fn();
+    const persister = make({ onRecoveryPending });
+    generation = 'gen-1';
+    expect(await persister.write(snap(3, 'mine'))).toBe(DRAFT_STORAGE.SERVER);
+    generation = 'gen-2';
+    expect(await persister.write(snap(4, 'mine+'))).toBe(DRAFT_STORAGE.SERVER);
+    expect(puts.at(-1)).toMatchObject({ generation: 'gen-2', supersede: { generation: 'gen-1', version: 3 } });
+    expect(onRecoveryPending).not.toHaveBeenCalled();
+    expect(server).toMatchObject({ generation: 'gen-2', text: 'mine+' });
   });
 });
 
@@ -161,6 +313,39 @@ describe('IndexedDB draft store', () => {
     expect(await store.get('p1', 'a.tex')).not.toBeNull();
     await store.remove('p1', 'a.tex', 3);
     expect(await store.get('p1', 'a.tex')).toBeNull();
+  });
+
+  it('keeps one copy per generation, so a later session never replaces an earlier one', async () => {
+    const store = createIndexedDbDraftStore(() => new IDBFactory());
+    const base = { projectId: 'p1', path: 'a.tex', baseHash: null, eol: 'LF' as const, bom: false };
+    expect(await store.put({ ...base, text: 'A', generation: 'g1', bufferVersion: 9, updatedAt: '2026-01-01T00:00:00Z' })).toBe(true);
+    expect(await store.put({ ...base, text: 'B', generation: 'g2', bufferVersion: 1, updatedAt: '2026-01-02T00:00:00Z' })).toBe(true);
+    expect((await store.list('p1')).map((d) => d.text).sort()).toEqual(['A', 'B']);
+    expect((await store.get('p1', 'a.tex'))?.text).toBe('B'); // newest when no generation is given
+    expect((await store.get('p1', 'a.tex', 'g1'))?.text).toBe('A');
+    await store.remove('p1', 'a.tex', undefined, 'g2');
+    expect((await store.list('p1')).map((d) => d.text)).toEqual(['A']);
+  });
+
+  it('migrates v1 copies (one per path) to the per-generation store', async () => {
+    const factory = new IDBFactory();
+    await new Promise<void>((resolve, reject) => {
+      const request = factory.open('latexws-drafts', 1);
+      request.onupgradeneeded = () => {
+        const store = request.result.createObjectStore('drafts', { keyPath: ['projectId', 'path'] });
+        store.createIndex('projectId', 'projectId');
+        store.put({ projectId: 'p1', path: 'old.tex', text: 'v1 copy', baseHash: null, eol: 'LF', bom: false, generation: 'g0', bufferVersion: 2, updatedAt: 'x' });
+      };
+      request.onsuccess = () => {
+        request.result.close();
+        resolve();
+      };
+      request.onerror = () => reject(request.error);
+    });
+    const store = createIndexedDbDraftStore(() => factory);
+    expect((await store.get('p1', 'old.tex', 'g0'))?.text).toBe('v1 copy');
+    expect(await store.put({ projectId: 'p1', path: 'old.tex', text: 'new', baseHash: null, eol: 'LF', bom: false, generation: 'g1', bufferVersion: 1, updatedAt: 'y' })).toBe(true);
+    expect(await store.list('p1')).toHaveLength(2);
   });
 
   it('degrades to a no-op when IndexedDB is unavailable or throws', async () => {

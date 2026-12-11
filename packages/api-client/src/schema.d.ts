@@ -453,13 +453,15 @@ export interface paths {
         /**
          * Create File
          * @description Create a directory or upload an asset (multipart). Never overwrites an existing entry.
-         *     Text files are created with ``PUT …/document`` and ``If-None-Match: *``.
+         *     Text files are created with ``PUT …/document`` and ``If-None-Match: *``. The browser editor
+         *     sends its lease ``generation`` (``409 LEASE_CONFLICT`` while another tab holds the lease).
          */
         post: operations["createFile"];
         /**
          * Delete File
          * @description Delete a file (``expectedHash`` = diskHash) or a directory tree (``expectedHash`` =
-         *     manifest hash). Requires ``confirm=true``.
+         *     manifest hash). Requires ``confirm=true``. Browser: ``generation`` of the lease holder;
+         *     ``409 DRAFT_RECOVERY_PENDING`` while a path below holds another session's recovery draft.
          */
         delete: operations["deleteFile"];
         options?: never;
@@ -500,6 +502,8 @@ export interface paths {
         /**
          * Rename File
          * @description Rename/move without overwriting. Files need ``baseHash``, directories ``manifestHash``.
+         *     Browser: ``generation`` of the lease holder; ``409 DRAFT_RECOVERY_PENDING`` while a path
+         *     below holds another session's recovery draft.
          */
         post: operations["renameFile"];
         delete?: never;
@@ -603,7 +607,9 @@ export interface paths {
         /**
          * Put Draft
          * @description Store an unsaved buffer. ``409 DRAFT_VERSION_STALE`` for an older ``bufferVersion`` of
-         *     the same generation; ``409 DRAFT_QUOTA_EXCEEDED`` beyond the project quota.
+         *     the same generation; ``409 DRAFT_RECOVERY_PENDING`` (with ``pendingDraft``) while a draft of
+         *     another generation exists for the path and ``supersede`` does not name it exactly;
+         *     ``409 DRAFT_QUOTA_EXCEEDED`` beyond the project quota.
          */
         put: operations["putDraft"];
         post?: never;
@@ -1141,6 +1147,11 @@ export interface components {
              * @description Asset bytes (kind=asset)
              */
             file?: string | null;
+            /**
+             * Generation
+             * @description Editor lease generation (browser)
+             */
+            generation?: string | null;
         };
         /** BootstrapRequest */
         BootstrapRequest: {
@@ -1436,7 +1447,27 @@ export interface components {
             /** Items */
             items: components["schemas"]["Draft"][];
         };
-        /** DraftWriteRequest */
+        /**
+         * DraftSupersede
+         * @description The exact draft of another editor generation that this write replaces.
+         */
+        DraftSupersede: {
+            /** Generation */
+            generation: string;
+            /**
+             * Version
+             * @description bufferVersion of the draft being replaced
+             */
+            version: number;
+        };
+        /**
+         * DraftWriteRequest
+         * @description Store an unsaved buffer.
+         *
+         *     A draft left by another editor generation (e.g. a crashed tab) is never replaced silently:
+         *     the write is refused with ``409 DRAFT_RECOVERY_PENDING`` (``pendingDraft`` describes it)
+         *     unless ``supersede`` names that exact draft, proving the user restored or resolved it.
+         */
         DraftWriteRequest: {
             /** Path */
             path: string;
@@ -1458,6 +1489,7 @@ export interface components {
             generation: string;
             /** Bufferversion */
             bufferVersion: number;
+            supersede?: components["schemas"]["DraftSupersede"] | null;
         };
         /** FileEntry */
         FileEntry: {
@@ -1534,6 +1566,11 @@ export interface components {
              * @description Required for directories
              */
             manifestHash?: string | null;
+            /**
+             * Generation
+             * @description Editor lease generation (browser editor; required while a lease is active)
+             */
+            generation?: string | null;
         };
         /** ForwardSyncRequest */
         ForwardSyncRequest: {
@@ -4167,6 +4204,7 @@ export interface operations {
                 path: string;
                 expectedHash?: string | null;
                 confirm?: boolean;
+                generation?: string | null;
             };
             header?: never;
             path: {

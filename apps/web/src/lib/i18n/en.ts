@@ -344,6 +344,7 @@ export const en: Catalog = {
       noTabsDescription: 'Open a file from the explorer to start writing.',
       tabsLabel: 'Open files',
       dirty: 'Unsaved changes',
+      recoveryPending: 'Unsaved changes from a previous session are waiting for recovery',
       closeTab: 'Close {{name}}',
       saveUnavailable: 'Saving will be available once the documents API is integrated.',
       saved: 'Saved',
@@ -623,6 +624,8 @@ export const en: Catalog = {
   },
   recovery: {
     found: 'We found unsaved changes from your previous session ({{count}}). Review them before continuing.',
+    pendingEdits_one: 'Your new edits to “{{name}}” are kept in this browser until you restore or discard the earlier draft.',
+    pendingEdits_other: 'Your new edits to {{count}} files are kept in this browser until you restore or discard the earlier drafts.',
   },
   confirm: {
     closeTitle: 'Close without saving?',
@@ -658,7 +661,7 @@ export const en: Catalog = {
       takeover: 'Take over',
       takeoverTitle: 'Take over editing?',
       takeoverWarning:
-        'The other tab becomes read-only and can no longer save. Its unsaved changes stay in its recovery drafts, but you may overwrite its work if you edit the same files.',
+        'The other tab becomes read-only and can no longer save. Its unsaved changes stay in its recovery drafts; if you edit the same files you will be asked to restore or discard them first.',
       takeoverConfirm: 'Take over',
     },
     conflict: {
@@ -693,6 +696,7 @@ export const en: Catalog = {
       baseMatches: 'based on the current version',
       baseDiffers: 'the file changed since',
       local: 'local',
+      blocking: 'holds your new edits',
       restore: 'Restore',
       restoreIntoEditor: 'Restore into editor',
       compare: 'Compare',

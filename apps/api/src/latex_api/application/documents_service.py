@@ -18,7 +18,6 @@ Save algorithm (under the per-project lock):
 from __future__ import annotations
 
 from dataclasses import dataclass
-from datetime import datetime
 
 from latex_api.domain.auth import PrincipalKind, Requirement, Scope
 from latex_api.domain.errors import (
@@ -40,11 +39,11 @@ from latex_api.domain.files import (
     origin_for,
     sha256_hex,
 )
-from latex_api.domain.ports import Clock, EventPublisher, UnitOfWork, UnitOfWorkFactory
+from latex_api.domain.ports import Clock, EventPublisher, UnitOfWorkFactory
 
 from .context import CallContext
 from .guard import Guard
-from .pending_edits import assert_no_pending_edits, load_project
+from .pending_edits import assert_lease_holder, assert_no_pending_edits, load_project
 from .project_locks import ProjectLocks
 
 
@@ -148,7 +147,7 @@ class DocumentService:
             with self._uow() as uow:
                 assert_no_pending_edits(uow, principal, project_id, [rel], now)
                 if principal.kind is PrincipalKind.BROWSER:
-                    self._check_lease(uow, project_id, generation, now)
+                    assert_lease_holder(uow, project_id, generation, now)
             current = self._fs.read_file(root, rel, max_bytes=self._max)
             current_hash = sha256_hex(current) if current is not None else None
             if condition.create_only:
@@ -216,17 +215,6 @@ class DocumentService:
         return SaveResult(
             rel, new_hash, target_eol, target_bom, condition.create_only, generation, version
         )
-
-    @staticmethod
-    def _check_lease(
-        uow: UnitOfWork, project_id: str, generation: str | None, now: datetime
-    ) -> None:
-        lease = uow.leases.get(project_id)
-        if lease is not None and lease.is_active(now) and lease.generation != generation:
-            raise Conflict(
-                "Another editor tab holds the editing lease for this project",
-                code="LEASE_CONFLICT",
-            )
 
     def _drop_confirmed_draft(
         self, project_id: str, path: str, generation: str, version: int

@@ -68,7 +68,7 @@ In tables, `P` = `/api/v1/projects/{projectId}`; `A` = `/api/v1`. `human` means 
 | DELETE P/files | path, expected hash/manifest, confirm | human write |
 | GET P/assets | path → safe type and bounded bytes | project:read |
 | GET/PUT P/session | tabs, layout, viewer | browser human |
-| GET/PUT/DELETE P/drafts | versioned draft, path and generation | browser human |
+| GET/PUT/DELETE P/drafts | versioned draft, path and generation; PUT from another generation while a foreign draft exists → 409 `DRAFT_RECOVERY_PENDING` unless `supersede {generation, version}` names it exactly | browser human |
 | POST/PUT/DELETE P/lease | acquire/renew/release + generation, dirtyPaths | browser human |
 | GET/POST P/builds | list / trigger, root, engine, savedOnly → 202 Build | builds:read / builds:run + trust |
 | GET P/builds/{id} | status, progress, artifact id | builds:read |

@@ -11,8 +11,11 @@ acquired it in between.
 
 Draft rules: ``(generation, bufferVersion)`` is monotonic within a generation (older → ``409
 DRAFT_VERSION_STALE``); a tab that does not hold the active lease cannot write drafts
-(``409 LEASE_CONFLICT``). Quotas: 5 MiB per draft, 50 MiB and 500 drafts per project. Delete
-only succeeds for the same generation and a version at least as new as the stored one.
+(``409 LEASE_CONFLICT``). A draft of another generation (a crashed or taken-over tab) is pending
+recovery and is never replaced silently: the write is ``409 DRAFT_RECOVERY_PENDING`` unless its
+``supersede`` names exactly that ``(generation, bufferVersion)``, i.e. the user restored it (a
+discard deletes it first) (FR-12). Quotas: 5 MiB per draft, 50 MiB and 500 drafts per project.
+Delete only succeeds for the same generation and a version at least as new as the stored one.
 """
 
 from __future__ import annotations
@@ -68,6 +71,14 @@ class LeaseView:
 class LeaseStatusView:
     active: bool
     lease: EditorLease | None
+
+
+@dataclass(frozen=True, slots=True)
+class DraftRef:
+    """Identifies one stored draft exactly (used to supersede a foreign-generation draft)."""
+
+    generation: str
+    buffer_version: int
 
 
 @dataclass(frozen=True, slots=True)
@@ -254,6 +265,7 @@ class RecoveryService:
         bom: bool,
         generation: str,
         buffer_version: int,
+        supersede: DraftRef | None = None,
     ) -> DraftView:
         self._browser(ctx, project_id, Scope.FILES_WRITE, "drafts.write")
         rel = self._fs.normalize(path)
@@ -275,7 +287,14 @@ class RecoveryService:
             if lease is not None and lease.is_active(now) and lease.generation != generation:
                 raise Conflict("Another editor tab holds the editing lease", code="LEASE_CONFLICT")
             existing = uow.drafts.get(project_id, rel)
-            if existing is not None and existing.generation == generation:
+            if existing is not None and existing.generation != generation:
+                if supersede != DraftRef(existing.generation, existing.buffer_version):
+                    raise Conflict(
+                        "Unsaved changes from another editor session are pending recovery",
+                        code="DRAFT_RECOVERY_PENDING",
+                        extensions={"pendingDraft": _pending(existing)},
+                    )
+            elif existing is not None:
                 if buffer_version < existing.buffer_version or (
                     buffer_version == existing.buffer_version
                     and (existing.content, existing.base_hash, existing.eol, existing.bom)
@@ -373,6 +392,17 @@ class RecoveryService:
             uow.sessions.put(project_id, state)
             uow.commit()
         return state
+
+
+def _pending(draft: Draft) -> dict[str, Any]:
+    """Problem extension describing the foreign draft (needed to restore/supersede it)."""
+    return {
+        "path": draft.path,
+        "generation": draft.generation,
+        "bufferVersion": draft.buffer_version,
+        "updatedAt": draft.updated_at.isoformat().replace("+00:00", "Z"),
+        "baseHash": draft.base_hash,
+    }
 
 
 def _info(draft: Draft) -> DraftInfo:

@@ -134,8 +134,16 @@ function invalidateFiles(queryClient: ReturnType<typeof useQueryClient>, project
 
 export const CREATE_KINDS = { DIRECTORY: 'directory', ASSET: 'asset' } as const;
 
+/**
+ * Current editor lease generation. Browser tree mutations carry it: while a
+ * lease is active only its holder may create, rename or delete (`409
+ * LEASE_CONFLICT` otherwise), so another tab can never remove a file that has
+ * unsaved changes elsewhere.
+ */
+export type LeaseGenerationGetter = () => string | null;
+
 /** POST P/files (multipart): create a directory or upload an asset. Never overwrites. */
-export function useCreateEntry(projectId: string) {
+export function useCreateEntry(projectId: string, getGeneration?: LeaseGenerationGetter) {
   const queryClient = useQueryClient();
   return useMutation({
     mutationKey: ['projects', projectId, 'files', 'create'],
@@ -143,6 +151,8 @@ export function useCreateEntry(projectId: string) {
       const form = new FormData();
       form.set('path', input.path);
       form.set('kind', input.kind);
+      const generation = getGeneration?.();
+      if (generation) form.set('generation', generation);
       if (input.kind === 'asset') form.set('file', input.file, input.path.slice(input.path.lastIndexOf('/') + 1));
       const response = await api.fetchRaw(projectPath(projectId, '/files'), {
         method: 'POST',
@@ -180,13 +190,15 @@ export function useCreateTextFile(projectId: string) {
 }
 
 /** Rename/move with the manifest precondition (fetched right before). */
-export function useRenameEntry(projectId: string) {
+export function useRenameEntry(projectId: string, getGeneration?: LeaseGenerationGetter) {
   const queryClient = useQueryClient();
   return useMutation({
     mutationKey: ['projects', projectId, 'files', 'rename'],
     mutationFn: async ({ from, to }: { from: string; to: string }) => {
       const manifest = await fetchManifest(projectId, from);
       const body: FileRenameRequest = manifest.kind === 'dir' ? { from, to, manifestHash: manifest.hash } : { from, to, baseHash: manifest.hash };
+      const generation = getGeneration?.();
+      if (generation) body.generation = generation;
       const { data } = await api.typed.POST('/api/v1/projects/{projectId}/files/rename', { params: { path: { projectId } }, body });
       return data!;
     },
@@ -198,13 +210,14 @@ export function useRenameEntry(projectId: string) {
 }
 
 /** Delete with `expectedHash` = the manifest hash the user confirmed. */
-export function useDeleteEntry(projectId: string) {
+export function useDeleteEntry(projectId: string, getGeneration?: LeaseGenerationGetter) {
   const queryClient = useQueryClient();
   return useMutation({
     mutationKey: ['projects', projectId, 'files', 'delete'],
     mutationFn: async ({ path, expectedHash }: { path: string; expectedHash: string }) => {
+      const generation = getGeneration?.();
       await api.typed.DELETE('/api/v1/projects/{projectId}/files', {
-        params: { path: { projectId }, query: { path, expectedHash, confirm: true } },
+        params: { path: { projectId }, query: { path, expectedHash, confirm: true, ...(generation ? { generation } : {}) } },
       });
     },
     onSuccess: (_void, { path }) => {

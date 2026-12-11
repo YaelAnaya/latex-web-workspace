@@ -53,7 +53,7 @@ export interface ExplorerProps {
   onCloseTabs?: (paths: string[]) => void;
   /** Read-only workspace (lease held elsewhere): no mutations. */
   readOnly?: boolean;
-  /** Editor lease generation (document creation is a lease-guarded write). */
+  /** Editor lease generation (every tree mutation is a lease-guarded write). */
   getLeaseGeneration?: () => string | null;
 }
 
@@ -197,9 +197,11 @@ export function Explorer({ projectId, onOpenFile, notify, onCloseTabs, readOnly 
 
   /* ----- mutations ----- */
   const createText = useCreateTextFile(projectId);
-  const createEntry = useCreateEntry(projectId);
-  const rename = useRenameEntry(projectId);
-  const remove = useDeleteEntry(projectId);
+  // Tree mutations are lease-guarded writes: they carry this tab's lease generation.
+  const leaseGeneration = () => getLeaseGeneration?.() ?? null;
+  const createEntry = useCreateEntry(projectId, leaseGeneration);
+  const rename = useRenameEntry(projectId, leaseGeneration);
+  const remove = useDeleteEntry(projectId, leaseGeneration);
 
   const onUpload = async (files: FileList | null) => {
     const file = files?.[0];
@@ -300,7 +302,7 @@ export function Explorer({ projectId, onOpenFile, notify, onCloseTabs, readOnly 
         onSubmit={async (state, path) => {
           try {
             if (state.kind === 'newFile') {
-              await createText.mutateAsync({ path, generation: getLeaseGeneration?.() ?? null });
+              await createText.mutateAsync({ path, generation: leaseGeneration() });
               expandTo(path);
               onOpenFile(path);
             } else if (state.kind === 'newFolder') {

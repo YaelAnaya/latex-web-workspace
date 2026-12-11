@@ -102,18 +102,23 @@ def create_file(
     path: Annotated[str, Form(min_length=1, max_length=1024)],
     kind: Annotated[Literal["directory", "asset"], Form()],
     file: Annotated[UploadFile | None, File(description="Asset bytes (kind=asset)")] = None,
+    generation: Annotated[
+        str | None,
+        Form(min_length=1, max_length=64, description="Editor lease generation (browser)"),
+    ] = None,
 ) -> dto.FileEntry:
     """Create a directory or upload an asset (multipart). Never overwrites an existing entry.
-    Text files are created with ``PUT …/document`` and ``If-None-Match: *``."""
+    Text files are created with ``PUT …/document`` and ``If-None-Match: *``. The browser editor
+    sends its lease ``generation`` (``409 LEASE_CONFLICT`` while another tab holds the lease)."""
     files = get_container(request).files
     if kind == "directory":
         if file is not None:
             raise InvalidInput("Directories do not take a file part")
-        node = files.create_directory(ctx, str(project_id), path)
+        node = files.create_directory(ctx, str(project_id), path, generation=generation)
     else:
         if file is None:
             raise InvalidInput("Asset upload requires a file part", code="FILE_PART_REQUIRED")
-        node = files.upload_asset(ctx, str(project_id), path, file.file)
+        node = files.upload_asset(ctx, str(project_id), path, file.file, generation=generation)
     return file_entry(node)
 
 
@@ -126,7 +131,9 @@ def create_file(
 def rename_file(
     project_id: ProjectId, body: dto.FileRenameRequest, request: Request, ctx: Ctx
 ) -> dto.FileEntry:
-    """Rename/move without overwriting. Files need ``baseHash``, directories ``manifestHash``."""
+    """Rename/move without overwriting. Files need ``baseHash``, directories ``manifestHash``.
+    Browser: ``generation`` of the lease holder; ``409 DRAFT_RECOVERY_PENDING`` while a path
+    below holds another session's recovery draft."""
     node = get_container(request).files.rename(
         ctx,
         str(project_id),
@@ -134,6 +141,7 @@ def rename_file(
         target=body.to,
         base_hash=body.base_hash,
         manifest=body.manifest_hash,
+        generation=body.generation,
     )
     return file_entry(node)
 
@@ -154,11 +162,18 @@ def delete_file(
         str | None, Query(alias="expectedHash", pattern=r"^[0-9a-f]{64}$")
     ] = None,
     confirm: bool = False,
+    generation: Annotated[str | None, Query(min_length=1, max_length=64)] = None,
 ) -> Response:
     """Delete a file (``expectedHash`` = diskHash) or a directory tree (``expectedHash`` =
-    manifest hash). Requires ``confirm=true``."""
+    manifest hash). Requires ``confirm=true``. Browser: ``generation`` of the lease holder;
+    ``409 DRAFT_RECOVERY_PENDING`` while a path below holds another session's recovery draft."""
     get_container(request).files.delete(
-        ctx, str(project_id), path=path, expected_hash=expected_hash, confirm=confirm
+        ctx,
+        str(project_id),
+        path=path,
+        expected_hash=expected_hash,
+        confirm=confirm,
+        generation=generation,
     )
     return Response(status_code=status.HTTP_204_NO_CONTENT)
 
