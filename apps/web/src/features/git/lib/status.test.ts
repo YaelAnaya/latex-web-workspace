@@ -1,6 +1,6 @@
 import { describe, expect, it } from 'vitest';
 import type { GitStatus } from '@/lib/api-contract';
-import { branchLabel, groupGitStatus, kindLetter, splitPath, unstagePathsFor, GIT_SECTION } from './status';
+import { branchLabel, effectiveDirtyPaths, groupGitStatus, kindLetter, splitPath, unstagePathsFor, GIT_SECTION } from './status';
 
 const base: GitStatus = {
   repository: true,
@@ -109,5 +109,19 @@ describe('helpers', () => {
     expect(branchLabel(base)).toEqual({ kind: 'branch', name: 'main' });
     expect(branchLabel({ ...base, branch: null, detached: true })).toEqual({ kind: 'detached', name: 'abcdef1' });
     expect(branchLabel({ ...base, branch: null, head: null })).toEqual({ kind: 'none', name: null });
+  });
+
+  it('the live editor paths override the (stale) server dirtyPaths when grouping', () => {
+    const status: GitStatus = { ...base, unstaged: [{ path: 'a.tex', kind: 'modified', submodule: false }], dirtyPaths: ['a.tex'] };
+    expect(groupGitStatus(status).dirtyCount).toBe(1); // server value when no override
+    expect(groupGitStatus(status, []).dirtyCount).toBe(0); // buffer saved since the last fetch
+    expect(groupGitStatus({ ...status, dirtyPaths: [] }, ['a.tex']).groups[2]!.rows[0]!.dirty).toBe(true); // buffer edited since the last fetch
+  });
+
+  it('effectiveDirtyPaths: own buffers when writer; adds the lease holder\'s paths when read-only', () => {
+    expect(effectiveDirtyPaths(['a.tex'], ['b.tex'], false)).toEqual(['a.tex']);
+    expect(effectiveDirtyPaths([], ['b.tex'], true)).toEqual(['b.tex']);
+    expect(effectiveDirtyPaths(['a.tex'], ['a.tex', 'b.tex'], true)).toEqual(['a.tex', 'b.tex']);
+    expect(effectiveDirtyPaths([], undefined, true)).toEqual([]);
   });
 });

@@ -12,6 +12,7 @@ import { ALL_PROPOSALS, effectiveStatus, formatCountdown, hasDeadline, PROPOSAL_
 import { useFormatClient } from '../use-format-client';
 import { useNow } from '../use-now';
 import { ActivitySection } from './ActivityLog';
+import { LoadMore } from './LoadMore';
 import { ProposalDialog } from './ProposalDialog';
 import { ProposalStatusBadge } from './ProposalStatusBadge';
 
@@ -54,7 +55,7 @@ export function ProposalsPanel({ projectId }: { projectId: string }) {
           <ErrorState title={t('integrations.proposals.loadError')} error={proposals.error} onRetry={() => void proposals.refetch()} className="m-2" />
         ) : !proposals.data ? (
           <LoadingState />
-        ) : proposals.data.items.length === 0 ? (
+        ) : proposals.data.length === 0 ? (
           <Empty className="p-4">
             <EmptyHeader>
               <EmptyMedia variant="icon">
@@ -65,13 +66,21 @@ export function ProposalsPanel({ projectId }: { projectId: string }) {
             </EmptyHeader>
           </Empty>
         ) : (
-          <ul aria-label={t('integrations.proposals.title')}>
-            {proposals.data.items.map((proposal) => (
-              <li key={proposal.id}>
-                <ProposalRow proposal={proposal} now={now} onOpen={() => setOpenId(proposal.id)} />
-              </li>
-            ))}
-          </ul>
+          <>
+            <ul aria-label={t('integrations.proposals.title')}>
+              {proposals.data.map((proposal) => (
+                <li key={proposal.id}>
+                  <ProposalRow proposal={proposal} now={now} onOpen={() => setOpenId(proposal.id)} />
+                </li>
+              ))}
+            </ul>
+            <LoadMore
+              hasNextPage={proposals.hasNextPage}
+              isFetchingNextPage={proposals.isFetchingNextPage}
+              isError={proposals.isFetchNextPageError}
+              onLoadMore={() => void proposals.fetchNextPage()}
+            />
+          </>
         )}
         <ActivitySection projectId={projectId} />
       </div>

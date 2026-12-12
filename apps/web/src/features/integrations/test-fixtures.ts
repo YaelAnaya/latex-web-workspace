@@ -50,19 +50,33 @@ export interface ApiState {
 const ok = (data: unknown) => ({ data, response: new Response() }) as never;
 
 /** Routes `api.typed` calls used by the proposals UI to an in-memory server. */
+interface PageQuery {
+  status?: string[];
+  cursor?: string;
+  limit?: number;
+}
+
+/** Offset-as-cursor paging like the real endpoints: `limit` rows from `cursor`, `nextCursor` while rows remain. */
+function pageOf<T>(rows: readonly T[], query: PageQuery | undefined) {
+  const limit = query?.limit ?? 50;
+  const start = query?.cursor ? Number(query.cursor) : 0;
+  const end = start + limit;
+  return { items: rows.slice(start, end), nextCursor: end < rows.length ? String(end) : null };
+}
+
 export function mockProposalApi(state: ApiState) {
-  const get = vi.spyOn(api.typed, 'GET').mockImplementation(((url: string, init?: { params?: { query?: { status?: string[] } } }) => {
+  const get = vi.spyOn(api.typed, 'GET').mockImplementation(((url: string, init?: { params?: { query?: PageQuery } }) => {
     switch (url) {
       case '/api/v1/projects/{projectId}/proposals': {
         const status = init?.params?.query?.status?.[0];
-        return Promise.resolve(ok({ items: state.list.filter((p) => !status || p.status === status), nextCursor: null }));
+        return Promise.resolve(ok(pageOf(state.list.filter((p) => !status || p.status === status), init?.params?.query)));
       }
       case '/api/v1/projects/{projectId}/proposals/{proposalId}':
         return Promise.resolve(ok(state.detail));
       case '/api/v1/projects/{projectId}/files/manifest':
         return Promise.resolve(ok({ path: state.detail.path, kind: 'file', hash: state.diskHash, entryCount: 1 }));
       case '/api/v1/projects/{projectId}/activity':
-        return Promise.resolve(ok({ items: state.activity, nextCursor: null }));
+        return Promise.resolve(ok(pageOf(state.activity, init?.params?.query)));
       default:
         return Promise.reject(new Error(`unexpected GET ${url}`));
     }

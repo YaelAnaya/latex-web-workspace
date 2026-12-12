@@ -256,7 +256,9 @@ def test_completion_hover_definition_references_symbols(client, browser, thesis)
             "insertText",
             "sortText",
             "filterText",
+            "data",
         }
+        assert isinstance(hit["data"], str) and "uri" not in hit["data"]
 
         # FR-03: user macro \R
         r = lsp.call("complete", version=v2, position=pos(text, "$\\R$", 3))
@@ -306,6 +308,51 @@ def test_completion_hover_definition_references_symbols(client, browser, thesis)
         # Package hover: plaintext from TexLab's database, not invented.
         r = lsp.call("hover", version=v2, position=pos(text, "amsmath", 2))
         assert r["result"]["kind"] == "plaintext" and "AMS" in r["result"]["contents"]
+
+
+@needs_texlab
+def test_completion_resolve_citation_documentation(client, browser, thesis) -> None:
+    text = MAIN.replace("\\section{Conclusiones}", "Cita \\cite{}\n\\section{Conclusiones}")
+    with client.websocket_connect(lsp_url(thesis), headers=dict(WEB)) as ws:
+        lsp = Lsp(ws)
+        assert lsp.call("open", text=MAIN)["error"] is None
+        status = lsp.wait_ready()
+        assert "resolve" in status["methods"]  # TexLab 5.26 advertises resolveProvider
+        assert lsp.call("change", version=("g1", 2), text=text)["error"] is None
+        v2 = ("g1", 2)
+        r = lsp.call(
+            "complete", version=v2, position=pos(text, "\\cite{}", 6), triggerCharacter="{"
+        )
+        items = {i["label"]: i for i in r["result"]["items"]}
+        knuth = items["knuth1984"]
+        assert knuth["documentation"] is None  # filled in by resolve only
+        handles = [i["data"] for i in items.values()]
+        assert len(set(handles)) == len(handles) and all(handles)
+
+        resolved = lsp.call(
+            "resolve",
+            version=v2,
+            item={"label": knuth["label"], "data": knuth["data"]},
+        )
+        assert resolved["error"] is None and resolved["method"] == "resolve"
+        item = resolved["result"]
+        assert item["label"] == "knuth1984" and item["data"] == knuth["data"]
+        assert "Knuth" in item["documentation"] and "TeXbook" in item["documentation"]
+        assert "<" not in item["documentation"] and "](" not in item["documentation"]
+        assert set(item) == set(knuth)  # same DTO shape as complete items
+        # Raw TexLab ``data`` (a citation key + file URI) never reaches the client.
+        assert "refs.bib" not in json.dumps(resolved)
+
+        for data, path in (("nope:0", "main.tex"), (knuth["data"] + "9", "main.tex")):
+            bad = lsp.call("resolve", version=v2, item={"label": "x", "data": data}, path=path)
+            assert bad["error"]["code"] == "RESOLVE_UNAVAILABLE" and bad["result"] is None
+        # a changed document makes an older version's resolve stale (no result)
+        assert lsp.call("change", version=("g1", 3), text=text + "\n")["error"] is None
+        old = lsp.call("resolve", version=v2, item={"label": "x", "data": knuth["data"]})
+        assert old["stale"] is True and old["result"] is None
+        # malformed params are rejected by the schema
+        invalid = lsp.call("resolve", version=("g1", 3), item={"label": "x"})
+        assert invalid["error"]["code"] == "INVALID_REQUEST"
 
 
 @needs_texlab

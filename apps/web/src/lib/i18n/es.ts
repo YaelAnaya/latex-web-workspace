@@ -132,7 +132,6 @@ export const es = {
       count_other: '{{count}} entradas',
       noMatches: 'Sin resultados',
       noMatchesDescription: 'Ninguna entrada coincide con la búsqueda.',
-      showMore: 'Mostrar más ({{count}} restantes)',
       unsaved: 'sin guardar',
       untitled: '(sin título)',
       list: 'Entradas de la bibliografía',
@@ -446,6 +445,11 @@ export const es = {
     },
   },
   integrations: {
+    pagination: {
+      loadMore: 'Cargar más',
+      loadingMore: 'Cargando…',
+      loadMoreError: 'No se pudo cargar más.',
+    },
     proposals: {
       title: 'Propuestas del agente',
       refresh: 'Actualizar propuestas',
@@ -687,6 +691,10 @@ export const es = {
       deleteDescription: 'Se eliminará «{{path}}» del disco. No se puede deshacer desde aquí.',
       affectedBuffers: 'Pestañas abiertas afectadas ({{count}}):',
       dirtyBlocks: 'Guarda o descarta los cambios sin guardar antes de eliminar.',
+      dirtyAffectedBuffers: 'Pestañas con cambios sin guardar afectadas ({{count}}):',
+      renameSaveFirst: 'Los cambios sin guardar de estas pestañas se guardarán primero y después se renombrará.',
+      saveAndRename: 'Guardar y renombrar',
+      renameSaveFailed: 'No se pudo guardar: {{paths}}. No se ha renombrado nada.',
       deleted: '«{{name}}» eliminado',
       uploaded: '«{{name}}» subido',
       download: 'Descargar',

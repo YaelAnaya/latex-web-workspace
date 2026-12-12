@@ -229,7 +229,6 @@ configuration. The design assumes a **personal installation with trusted project
 - **Git in development.** `.data/workspace` is inside this repository's `.git`, so Git init is
   refused there; use `--workspace` outside a repository. Repositories with hooks paths, filters,
   credential helpers, includes, worktrees or submodules are refused rather than partly supported.
-- **LSP.** No `completionItem/resolve`: completion items carry only what TexLab sends up front.
 - **LSP reads outside the project.** TexLab follows `\input{../x}` or `\bibliography{/abs}` and may
   offer completion labels or citation keys taken from those files. Locations and contents outside
   the project are never returned, and completion items that name an outside file are dropped, but

@@ -267,7 +267,12 @@ Enforcement was checked against the test suites. Four tests were added where cov
 | retention: last 3 + last good + pinned | `builds_scheduler.apply_retention` | `::test_retention_keeps_last_three_and_last_good`, `::test_retention_keeps_pinned_artifacts` (new) |
 | global artifact quota 1 GiB | `builds_scheduler.enforce_quota` | `::test_artifact_quota_evicts_oldest_but_keeps_last_good`, `::test_artifact_quota_spares_pinned_artifacts` (new) |
 
-No enforcement gap was found. Two observations were not changed. First, the API-side snapshot limits
-come from contract constants and, unlike the worker's, cannot be configured through settings.
-Second, the API's own read cap on build logs is 8 MiB, above the worker's 4 MiB. The 4 MiB cap is
-the one enforced, and it is the one tested.
+No enforcement gap was found. Two observations were resolved afterwards. First, the API-side
+snapshot limits are now settings (`LATEXWS_SNAPSHOT_MAX_BYTES`, `LATEXWS_SNAPSHOT_MAX_ENTRIES`,
+defaults 250 MiB and 10,000 entries;
+`test_api_builds.py::test_snapshot_limits_default_and_follow_settings`). Second, the API's read
+cap on build logs was 8 MiB although the worker caps logs at 4 MiB; it is now
+`LATEXWS_BUILD_LOG_MAX_BYTES` (default 4 MiB, the worker's `LATEXWS_MAX_LOG_BYTES`) plus the
+worker's truncation marker, which the worker appends after the cap
+(`::test_log_cap_matches_the_workers_and_allows_the_truncation_marker`). If you raise the
+worker's cap, raise the API's to the same value.

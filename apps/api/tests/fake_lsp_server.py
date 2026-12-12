@@ -8,6 +8,8 @@ JSON line to ``$FAKE_LSP_LOG``:
   requests, logging the client's answers;
 * ``didOpen``/``didChange`` publish one diagnostic for the document; text ``CRASH`` exits(3);
 * ``hover`` at line 999 blocks until ``$/cancelRequest`` (or 5 s);
+* ``completionItem/resolve`` echoes the item with sanitizable documentation (null for the
+  item labelled ``second``);
 * ``completion`` at line 777 answers with a body larger than 9 MiB;
 * ``definition`` answers inside-root, outside-root and non-file locations.
 """
@@ -91,7 +93,9 @@ def main() -> None:
                     "id": msg_id,
                     "result": {
                         "capabilities": {
-                            "completionProvider": {},
+                            "completionProvider": {
+                                "resolveProvider": not os.environ.get("FAKE_LSP_NO_RESOLVE")
+                            },
                             "hoverProvider": True,
                             "definitionProvider": True,
                             "referencesProvider": True,
@@ -180,7 +184,23 @@ def main() -> None:
                 big = [{"label": "x" * 1000}] * 9500
                 send({"jsonrpc": "2.0", "id": msg_id, "result": big})
             else:
-                send({"jsonrpc": "2.0", "id": msg_id, "result": [{"label": "ok"}]})
+                items = [
+                    {"label": "ok", "data": {"citation": {"key": "ok", "uri": "x"}}},
+                    {"label": "second", "kind": 1},
+                ]
+                send({"jsonrpc": "2.0", "id": msg_id, "result": items})
+        elif method == "completionItem/resolve":
+            log("resolve", item=params)
+            if params.get("label") == "second":
+                send({"jsonrpc": "2.0", "id": msg_id, "result": None})
+                continue
+            doc = "<script>alert(1)</script>**Knuth** [site](https://evil.example) <b>x</b>"
+            resolved = {
+                **params,
+                "detail": "bib entry",
+                "documentation": {"kind": "markdown", "value": doc},
+            }
+            send({"jsonrpc": "2.0", "id": msg_id, "result": resolved})
         elif method == "textDocument/definition":
             rng = {"start": {"line": 1, "character": 2}, "end": {"line": 1, "character": 5}}
             send(

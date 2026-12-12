@@ -51,6 +51,8 @@ export interface ExplorerProps {
   notify?: (message: string) => void;
   /** Close tabs (clean or confirmed) before a delete. */
   onCloseTabs?: (paths: string[]) => void;
+  /** Saves the given dirty buffers; resolves the paths that could NOT be saved (conflict, error, …). */
+  onSaveBuffers?: (paths: string[]) => Promise<string[]>;
   /** Read-only workspace (lease held elsewhere): no mutations. */
   readOnly?: boolean;
   /** Editor lease generation (every tree mutation is a lease-guarded write). */
@@ -73,10 +75,12 @@ type DialogState =
 /**
  * Lazy file tree (WAI-ARIA tree): ↑/↓ move, →/← expand/collapse (or go to
  * child/parent), Home/End, Enter opens/toggles, F2 renames, Delete deletes
- * (confirmation lists affected open buffers; dirty ones block the delete).
+ * (confirmation lists affected open buffers; dirty ones block the delete). A
+ * rename with dirty affected buffers offers "Save and rename" (saves them
+ * first; any failure aborts the rename). Clean tabs follow the rename.
  * Text files open in tabs; images preview; other assets download.
  */
-export function Explorer({ projectId, onOpenFile, notify, onCloseTabs, readOnly = false, getLeaseGeneration }: ExplorerProps) {
+export function Explorer({ projectId, onOpenFile, notify, onCloseTabs, onSaveBuffers, readOnly = false, getLeaseGeneration }: ExplorerProps) {
   const { t } = useTranslation();
   const errorMessage = useErrorMessage();
   const queryClient = useQueryClient();
@@ -86,6 +90,8 @@ export function Explorer({ projectId, onOpenFile, notify, onCloseTabs, readOnly 
   const [expanded, setExpanded] = useState<ReadonlySet<string>>(new Set());
   const [focused, setFocused] = useState<string | null>(null);
   const [dialog, setDialog] = useState<DialogState>(null);
+  const [renameError, setRenameError] = useState<string | null>(null);
+  const [savingBuffers, setSavingBuffers] = useState(false);
   const treeRef = useRef<HTMLUListElement>(null);
   const uploadRef = useRef<HTMLInputElement>(null);
   const uploadDir = useRef('');
@@ -218,6 +224,11 @@ export function Explorer({ projectId, onOpenFile, notify, onCloseTabs, readOnly 
     }
   };
 
+  const closeDialog = () => {
+    setDialog(null);
+    setRenameError(null);
+  };
+
   const tree = root.data;
   const loading = root.isPending;
 
@@ -297,10 +308,34 @@ export function Explorer({ projectId, onOpenFile, notify, onCloseTabs, readOnly 
 
       <NameDialog
         state={dialog && (dialog.kind === 'newFile' || dialog.kind === 'newFolder' || dialog.kind === 'rename') ? dialog : null}
-        pending={createText.isPending || createEntry.isPending || rename.isPending}
-        onClose={() => setDialog(null)}
+        pending={createText.isPending || createEntry.isPending || rename.isPending || savingBuffers}
+        dirtyPaths={[...dirty]}
+        canSave={onSaveBuffers !== undefined}
+        error={renameError}
+        onClose={closeDialog}
         onSubmit={async (state, path) => {
           try {
+            setRenameError(null);
+            if (state.kind === 'rename') {
+              // FR-01: affected dirty buffers are resolved (saved) before the rename; any failure aborts it.
+              const dirtyAffected = [...dirty].filter((p) => within(p, state.entry.path));
+              if (dirtyAffected.length > 0) {
+                if (!onSaveBuffers) return;
+                setSavingBuffers(true);
+                let failed: string[];
+                try {
+                  failed = await onSaveBuffers(dirtyAffected);
+                } finally {
+                  setSavingBuffers(false);
+                }
+                if (failed.length > 0) {
+                  const message = t('docs.explorer.renameSaveFailed', { paths: failed.join(', ') });
+                  setRenameError(message);
+                  notify?.(message);
+                  return;
+                }
+              }
+            }
             if (state.kind === 'newFile') {
               await createText.mutateAsync({ path, generation: leaseGeneration() });
               expandTo(path);
@@ -316,7 +351,7 @@ export function Explorer({ projectId, onOpenFile, notify, onCloseTabs, readOnly 
               void queryClient.invalidateQueries({ queryKey: queryKeys.project(projectId).files(parentPath(path)) });
             }
             setFocused(path);
-            setDialog(null);
+            closeDialog();
           } catch (error) {
             report(error);
           }
@@ -518,11 +553,18 @@ function DirectoryChildren({ path, level, ctx }: { path: string; level: number; 
 function NameDialog({
   state,
   pending,
+  dirtyPaths,
+  canSave,
+  error,
   onClose,
   onSubmit,
 }: {
   state: Extract<DialogState, { kind: 'newFile' | 'newFolder' | 'rename' }> | null;
   pending: boolean;
+  /** Every dirty open tab (the form narrows it to those a rename affects). */
+  dirtyPaths: readonly string[];
+  canSave: boolean;
+  error: string | null;
   onClose: () => void;
   onSubmit: (state: Extract<DialogState, { kind: 'newFile' | 'newFolder' | 'rename' }>, path: string) => Promise<void>;
 }) {
@@ -531,7 +573,19 @@ function NameDialog({
   return (
     <Dialog open={state !== null} onOpenChange={(o) => !o && onClose()}>
       <DialogContent>
-        {state && <NameForm key={`${state.kind}:${initial}`} state={state} initial={initial} pending={pending} onCancel={onClose} onSubmit={onSubmit} />}
+        {state && (
+          <NameForm
+            key={`${state.kind}:${initial}`}
+            state={state}
+            initial={initial}
+            pending={pending}
+            dirtyPaths={dirtyPaths}
+            canSave={canSave}
+            error={error}
+            onCancel={onClose}
+            onSubmit={onSubmit}
+          />
+        )}
       </DialogContent>
     </Dialog>
   );
@@ -541,19 +595,26 @@ function NameForm({
   state,
   initial,
   pending,
+  dirtyPaths,
+  canSave,
+  error,
   onCancel,
   onSubmit,
 }: {
   state: Extract<DialogState, { kind: 'newFile' | 'newFolder' | 'rename' }>;
   initial: string;
   pending: boolean;
+  dirtyPaths: readonly string[];
+  canSave: boolean;
+  error: string | null;
   onCancel: () => void;
   onSubmit: (state: Extract<DialogState, { kind: 'newFile' | 'newFolder' | 'rename' }>, path: string) => Promise<void>;
 }) {
   const { t } = useTranslation();
   const [value, setValue] = useState(initial);
   const path = value.trim();
-  const valid = isValidRelativePath(path) && (state.kind !== 'rename' || path !== state.entry.path);
+  const dirtyAffected = state.kind === 'rename' ? dirtyPaths.filter((p) => within(p, state.entry.path)) : [];
+  const valid = isValidRelativePath(path) && (state.kind !== 'rename' || path !== state.entry.path) && (dirtyAffected.length === 0 || canSave);
   const title =
     state.kind === 'rename' ? t('docs.explorer.renameTitle', { name: state.entry.name }) : state.kind === 'newFile' ? t('workspace.explorer.newFile') : t('docs.explorer.newFolder');
   return (
@@ -583,12 +644,31 @@ function NameForm({
         className="font-mono"
       />
       {path.length > 0 && !isValidRelativePath(path) && <p className="text-[12px] text-destructive">{t('docs.explorer.invalidPath')}</p>}
+      {dirtyAffected.length > 0 && (
+        <div className="text-[13px]">
+          <p className="mb-1 font-medium">{t('docs.explorer.dirtyAffectedBuffers', { count: dirtyAffected.length })}</p>
+          <ul aria-label={t('docs.explorer.dirtyAffectedBuffers', { count: dirtyAffected.length })} className="max-h-40 overflow-auto rounded-md border border-border font-mono text-[12px]">
+            {dirtyAffected.map((p) => (
+              <li key={p} className="flex items-center gap-2 px-2 py-1">
+                <span className="truncate">{p}</span>
+                <span className="ml-auto shrink-0 font-sans text-warning">{t('workspace.editor.dirty')}</span>
+              </li>
+            ))}
+          </ul>
+          <p className="mt-2 text-warning">{t('docs.explorer.renameSaveFirst')}</p>
+        </div>
+      )}
+      {error && (
+        <p role="alert" className="text-[12px] text-destructive">
+          {error}
+        </p>
+      )}
       <DialogFooter>
         <Button type="button" variant="outline" onClick={onCancel}>
           {t('common.cancel')}
         </Button>
         <Button type="submit" disabled={!valid || pending}>
-          {state.kind === 'rename' ? t('docs.explorer.rename') : t('docs.explorer.create')}
+          {state.kind === 'rename' ? (dirtyAffected.length > 0 ? t('docs.explorer.saveAndRename') : t('docs.explorer.rename')) : t('docs.explorer.create')}
         </Button>
       </DialogFooter>
     </form>

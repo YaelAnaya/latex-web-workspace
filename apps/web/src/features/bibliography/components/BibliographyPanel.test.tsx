@@ -53,8 +53,10 @@ const serverIndex = (): ServerIndex => ({
   files: ['extra.bib', 'refs.bib'],
 });
 
+const bibState = vi.hoisted(() => ({ override: null as ServerIndex | null }));
+
 vi.mock('../api', () => ({
-  useBibliography: () => ({ data: serverIndex(), isPending: false, error: null, refetch: vi.fn() }),
+  useBibliography: () => ({ data: bibState.override ?? serverIndex(), isPending: false, error: null, refetch: vi.fn() }),
 }));
 
 vi.mock('@/features/editor/api', () => ({
@@ -203,5 +205,120 @@ describe('BibliographyPanel', () => {
     await waitFor(() => expect(session.getActivePath()).toBe('refs.bib'));
     const { from, to } = view.state.selection.main;
     expect(view.state.doc.sliceString(from, to)).toMatch(/^@article\{doe2020,[\s\S]*\}$/);
+  });
+
+  describe('virtualized list (thousands of entries)', () => {
+    const TOTAL = 5000;
+    const ROW = 66;
+
+    beforeEach(() => {
+      const text = Array.from({ length: TOTAL }, (_, i) => `@article{key${i}, author={Author ${i}}, title={Title ${i}}, year={2000}}`).join('\n');
+      bibState.override = {
+        entries: recordsFromParse('big.bib', parseBibtex(text)).map((r) => ({ ...r, live: false })),
+        warnings: [],
+        files: ['big.bib'],
+      };
+      // jsdom has no layout: give the scroll area a 600px viewport over the full virtual extent.
+      Object.defineProperty(HTMLElement.prototype, 'clientHeight', { configurable: true, get: () => 600 });
+      Object.defineProperty(HTMLElement.prototype, 'scrollHeight', { configurable: true, get: () => TOTAL * ROW });
+      // ... and emulate scrolling for the virtualizer (`scrollTo` sets scrollTop and fires `scroll`).
+      Element.prototype.scrollTo = function (this: Element, options?: ScrollToOptions | number) {
+        this.scrollTop = typeof options === 'number' ? options : (options?.top ?? 0);
+        this.dispatchEvent(new Event('scroll'));
+      } as typeof Element.prototype.scrollTo;
+    });
+
+    afterEach(() => {
+      bibState.override = null;
+      delete (Element.prototype as { scrollTo?: unknown }).scrollTo;
+      delete (HTMLElement.prototype as { clientHeight?: unknown }).clientHeight;
+      delete (HTMLElement.prototype as { scrollHeight?: unknown }).scrollHeight;
+    });
+
+    const rows = (panel: ReturnType<typeof renderPanel>) => within(panel.getByRole('list', { name: 'Entradas de la bibliografía' })).getAllByRole('listitem');
+
+    it('renders 5,000 entries with only a window of rows in the DOM, and exposes the full set size', () => {
+      const panel = renderPanel();
+      expect(panel.getByText(/5000/)).toBeInTheDocument();
+      const list = panel.getByRole('list', { name: 'Entradas de la bibliografía' });
+      expect(list).toHaveStyle({ height: `${TOTAL * ROW}px` });
+      const items = rows(panel);
+      expect(items.length).toBeGreaterThan(5);
+      expect(items.length).toBeLessThan(60);
+      expect(items[0]).toHaveAttribute('aria-posinset', '1');
+      expect(items.every((li) => li.getAttribute('aria-setsize') === String(TOTAL))).toBe(true);
+      expect(items.map((li) => Number(li.getAttribute('aria-posinset')))).toEqual(items.map((_, i) => i + 1)); // contiguous window
+      expect(panel.getByText('key0')).toBeInTheDocument();
+      expect(panel.queryByText('key4999')).not.toBeInTheDocument();
+      expect(panel.queryByRole('button', { name: /Mostrar más/ })).not.toBeInTheDocument();
+    });
+
+    const posinsets = (panel: ReturnType<typeof renderPanel>) => rows(panel).map((li) => Number(li.getAttribute('aria-posinset')));
+    const scrollTo = (panel: ReturnType<typeof renderPanel>, row: number) => {
+      const scroller = panel.getByRole('list', { name: 'Entradas de la bibliografía' }).parentElement!;
+      act(() => {
+        scroller.scrollTop = ROW * row;
+        scroller.dispatchEvent(new Event('scroll'));
+      });
+    };
+    const focusedPos = () => document.activeElement?.closest('li')?.getAttribute('aria-posinset');
+    const firstOpen = (panel: ReturnType<typeof renderPanel>) => within(rows(panel)[0]!).getAllByRole('button')[0]!;
+
+    it('renders the window that matches the scroll position', () => {
+      const panel = renderPanel();
+      scrollTo(panel, 2500);
+      const items = posinsets(panel);
+      expect(items.length).toBeLessThan(60);
+      expect(items).toContain(2501);
+      // The tab-stop row (first) stays mounted; everything else is the scrolled window.
+      expect(items.filter((n) => n < 2400)).toEqual([1]);
+    });
+
+    it('filtering updates the set size and returns to the top', async () => {
+      const panel = renderPanel();
+      const user = userEvent.setup();
+      scrollTo(panel, 2500);
+      await user.type(panel.getByRole('searchbox', { name: 'Buscar referencias' }), 'key49');
+      const expected = 1 + 10 + 100; // key49, key490..key499, key4900..key4999
+      await waitFor(() => expect(rows(panel)[0]).toHaveAttribute('aria-setsize', String(expected)));
+      expect(rows(panel).length).toBeLessThan(expected); // still windowed
+      expect(posinsets(panel)[0]).toBe(1);
+    });
+
+    it('keeps a single tab stop (roving tabindex) and moves focus with the arrow, Page, Home and End keys', async () => {
+      const panel = renderPanel();
+      const user = userEvent.setup();
+      const tabStops = () => within(panel.getByRole('list', { name: 'Entradas de la bibliografía' })).getAllByRole('button', { hidden: true }).filter((b) => b.tabIndex === 0);
+      // One tab stop for the open button and one for its citation button: both in the first row.
+      expect(tabStops().map((b) => b.closest('li')!.getAttribute('aria-posinset'))).toEqual(['1', '1']);
+
+      act(() => firstOpen(panel).focus()); // (a click would also move focus into the editor)
+      await user.keyboard('{ArrowDown}');
+      await waitFor(() => expect(focusedPos()).toBe('2'));
+      expect(tabStops().map((b) => b.closest('li')!.getAttribute('aria-posinset'))).toEqual(['2', '2']);
+      await user.keyboard('{ArrowUp}');
+      await waitFor(() => expect(focusedPos()).toBe('1'));
+      await user.keyboard('{ArrowUp}'); // clamped at the first row
+      expect(focusedPos()).toBe('1');
+
+      await user.keyboard('{PageDown}');
+      await waitFor(() => expect(focusedPos()).toBe('9')); // 600px viewport / 66px = 9 rows per page, minus one
+      await user.keyboard('{End}');
+      await waitFor(() => expect(focusedPos()).toBe(String(TOTAL)));
+      await waitFor(() => expect(posinsets(panel)).not.toContain(1)); // the window followed the focus to the end
+      expect(rows(panel).length).toBeLessThan(60);
+      await user.keyboard('{Home}');
+      await waitFor(() => expect(focusedPos()).toBe('1'));
+      await waitFor(() => expect(posinsets(panel)).not.toContain(TOTAL));
+    });
+
+    it('keeps the focused row mounted (the tab stop never disappears) when scrolling away from it', async () => {
+      const panel = renderPanel();
+      act(() => firstOpen(panel).focus());
+      scrollTo(panel, 3000);
+      expect(posinsets(panel)).toContain(3001);
+      expect(posinsets(panel)).toContain(1);
+      expect(firstOpen(panel).tabIndex).toBe(0);
+    });
   });
 });

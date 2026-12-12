@@ -289,6 +289,9 @@ class TexLabServer:
         await self._rpc.notify("initialized", {})
 
     def supports(self, method: str) -> bool:
+        if method == "resolve":
+            provider = self.capabilities.get("completionProvider")
+            return isinstance(provider, dict) and provider.get("resolveProvider") is True
         cap = CAPABILITY_FOR_METHOD.get(method)
         return cap is None or cap in self.capabilities
 

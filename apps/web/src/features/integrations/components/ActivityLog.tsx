@@ -8,6 +8,7 @@ import { formatDateTime, formatRelativeTime } from '@/lib/format';
 import { cn } from '@/lib/utils';
 import { useActivity } from '../api';
 import { useFormatClient } from '../use-format-client';
+import { LoadMore } from './LoadMore';
 
 const OUTCOMES = new Set(['success', 'denied', 'failure', 'unavailable']);
 
@@ -52,15 +53,21 @@ function ActivityList({ projectId }: { projectId: string }) {
           <RefreshCwIcon className={activity.isFetching ? 'animate-spin motion-reduce:animate-none' : undefined} />
         </IconButton>
       </div>
-      {activity.data.items.length === 0 ? (
+      {activity.data.length === 0 ? (
         <p className="px-3 py-2 text-[12px] text-muted-foreground">{t('integrations.activity.empty')}</p>
       ) : (
         <ol aria-label={t('integrations.activity.title')}>
-          {activity.data.items.map((event) => (
+          {activity.data.map((event) => (
             <ActivityRow key={event.id} event={event} language={i18n.language} />
           ))}
         </ol>
       )}
+      <LoadMore
+        hasNextPage={activity.hasNextPage}
+        isFetchingNextPage={activity.isFetchingNextPage}
+        isError={activity.isFetchNextPageError}
+        onLoadMore={() => void activity.fetchNextPage()}
+      />
     </div>
   );
 }

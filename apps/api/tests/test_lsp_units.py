@@ -18,6 +18,8 @@ from latex_api.domain.lsp import (
 )
 from latex_api.infrastructure.lsp.mapping import (
     map_completion,
+    map_completion_batch,
+    map_completion_item,
     map_diagnostics,
     map_hover,
     map_locations,
@@ -144,7 +146,8 @@ def test_map_completion_minimal_dto_and_snippets() -> None:
     assert [i["label"] for i in dumped["items"]] == ["thesistitle", "env"]
     first = dumped["items"][0]
     assert first["textEdit"] == {"range": _rng(40, 1, 40, 7), "newText": "thesistitle"}
-    assert first["documentation"] == "x" and "data" not in first
+    # TexLab's own ``data`` is never passed through; ``data`` is the server-side handle (unset here)
+    assert first["documentation"] == "x" and first["data"] is None
     assert dumped["items"][1]["insertText"] == "\\begin{name}"
 
 
@@ -166,6 +169,45 @@ def test_map_completion_drops_items_that_reference_files_outside_the_project(tmp
     assert kept == ["ok-inside", "ok-plain"]
     # without a mapper nothing is filtered (the DTO never carries `data` anyway)
     assert len(map_completion(raw).items) == 6
+
+
+def test_map_completion_batch_keeps_raw_items_aligned_with_the_dto() -> None:
+    raw = [
+        {"label": "a", "data": {"k": 1}},
+        {"label": 5},
+        {"label": "b", "data": {"k": 2}},
+        "junk",
+    ]
+    result, raws = map_completion_batch(raw)
+    assert [i.label for i in result.items] == ["a", "b"]
+    assert raws == [raw[0], raw[2]]
+    assert map_completion_batch(None) == (map_completion(None), [])
+
+
+def test_map_completion_item_sanitizes_documentation_like_hover(tmp_path) -> None:
+    root = tmp_path / "proj"
+    root.mkdir()
+    uris = UriMapper(root)
+    item = map_completion_item(
+        {
+            "label": "knuth1984",
+            "detail": "x\x07y",
+            "documentation": {
+                "kind": "markdown",
+                "value": "<script>alert(1)</script>**D. Knuth** [t](https://evil.example)"
+                " ![i](data:image/png;base64,AA) <b>b</b>",
+            },
+            "data": {"citation": {"uri": (root / "refs.bib").as_uri()}},
+        },
+        uris,
+    )
+    assert item is not None and item.data is None
+    assert item.documentation == "alert(1)**D. Knuth** t i b" and item.detail == "xy"
+    capped = map_completion_item({"label": "c", "documentation": "z" * 20000}, uris)
+    assert capped is not None and capped.documentation is not None
+    assert len(capped.documentation) == 8192
+    assert map_completion_item({"label": "o", "data": {"uri": "file:///etc/passwd"}}, uris) is None
+    assert map_completion_item(None, uris) is None
 
 
 def test_map_completion_caps_items() -> None:
@@ -324,6 +366,7 @@ def test_lsp_schema_file_is_current() -> None:
             "close",
             "save",
             "complete",
+            "resolve",
             "hover",
             "definition",
             "references",

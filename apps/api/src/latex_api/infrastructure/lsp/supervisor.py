@@ -27,6 +27,7 @@ from typing import Any, NoReturn, Protocol
 
 from latexws_contracts.lsp import (
     LSP_METHODS,
+    LspCompletionItem,
     LspCompletionResult,
     LspDiagnostic,
     LspDocumentSymbol,
@@ -40,7 +41,8 @@ from latex_api.domain.lsp import LspTarget
 
 from .jsonrpc import REQUEST_CANCELLED, ConnectionClosed, RpcError, RpcTimeout
 from .mapping import (
-    map_completion,
+    map_completion_batch,
+    map_completion_item,
     map_diagnostics,
     map_hover,
     map_locations,
@@ -176,7 +178,9 @@ class TexLabSupervisor:
             return ["cancel", "close"]
         entry = self._entries.get(project_id)
         server = entry.server if entry else None
-        return [m for m in LSP_METHODS if server is None or server.supports(m)]
+        if server is None:  # capabilities unknown yet: ``resolve`` only once TexLab said so
+            return [m for m in LSP_METHODS if m != "resolve"]
+        return [m for m in LSP_METHODS if server.supports(m)]
 
     def running_projects(self) -> list[str]:
         return [p for p, e in self._entries.items() if e.server is not None and e.server.running]
@@ -427,7 +431,8 @@ class TexLabSupervisor:
         path: str,
         position: LspPosition,
         trigger_character: str | None,
-    ) -> LspCompletionResult:
+    ) -> tuple[LspCompletionResult, list[Any]]:
+        """Mapped result and the raw TexLab items (same order) for the session's resolve cache."""
         context: dict[str, Any] = {"triggerKind": 1}
         if trigger_character is not None:
             context = {"triggerKind": 2, "triggerCharacter": trigger_character}
@@ -444,7 +449,22 @@ class TexLabSupervisor:
             },
             server_box,
         )
-        return map_completion(raw, server_box[0].uris)
+        return map_completion_batch(raw, server_box[0].uris)
+
+    async def resolve(
+        self, target: LspTarget, path: str, raw_item: Any
+    ) -> LspCompletionItem | None:
+        """``completionItem/resolve`` for a raw item cached from an earlier ``complete``."""
+        server_box: list[TexLabServer] = []
+        raw = await self._request(
+            target,
+            path,
+            "resolve",
+            "completionItem/resolve",
+            lambda _uri: raw_item,
+            server_box,
+        )
+        return map_completion_item(raw, server_box[0].uris)
 
     async def hover(self, target: LspTarget, path: str, position: LspPosition) -> LspHover | None:
         raw = await self._request(

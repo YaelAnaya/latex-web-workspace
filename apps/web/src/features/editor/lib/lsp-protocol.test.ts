@@ -25,18 +25,22 @@ const clientSamples: LspClientMessage[] = [
   { requestId: 'c7', method: 'definition', path: 'main.tex', version, params: { position: { line: 0, character: 1 } } },
   { requestId: 'c8', method: 'references', path: 'main.tex', version, params: { position: { line: 0, character: 1 }, includeDeclaration: true } },
   { requestId: 'c9', method: 'symbols', path: 'main.tex', version, params: {} },
+  { requestId: 'c11', method: 'resolve', path: 'main.tex', version, params: { item: { label: '\\section', data: 'h-1' } } },
   { requestId: 'c10', method: 'cancel', params: { requestId: 'c5' } },
 ];
 
 const serverSamples: LspServerMessage[] = [
   { type: 'response', requestId: 'c5', method: 'complete', version, stale: false, result: { isIncomplete: false, items: [{ label: '\\section', kind: 3, textEdit: { range, newText: '\\section' }, sortText: '0001' }] }, error: null },
+  { type: 'response', requestId: 'c5', method: 'complete', version, stale: false, result: { isIncomplete: false, items: [{ label: '\\section', data: 'h-1' }] }, error: null },
+  { type: 'response', requestId: 'c11', method: 'resolve', version, stale: false, result: { label: '\\section', documentation: 'Starts a section', detail: 'sectioning' }, error: null },
+  { type: 'response', requestId: 'c11', method: 'resolve', version, error: { code: 'RESOLVE_UNAVAILABLE', message: 'expired', retryable: false } },
   { type: 'response', requestId: 'c6', method: 'hover', version, stale: false, result: { contents: '**x**', kind: 'markdown', range } },
   { type: 'response', requestId: 'c7', method: 'definition', version, stale: false, result: [{ path: 'refs.bib', range }] },
   { type: 'response', requestId: 'c9', method: 'symbols', version, stale: false, result: [{ name: 'Intro', kind: 2, range, selectionRange: range, children: [] }] },
   { type: 'response', requestId: 'c8', method: 'references', version, stale: true, result: null },
   { type: 'response', requestId: 'c1', method: 'open', version, error: { code: 'DOCUMENT_TOO_LARGE', message: 'too big', retryable: false } },
   { type: 'diagnostics', path: 'main.tex', version, diagnostics: [{ source: 'lsp', message: 'Undefined', severity: 'error', path: 'main.tex', range, version, stale: false, code: null, tags: ['unnecessary'] }] },
-  { type: 'status', state: 'ready', detail: null, serverVersion: '5.21.0', methods: ['complete', 'hover'] },
+  { type: 'status', state: 'ready', detail: null, serverVersion: '5.21.0', methods: ['complete', 'resolve', 'hover'] },
   { type: 'error', code: 'PROJECT_NOT_TRUSTED', detail: 'trust it' },
 ];
 

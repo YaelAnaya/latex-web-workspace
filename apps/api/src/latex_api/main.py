@@ -3,6 +3,8 @@
 from __future__ import annotations
 
 import argparse
+import asyncio
+import contextlib
 import logging
 import sys
 from collections.abc import AsyncIterator, Sequence
@@ -69,6 +71,22 @@ def _reconcile_proposals(container: Container) -> None:
         log.warning("reconciled interrupted patch applications", extra={"count": settled})
 
 
+async def _sweep_proposals(container: Container) -> None:
+    """Expire overdue proposals in the background (purge diff text, event + audit per row).
+
+    Expiry also stays lazy on access; this makes it happen without anyone looking."""
+    interval = container.settings.proposal_sweep_seconds
+    while True:
+        await asyncio.sleep(interval)
+        try:
+            expired = await run_in_threadpool(container.proposals.expire_overdue, None)
+        except Exception:
+            log.exception("proposal expiry sweep failed")
+            continue
+        if expired:
+            log.info("expired patch proposals", extra={"count": expired})
+
+
 @asynccontextmanager
 async def _lifespan(app: FastAPI) -> AsyncIterator[None]:
     container: Container = app.state.container
@@ -77,9 +95,13 @@ async def _lifespan(app: FastAPI) -> AsyncIterator[None]:
     log.info("api started", extra={"version": __version__, "epoch": container.bus.epoch})
     await container.build_scheduler.start()
     await container.watcher.start()
+    sweeper = asyncio.create_task(_sweep_proposals(container), name="proposal-expiry-sweep")
     try:
         yield
     finally:
+        sweeper.cancel()
+        with contextlib.suppress(asyncio.CancelledError):
+            await sweeper
         await container.watcher.stop()
         await container.build_scheduler.stop()
         await container.lsp.aclose()

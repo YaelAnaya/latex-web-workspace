@@ -7,12 +7,13 @@ import { Alert, AlertDescription } from '@/components/ui/alert';
 import { Button } from '@/components/ui/button';
 import { Empty, EmptyContent, EmptyDescription, EmptyHeader, EmptyMedia, EmptyTitle } from '@/components/ui/empty';
 import { Spinner } from '@/components/ui/spinner';
+import { useDirtyPaths, useEditorTabs } from '@/features/editor/editor-context';
 import { PanelHeader } from '@/features/projects/components/Explorer';
 import type { GitStatus } from '@/lib/api-contract';
 import { useErrorMessage } from '@/lib/use-error-message';
 import { useGitEvents, useGitInit, useGitStage, useGitStatus, useGitUnstage } from '../api';
 import { GIT_ERROR, isGitErrorCode, unsafeConfigKeys } from '../lib/errors';
-import { branchLabel, GIT_SECTION, groupGitStatus, type GitRow } from '../lib/status';
+import { branchLabel, effectiveDirtyPaths, GIT_SECTION, groupGitStatus, type GitRow } from '../lib/status';
 import { ChangeSection } from './ChangeSection';
 import { CommitForm } from './CommitForm';
 import { DiffDialog, type DiffTarget } from './DiffView';
@@ -136,7 +137,10 @@ function RepositoryView({ projectId, status }: { projectId: string; status: GitS
   const unstage = useGitUnstage(projectId);
   const [diffTarget, setDiffTarget] = useState<DiffTarget | null>(null);
 
-  const grouped = groupGitStatus(status);
+  // Live from the editor session: the unsaved-changes hint follows buffers becoming dirty/clean without a Refresh.
+  const localDirty = useDirtyPaths();
+  const { readOnly } = useEditorTabs();
+  const grouped = groupGitStatus(status, effectiveDirtyPaths(localDirty, status.dirtyPaths, readOnly));
   const busy = stage.isPending || unstage.isPending;
   const locked = status.blockedReason === 'operationInProgress' || status.blockedReason === 'conflicts';
   const actionError = stage.error ?? unstage.error;

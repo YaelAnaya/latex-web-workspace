@@ -108,9 +108,14 @@ def _refs_outside_project(value: Any, uris: UriMapper, *, depth: int = 0) -> boo
     return False
 
 
-def map_completion(raw: Any, uris: UriMapper | None = None) -> LspCompletionResult:
-    """Completion items. With ``uris``, items whose ``data``/``detail`` point at a file outside
-    the project are dropped (TexLab follows ``\\input{../x}``; we never surface those files).
+def map_completion_batch(
+    raw: Any, uris: UriMapper | None = None
+) -> tuple[LspCompletionResult, list[Any]]:
+    """Completion items plus the raw TexLab entries they were mapped from (same order and
+    length as ``result.items``; used by the session's ``resolve`` cache, never sent to clients).
+
+    With ``uris``, items whose ``data``/``detail`` point at a file outside the project are
+    dropped (TexLab follows ``\\input{../x}``; we never surface those files).
 
     Best effort: TexLab's own item data does not normally carry locations, so items sourced
     from files outside the project can still appear with only their label. We never return the
@@ -120,21 +125,33 @@ def map_completion(raw: Any, uris: UriMapper | None = None) -> LspCompletionResu
     elif isinstance(raw, dict) and isinstance(raw.get("items"), list):
         items_raw, incomplete = raw["items"], bool(raw.get("isIncomplete", False))
     else:
-        return LspCompletionResult(is_incomplete=False, items=[])
+        return LspCompletionResult(is_incomplete=False, items=[]), []
     items: list[LspCompletionItem] = []
+    raws: list[Any] = []
     for entry in items_raw:
         if len(items) >= MAX_COMPLETION_ITEMS:
             incomplete = True
             break
-        if uris is not None and isinstance(entry, dict):
-            if _refs_outside_project(entry.get("data"), uris) or _refs_outside_project(
-                entry.get("detail"), uris
-            ):
-                continue
-        item = _completion_item(entry)
+        item = map_completion_item(entry, uris)
         if item is not None:
             items.append(item)
-    return LspCompletionResult(is_incomplete=incomplete, items=items)
+            raws.append(entry)
+    return LspCompletionResult(is_incomplete=incomplete, items=items), raws
+
+
+def map_completion(raw: Any, uris: UriMapper | None = None) -> LspCompletionResult:
+    return map_completion_batch(raw, uris)[0]
+
+
+def map_completion_item(entry: Any, uris: UriMapper | None = None) -> LspCompletionItem | None:
+    """One completion item (also the ``completionItem/resolve`` result), sanitized like hover.
+    ``data`` is never copied: the DTO's ``data`` is a server-side handle set by the session."""
+    if uris is not None and isinstance(entry, dict):
+        if _refs_outside_project(entry.get("data"), uris) or _refs_outside_project(
+            entry.get("detail"), uris
+        ):
+            return None
+    return _completion_item(entry)
 
 
 def _completion_item(raw: Any) -> LspCompletionItem | None:

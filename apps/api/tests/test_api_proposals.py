@@ -4,6 +4,7 @@ from __future__ import annotations
 
 import difflib
 import json
+import time
 from datetime import UTC, datetime, timedelta
 from pathlib import Path
 from uuid import uuid4
@@ -213,6 +214,87 @@ def test_events_and_audit_never_carry_content(client, thesis, doc, mcp, human) -
     assert_problem(client.get(purl(pid, "activity"), headers=mcp), 403, "HUMAN_REQUIRED")
     bad = client.get(purl(pid, "activity"), params={"cursor": "!!"}, headers=human)
     assert_problem(bad, 422, "CURSOR_INVALID")
+
+
+# --- pagination contract (frontend: cursor, limit <= 200, nextCursor) ----------------------
+
+
+def _walk(client, pid: str, resource: str, headers, *, limit: int, **params) -> list[list[dict]]:
+    """Follow ``nextCursor`` until it is null; returns the pages."""
+    pages: list[list[dict]] = []
+    cursor = None
+    for _ in range(50):
+        query = {"limit": limit, **params, **({"cursor": cursor} if cursor else {})}
+        r = client.get(purl(pid, resource), params=query, headers=headers)
+        assert r.status_code == 200, r.text
+        body = r.json()
+        assert set(body) == {"items", "nextCursor"}
+        pages.append(body["items"])
+        cursor = body["nextCursor"]
+        if cursor is None:
+            return pages
+    raise AssertionError("pagination does not terminate")
+
+
+def test_proposals_and_activity_cursor_pagination(client, thesis, doc, mcp, human) -> None:
+    pid = thesis["id"]
+    ids = []
+    for n in range(5):
+        r = propose(client, pid, mcp, key=f"page-{n}")
+        assert r.status_code == 201, r.text
+        ids.append(r.json()["id"])
+    reject_target = client.get(purl(pid, "proposals"), headers=human).json()["items"][0]
+    assert reject(client, pid, reject_target, human).status_code == 200
+
+    # proposals: newest first, no duplicates or gaps for any page size, nextCursor null at the end
+    everything = client.get(purl(pid, "proposals"), params={"limit": 200}, headers=human).json()
+    assert everything["nextCursor"] is None
+    expected = [p["id"] for p in everything["items"]]
+    assert sorted(expected) == sorted(ids) and len(expected) == 5
+    for size in (1, 2, 3, 5, 6):
+        pages = _walk(client, pid, "proposals", human, limit=size)
+        assert [p["id"] for page in pages for p in page] == expected, size
+        assert all(len(page) <= size for page in pages)
+        assert len(pages) == -(-len(expected) // size)  # no empty trailing page
+    exact_page = client.get(purl(pid, "proposals"), params={"limit": 5}, headers=human).json()
+    assert exact_page["nextCursor"] is None  # exactly full page: no phantom next page
+    filtered = _walk(client, pid, "proposals", human, limit=2, status="pending")
+    assert len([p for page in filtered for p in page]) == 4
+    assert all(p["status"] == "pending" for page in filtered for p in page)
+    # the cursor of one query keeps working while newer items are added (stable, no repeats)
+    first = client.get(purl(pid, "proposals"), params={"limit": 2}, headers=human).json()
+    assert first["nextCursor"]
+    assert propose(client, pid, mcp, key="page-new").status_code == 201
+    rest = client.get(
+        purl(pid, "proposals"), params={"limit": 200, "cursor": first["nextCursor"]}, headers=human
+    ).json()
+    assert [p["id"] for p in rest["items"]] == expected[2:]
+
+    # limit bounds and cursor validation (422 problem+json)
+    for bad_limit in (0, 201, -1):
+        r = client.get(purl(pid, "proposals"), params={"limit": bad_limit}, headers=human)
+        assert r.status_code == 422, bad_limit
+        r = client.get(purl(pid, "activity"), params={"limit": bad_limit}, headers=human)
+        assert r.status_code == 422, bad_limit
+    assert_problem(
+        client.get(purl(pid, "proposals"), params={"cursor": "!!"}, headers=human),
+        422,
+        "CURSOR_INVALID",
+    )
+    # agents only page through their own client's proposals
+    mine = _walk(client, pid, "proposals", mcp, limit=2)
+    assert len([p for page in mine for p in page]) == 6
+
+    # activity: newest first by id, same envelope
+    allrows = client.get(purl(pid, "activity"), params={"limit": 200}, headers=human).json()
+    assert allrows["nextCursor"] is None and len(allrows["items"]) >= 7
+    ordered = [a["id"] for a in allrows["items"]]
+    assert ordered == sorted(ordered, reverse=True)
+    for size in (1, 3, len(ordered), len(ordered) + 1):
+        pages = _walk(client, pid, "activity", human, limit=size)
+        assert [a["id"] for page in pages for a in page] == ordered, size
+    exact = client.get(purl(pid, "activity"), params={"limit": len(ordered)}, headers=human).json()
+    assert exact["nextCursor"] is None
 
 
 # --- idempotency -----------------------------------------------------------------------
@@ -440,6 +522,61 @@ def test_expired_proposals(client, thesis, doc, mcp, human) -> None:
     assert statuses.count("expired") == 2
     listed = client.get(purl(pid, "proposals"), params={"status": "expired"}, headers=human)
     assert len(listed.json()["items"]) == 2
+
+
+def test_background_sweep_expires_without_any_access(settings, workspace, human, mcp) -> None:
+    """A 1.5 s TTL and a 0.1 s sweep: nobody reads the proposals, yet they expire, lose their
+    diff text, publish ``proposal.changed`` and leave a system audit row."""
+    fast = settings.model_copy(update={"proposal_ttl_seconds": 1.5, "proposal_sweep_seconds": 0.1})
+    with TestClient(create_app(fast)) as client:
+        thesis = register_thesis(client, workspace)
+        (workspace / "thesis" / "doc.tex").write_bytes(BASE.encode())
+        pid = thesis["id"]
+        pending = propose(client, pid, mcp, key="p").json()
+        waiting = approved(client, pid, mcp, human, key="a")
+        keep = propose(client, pid, mcp, key="r").json()
+        assert reject(client, pid, keep, human).status_code == 200
+        assert pending["status"] == "pending" and waiting["status"] == "approved"
+
+        engine = client.app.state.container.engine
+
+        def rows() -> dict[str, tuple[str, str]]:
+            with engine.connect() as conn:
+                found = conn.execute(select(t.patch_proposal))
+                return {r.id: (r.status, r.patch_text) for r in found}
+
+        deadline = time.monotonic() + 8
+        while any(rows()[i][0] != "expired" for i in (pending["id"], waiting["id"])):
+            assert time.monotonic() < deadline, "sweep did not expire the proposals"
+            time.sleep(0.05)  # no API call here: only the sweeper can have moved the rows
+        state = rows()
+        assert state[pending["id"]] == ("expired", "")  # diff text purged
+        assert state[waiting["id"]] == ("expired", "")
+        assert state[keep["id"]][0] == "rejected"  # terminal rows are untouched
+
+        changed = [
+            e["data"]
+            for e in bus_events(client, pid)
+            if e["type"] == "proposal.changed" and e["data"]["status"] == "expired"
+        ]
+        assert sorted(c["id"] for c in changed) == sorted([pending["id"], waiting["id"]])
+        assert all(set(c) == {"id", "status", "path"} for c in changed)  # never diff content
+        expiries = [a for a in audit_rows(client, pid) if a["action"] == "proposal.expire"]
+        assert len(expiries) == 2
+        assert all(a["client_kind"] is None and a["request_id"] == "system" for a in expiries)
+        assert {json.loads(a["metadata_json"])["from"] for a in expiries} == {
+            "pending",
+            "approved",
+        }
+        assert "patch_text" not in " ".join(a["metadata_json"] for a in expiries)
+        got = client.get(purl(pid, f"proposals/{pending['id']}"), headers=human).json()
+        assert got["status"] == "expired" and got["unifiedDiff"] is None
+        # the approved one cannot be applied any more
+        assert_problem(apply_(client, pid, waiting, mcp), 409, "PROPOSAL_EXPIRED")
+    # TTL setting reaches the service (fresh proposal window = configured TTL)
+    expires = datetime.fromisoformat(pending["expiresAt"].replace("Z", "+00:00"))
+    created = datetime.fromisoformat(pending["createdAt"].replace("Z", "+00:00"))
+    assert timedelta(seconds=1.4) < expires - created < timedelta(seconds=1.6)
 
 
 # --- patch validation ------------------------------------------------------------------------

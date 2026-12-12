@@ -6,7 +6,8 @@ The snapshot copies the *saved* project tree into ``<requests>/<jobId>/files``:
   (every component is opened relative to its parent directory fd with ``O_NOFOLLOW``);
 * hidden names (``.git``, ``.latexws``, ``.latexmkrc``, editor caches, ...), ``latexmkrc``,
   cache directories and LaTeX auxiliary outputs are excluded;
-* quotas: 250 MiB and 10 000 entries (``latexws_contracts.spool`` limits);
+* quotas: 250 MiB and 10 000 entries by default (``LATEXWS_SNAPSHOT_MAX_BYTES`` and
+  ``LATEXWS_SNAPSHOT_MAX_ENTRIES``; the worker enforces its own limits as well);
 * each file is hashed before the copy, the bytes written are hashed during the copy and the
   file's identity (inode, size, mtime, ctime) is checked again after the copy and once more
   after the whole tree was copied. Any difference means a concurrent writer: the attempt is
@@ -215,9 +216,16 @@ def _hash_fd(fd: int) -> str:
 class ProjectScanner:
     """Reads the saved project tree with the snapshot's rules (for staleness checks)."""
 
-    def __init__(self, workspace_dir: Path, cache: HashCache | None = None) -> None:
+    def __init__(
+        self,
+        workspace_dir: Path,
+        cache: HashCache | None = None,
+        *,
+        max_entries: int = spool.MAX_SNAPSHOT_ENTRIES,
+    ) -> None:
         self._root = SafeRoot(workspace_dir)
         self._cache = cache or HashCache()
+        self._max_entries = max_entries
 
     @property
     def cache(self) -> HashCache:
@@ -251,7 +259,7 @@ class ProjectScanner:
         parts = validate_relative_path(project_root)
         out: dict[str, str] = {}
         with self._root.open_dir(parts) as root_fd:
-            for entry in _walk(root_fd, root_pdf=None, max_entries=spool.MAX_SNAPSHOT_ENTRIES):
+            for entry in _walk(root_fd, root_pdf=None, max_entries=self._max_entries):
                 digest = self.hash_entry(root_fd, project_root, entry)
                 if digest is not None:
                     out[entry.path] = digest

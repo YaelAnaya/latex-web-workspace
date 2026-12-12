@@ -86,9 +86,19 @@ class Settings(BaseSettings):
     worker_stale_seconds: float = Field(default=15.0, gt=0)
     artifact_quota_bytes: int = Field(default=1024 * 1024 * 1024, ge=1024 * 1024)
     sync_timeout_seconds: float = Field(default=10.0, gt=0, le=120)
+    # Snapshot sent to the worker: the API refuses larger projects (SNAPSHOT_TOO_LARGE). The
+    # worker enforces its own limits (LATEXWS_MAX_SNAPSHOT_BYTES / _ENTRIES): keep them >= these.
+    snapshot_max_bytes: int = Field(default=250 * 1024 * 1024, ge=1024, le=64 * 1024**3)
+    snapshot_max_entries: int = Field(default=10_000, ge=1, le=1_000_000)
+    # Largest build log the API reads from the worker. Must match the worker's
+    # LATEXWS_MAX_LOG_BYTES (default 4 MiB); the worker's truncation marker is allowed on top.
+    build_log_max_bytes: int = Field(default=4 * 1024 * 1024, ge=1024, le=256 * 1024 * 1024)
     # files, documents, watcher (M2-02/04)
     max_source_bytes: int = Field(default=5 * 1024 * 1024, ge=1024, le=64 * 1024 * 1024)
     max_asset_bytes: int = Field(default=50 * 1024 * 1024, ge=1024, le=1024 * 1024 * 1024)
+    # patch proposals (M10-02): lifetime of a pending/approved proposal and sweep period
+    proposal_ttl_seconds: float = Field(default=15 * 60.0, gt=0, le=24 * 3600)
+    proposal_sweep_seconds: float = Field(default=30.0, gt=0, le=3600)
     watcher_enabled: bool = True
     watcher_force_polling: bool = False
     watcher_idle_seconds: float = Field(default=30.0, ge=0)

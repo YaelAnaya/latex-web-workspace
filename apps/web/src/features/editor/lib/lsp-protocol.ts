@@ -25,6 +25,7 @@ export const LSP_METHODS = {
   CLOSE: 'close',
   SAVE: 'save',
   COMPLETE: 'complete',
+  RESOLVE: 'resolve',
   HOVER: 'hover',
   DEFINITION: 'definition',
   REFERENCES: 'references',
@@ -78,6 +79,11 @@ export interface CompleteRequest extends DocumentRequestBase {
   method: 'complete';
   params: { position: WirePosition; triggerCharacter?: string | null };
 }
+/** `item.data` is the opaque handle of a `complete` item; only sent when the status `methods` list `resolve`. */
+export interface ResolveRequest extends DocumentRequestBase {
+  method: 'resolve';
+  params: { item: { label: string; data: string } };
+}
 export interface HoverRequest extends DocumentRequestBase {
   method: 'hover';
   params: { position: WirePosition };
@@ -106,6 +112,7 @@ export type LspClientMessage =
   | CloseRequest
   | SaveRequest
   | CompleteRequest
+  | ResolveRequest
   | HoverRequest
   | DefinitionRequest
   | ReferencesRequest
@@ -130,6 +137,8 @@ export interface WireCompletionItem {
   insertText?: string | null;
   sortText?: string | null;
   filterText?: string | null;
+  /** Opaque handle for `resolve` (session-scoped, may expire). Never interpreted by the client. */
+  data?: string | null;
 }
 
 export interface WireCompletionResult {
@@ -163,9 +172,12 @@ export interface WireCancelResult {
   cancelled: boolean;
 }
 
-export type WireResult = WireCompletionResult | WireHover | WireLocation[] | WireDocumentSymbol[] | WireCancelResult | null;
+export type WireResult = WireCompletionResult | WireCompletionItem | WireHover | WireLocation[] | WireDocumentSymbol[] | WireCancelResult | null;
 
 /* ---------- server → client ---------- */
+
+/** Error codes the client reacts to specifically. */
+export const LSP_ERROR_CODES = { RESOLVE_UNAVAILABLE: 'RESOLVE_UNAVAILABLE' } as const;
 
 export interface WireError {
   code: string;

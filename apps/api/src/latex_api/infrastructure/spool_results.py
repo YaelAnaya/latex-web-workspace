@@ -67,8 +67,14 @@ class ResultLimits:
     max_result_bytes: int = 16 * MiB
     max_pdf_bytes: int = 100 * MiB
     max_synctex_bytes: int = 100 * MiB
-    max_log_bytes: int = 8 * MiB
+    # The worker's log cap (``LATEXWS_MAX_LOG_BYTES``, default 4 MiB). A truncated log carries
+    # its truncation marker on top of the cap, so the API accepts ``max_log_bytes`` + marker.
+    max_log_bytes: int = 4 * MiB
     max_pdf_pages: int = 20_000
+
+    @property
+    def max_log_file_bytes(self) -> int:
+        return self.max_log_bytes + len(spool.LOG_TRUNCATION_MARKER)
 
 
 def _reject(message: str, code: str = "RESULT_INVALID") -> ResultRejected:
@@ -281,7 +287,7 @@ def ingest_build_result(
                     store.build_dir(job_id) / LOG_NAME,
                     size=log_art.size,
                     sha256=log_art.sha256,
-                    max_bytes=limits.max_log_bytes,
+                    max_bytes=limits.max_log_file_bytes,
                 )
                 log_key = store.log_key(job_id)
             outcome = BuildOutcome(

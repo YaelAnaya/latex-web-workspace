@@ -1,7 +1,7 @@
 import type { DocVersion } from '@/lib/api-contract';
-import { completionTypeForKind, type LspAdapter, type LspCompletionItem, type LspLocation, type LspSymbol } from './lsp-adapter';
+import { completionTypeForKind, type LspAdapter, type LspCompletionItem, type LspLocation, type LspResolvedItem, type LspSymbol } from './lsp-adapter';
 import type { LspClient, LspRequestResult } from './lsp-client';
-import type { WireCompletionItem, WireCompletionResult, WireDocumentSymbol, WireHover, WireLocation } from './lsp-protocol';
+import { LSP_METHODS, type WireCompletionItem, type WireCompletionResult, type WireDocumentSymbol, type WireHover, type WireLocation } from './lsp-protocol';
 
 /** Maps a wire completion item to the editor-facing shape. */
 export function fromWireCompletion(item: WireCompletionItem): LspCompletionItem {
@@ -12,6 +12,7 @@ export function fromWireCompletion(item: WireCompletionItem): LspCompletionItem 
   if (item.insertText) out.insertText = item.insertText;
   if (item.sortText) out.sortText = item.sortText;
   if (item.filterText) out.filterText = item.filterText;
+  if (item.data) out.data = item.data;
   return out;
 }
 
@@ -50,6 +51,17 @@ export function createWsLspAdapter(client: LspClient): LspAdapter {
       const response = await attempt(client.request<WireCompletionResult>('complete', doc.path, params, signal));
       if (!response) return null;
       return { isIncomplete: response.result.isIncomplete, items: response.result.items.map(fromWireCompletion), version: response.version };
+    },
+    supportsResolve: () => client.supportsMethod(LSP_METHODS.RESOLVE),
+    async resolve(doc, item, signal) {
+      // RESOLVE_UNAVAILABLE (expired handle, server without support), aborts and stale results all
+      // resolve to null: the popup keeps whatever `complete` already carried.
+      const response = await attempt(client.request<WireCompletionItem>('resolve', doc.path, { item: { label: item.label, data: item.data } }, signal));
+      if (!response || typeof response.result !== 'object') return null;
+      const out: LspResolvedItem = {};
+      if (response.result.documentation) out.documentation = response.result.documentation;
+      if (response.result.detail) out.detail = response.result.detail;
+      return out;
     },
     async hover(doc, position, signal) {
       const response = await attempt(client.request<WireHover>('hover', doc.path, { position }, signal));

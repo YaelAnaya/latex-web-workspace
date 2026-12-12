@@ -89,9 +89,22 @@ function toRows(section: GitSection, items: readonly RowInput[], dirty: Readonly
   });
 }
 
-/** Groups a status into the four panel sections (always all four, in display order) with counts. */
-export function groupGitStatus(status: GitStatus): GroupedStatus {
-  const dirty = new Set(status.dirtyPaths ?? []);
+/**
+ * Paths with unsaved changes that Git cannot see. The editor's own buffers are the source of truth
+ * (live: they change on every keystroke/save, while `status.dirtyPaths` is only as fresh as the last
+ * status fetch). When this tab is read-only (another tab holds the editing lease) it has no
+ * buffers of its own to speak for, so the server's report of the lease holder's buffers is added.
+ */
+export function effectiveDirtyPaths(local: readonly string[], server: readonly string[] | undefined, readOnly: boolean): string[] {
+  return readOnly ? [...new Set([...local, ...(server ?? [])])] : [...local];
+}
+
+/**
+ * Groups a status into the four panel sections (always all four, in display order) with counts.
+ * `dirtyPaths` overrides the (possibly stale) `status.dirtyPaths` with the live editor state.
+ */
+export function groupGitStatus(status: GitStatus, dirtyPaths?: readonly string[]): GroupedStatus {
+  const dirty = new Set(dirtyPaths ?? status.dirtyPaths ?? []);
   const bySection: Record<GitSection, GitRow[]> = {
     conflicted: toRows(GIT_SECTION.CONFLICTED, status.conflicted ?? [], dirty),
     staged: toRows(GIT_SECTION.STAGED, status.staged ?? [], dirty),

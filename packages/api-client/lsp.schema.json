@@ -131,6 +131,7 @@
           "hover": "#/$defs/LspHoverRequest",
           "open": "#/$defs/LspOpenRequest",
           "references": "#/$defs/LspReferencesRequest",
+          "resolve": "#/$defs/LspResolveRequest",
           "save": "#/$defs/LspSaveRequest",
           "symbols": "#/$defs/LspSymbolsRequest"
         },
@@ -151,6 +152,9 @@
         },
         {
           "$ref": "#/$defs/LspCompleteRequest"
+        },
+        {
+          "$ref": "#/$defs/LspResolveRequest"
         },
         {
           "$ref": "#/$defs/LspHoverRequest"
@@ -368,6 +372,19 @@
           ],
           "default": null,
           "title": "Filtertext"
+        },
+        "data": {
+          "anyOf": [
+            {
+              "type": "string"
+            },
+            {
+              "type": "null"
+            }
+          ],
+          "default": null,
+          "description": "Opaque handle for ``resolve`` (server-side cache key, never TexLab's own data); valid for this WebSocket session only and may expire",
+          "title": "Data"
         }
       },
       "required": [
@@ -991,6 +1008,81 @@
       "title": "LspReferencesRequest",
       "type": "object"
     },
+    "LspResolveItem": {
+      "additionalProperties": false,
+      "properties": {
+        "label": {
+          "description": "Label of the completion item (informational)",
+          "maxLength": 1024,
+          "title": "Label",
+          "type": "string"
+        },
+        "data": {
+          "description": "Opaque ``data`` of an item previously returned by ``complete``",
+          "maxLength": 128,
+          "minLength": 1,
+          "title": "Data",
+          "type": "string"
+        }
+      },
+      "required": [
+        "label",
+        "data"
+      ],
+      "title": "LspResolveItem",
+      "type": "object"
+    },
+    "LspResolveParams": {
+      "additionalProperties": false,
+      "properties": {
+        "item": {
+          "$ref": "#/$defs/LspResolveItem"
+        }
+      },
+      "required": [
+        "item"
+      ],
+      "title": "LspResolveParams",
+      "type": "object"
+    },
+    "LspResolveRequest": {
+      "additionalProperties": false,
+      "properties": {
+        "requestId": {
+          "maxLength": 64,
+          "minLength": 1,
+          "pattern": "^[A-Za-z0-9._:-]+$",
+          "title": "Requestid",
+          "type": "string"
+        },
+        "path": {
+          "maxLength": 1024,
+          "minLength": 1,
+          "title": "Path",
+          "type": "string"
+        },
+        "version": {
+          "$ref": "#/$defs/LspDocumentVersion"
+        },
+        "method": {
+          "const": "resolve",
+          "title": "Method",
+          "type": "string"
+        },
+        "params": {
+          "$ref": "#/$defs/LspResolveParams"
+        }
+      },
+      "required": [
+        "requestId",
+        "path",
+        "version",
+        "method",
+        "params"
+      ],
+      "title": "LspResolveRequest",
+      "type": "object"
+    },
     "LspResponse": {
       "properties": {
         "type": {
@@ -1012,6 +1104,7 @@
                 "close",
                 "save",
                 "complete",
+                "resolve",
                 "hover",
                 "definition",
                 "references",
@@ -1049,6 +1142,9 @@
           "anyOf": [
             {
               "$ref": "#/$defs/LspCompletionResult"
+            },
+            {
+              "$ref": "#/$defs/LspCompletionItem"
             },
             {
               "$ref": "#/$defs/LspHover"
@@ -1240,6 +1336,7 @@
               "close",
               "save",
               "complete",
+              "resolve",
               "hover",
               "definition",
               "references",

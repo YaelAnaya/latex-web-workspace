@@ -20,6 +20,10 @@ Conventions:
 * Every client message gets exactly one :class:`LspResponse` with the same ``requestId``
   (including ``open``/``change``/``close``/``save``/``cancel``, whose result is ``null`` or
   ``{cancelled}``).
+* ``resolve`` completes a ``complete`` item (``documentation``/``detail``): the client echoes
+  the item's opaque ``data``; the result is a :class:`LspCompletionItem`. Unknown or expired
+  ``data`` gives ``error.code == "RESOLVE_UNAVAILABLE"``. ``resolve`` is listed in
+  :class:`LspStatusMessage` ``methods`` only when the language server supports it.
 * Server pushes: :class:`LspDiagnosticsMessage` and :class:`LspStatusMessage`.
 """
 
@@ -44,6 +48,7 @@ LspMethod = Literal[
     "close",
     "save",
     "complete",
+    "resolve",
     "hover",
     "definition",
     "references",
@@ -104,6 +109,19 @@ class LspCompleteParams(LspPositionParams):
     trigger_character: str | None = Field(default=None, min_length=1, max_length=1)
 
 
+class LspResolveItem(CamelRequest):
+    label: str = Field(max_length=1024, description="Label of the completion item (informational)")
+    data: str = Field(
+        min_length=1,
+        max_length=128,
+        description="Opaque ``data`` of an item previously returned by ``complete``",
+    )
+
+
+class LspResolveParams(CamelRequest):
+    item: LspResolveItem
+
+
 class LspReferencesParams(LspPositionParams):
     include_declaration: bool = True
 
@@ -146,6 +164,11 @@ class LspCompleteRequest(_LspDocumentRequest):
     params: LspCompleteParams
 
 
+class LspResolveRequest(_LspDocumentRequest):
+    method: Literal["resolve"]
+    params: LspResolveParams
+
+
 class LspHoverRequest(_LspDocumentRequest):
     method: Literal["hover"]
     params: LspPositionParams
@@ -178,6 +201,7 @@ LspClientMessage = Annotated[
     | LspCloseRequest
     | LspSaveRequest
     | LspCompleteRequest
+    | LspResolveRequest
     | LspHoverRequest
     | LspDefinitionRequest
     | LspReferencesRequest
@@ -206,6 +230,13 @@ class LspCompletionItem(CamelModel):
     insert_text: str | None = None
     sort_text: str | None = None
     filter_text: str | None = None
+    data: str | None = Field(
+        default=None,
+        description=(
+            "Opaque handle for ``resolve`` (server-side cache key, never TexLab's own data); "
+            "valid for this WebSocket session only and may expire"
+        ),
+    )
 
 
 class LspCompletionResult(CamelModel):
@@ -239,6 +270,7 @@ class LspCancelResult(CamelModel):
 
 LspResult = (
     LspCompletionResult
+    | LspCompletionItem
     | LspHover
     | list[LspLocation]
     | list[LspDocumentSymbol]

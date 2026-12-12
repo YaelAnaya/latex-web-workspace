@@ -4,6 +4,7 @@ from __future__ import annotations
 
 import logging
 from dataclasses import dataclass, field
+from datetime import timedelta
 
 from sqlalchemy import Engine
 
@@ -39,7 +40,8 @@ from .infrastructure.lsp.paths import LspProjectPaths
 from .infrastructure.lsp.supervisor import TexLabSupervisor
 from .infrastructure.security.rate_limit import ConnectionLimiter
 from .infrastructure.spool import FileSpoolGateway
-from .infrastructure.spool_snapshot import ProjectScanner
+from .infrastructure.spool_results import ResultLimits
+from .infrastructure.spool_snapshot import ProjectScanner, SnapshotLimits
 
 log = logging.getLogger(__name__)
 
@@ -161,6 +163,7 @@ def _wire_proposals(
         locks=container.project_locks,
         tracker=container.watcher,
         max_source_bytes=container.settings.max_source_bytes,
+        ttl=timedelta(seconds=container.settings.proposal_ttl_seconds),
     )
     container.activity = ActivityService(uow_factory=uow, guard=guard)
 
@@ -213,13 +216,17 @@ def _wire_builds(
     """Build scheduler, spool gateway and artifact cache (M4/M5)."""
     s = container.settings
     store = LocalArtifactStore(s.artifacts_dir)
-    scanner = ProjectScanner(s.workspace_dir)
+    scanner = ProjectScanner(s.workspace_dir, max_entries=s.snapshot_max_entries)
     spool = FileSpoolGateway(
         requests_dir=s.requests_dir,
         results_dir=s.results_dir,
         store=store,
         scanner=scanner,
         stale_after_seconds=s.worker_stale_seconds,
+        snapshot_limits=SnapshotLimits(
+            max_bytes=s.snapshot_max_bytes, max_entries=s.snapshot_max_entries
+        ),
+        result_limits=ResultLimits(max_log_bytes=s.build_log_max_bytes),
     )
     pins = ArtifactPins()
     container.builds = BuildService(

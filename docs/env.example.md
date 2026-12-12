@@ -41,4 +41,21 @@ LATEXWS_LOG_LEVEL=INFO
 # Global caps on simultaneous WebSockets; beyond them the socket is closed with 4429
 LATEXWS_WS_MAX_EVENT_CONNECTIONS=32
 LATEXWS_WS_MAX_LSP_CONNECTIONS=16
+# Largest project snapshot the API sends to the worker (SNAPSHOT_TOO_LARGE beyond it).
+# The worker enforces its own limits (LATEXWS_MAX_SNAPSHOT_BYTES / LATEXWS_MAX_SNAPSHOT_ENTRIES,
+# same defaults): raise both sides together.
+LATEXWS_SNAPSHOT_MAX_BYTES=262144000
+LATEXWS_SNAPSHOT_MAX_ENTRIES=10000
+# Largest build log the API reads from the worker. Keep equal to the worker's
+# LATEXWS_MAX_LOG_BYTES (default 4 MiB); the worker's truncation marker is allowed on top.
+LATEXWS_BUILD_LOG_MAX_BYTES=4194304
+# Patch proposals: lifetime of a pending or approved proposal and the period of the background
+# sweep that expires overdue ones (diff text purged, proposal.changed published)
+LATEXWS_PROPOSAL_TTL_SECONDS=900
+LATEXWS_PROPOSAL_SWEEP_SECONDS=30
 ```
+
+The API reads these `LATEXWS_*` settings from its own environment. `compose.yaml` forwards the
+limit, proposal and WebSocket settings above to the `api` service, and the snapshot/log limits
+also to the `worker` (as `LATEXWS_MAX_SNAPSHOT_BYTES`, `LATEXWS_MAX_SNAPSHOT_ENTRIES` and
+`LATEXWS_MAX_LOG_BYTES`), so one value in `.env` keeps both sides in sync.

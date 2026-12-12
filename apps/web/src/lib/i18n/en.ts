@@ -130,7 +130,6 @@ export const en: Catalog = {
       count_other: '{{count}} entries',
       noMatches: 'No results',
       noMatchesDescription: 'No entry matches the search.',
-      showMore: 'Show more ({{count}} left)',
       unsaved: 'unsaved',
       untitled: '(untitled)',
       list: 'Bibliography entries',
@@ -444,6 +443,11 @@ export const en: Catalog = {
     },
   },
   integrations: {
+    pagination: {
+      loadMore: 'Load more',
+      loadingMore: 'Loading…',
+      loadMoreError: 'Could not load more.',
+    },
     proposals: {
       title: 'Agent proposals',
       refresh: 'Refresh proposals',
@@ -685,6 +689,10 @@ export const en: Catalog = {
       deleteDescription: '“{{path}}” will be deleted from disk. This cannot be undone from here.',
       affectedBuffers: 'Affected open tabs ({{count}}):',
       dirtyBlocks: 'Save or discard the unsaved changes before deleting.',
+      dirtyAffectedBuffers: 'Unsaved tabs affected ({{count}}):',
+      renameSaveFirst: 'The unsaved changes in these tabs will be saved first, then the rename is applied.',
+      saveAndRename: 'Save and rename',
+      renameSaveFailed: 'Could not save: {{paths}}. Nothing was renamed.',
       deleted: '“{{name}}” deleted',
       uploaded: '“{{name}}” uploaded',
       download: 'Download',

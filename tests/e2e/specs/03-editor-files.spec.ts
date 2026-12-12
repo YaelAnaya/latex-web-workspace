@@ -294,7 +294,7 @@ test.describe('explorer file operations (FR-01)', () => {
     await expect.poll(() => fs.existsSync(path.join(dir, 'chapters', 'intro.tex'))).toBe(false);
   });
 
-  test('renaming a file with unsaved changes never loses the buffer or the saved bytes', async ({ page }) => {
+  test('renaming a file with unsaved changes requires resolving the buffer: Cancel keeps everything, "Save and rename" saves first', async ({ page }) => {
     const { project, dir } = await fixtureProject('thesis');
     const original = read(dir, 'chapters/method.tex');
     await openWorkspace(page, project.id);
@@ -307,21 +307,47 @@ test.describe('explorer file operations (FR-01)', () => {
     await page.keyboard.press('F2');
     const rename = page.getByRole('dialog', { name: 'Rename “method.tex”' });
     await rename.getByLabel('Path').fill('chapters/approach.tex');
-    await rename.getByRole('button', { name: 'Rename' }).click();
+    await expect(rename).toContainText('Unsaved tabs affected (1):');
+    await expect(rename.getByRole('button', { name: 'Rename', exact: true })).toHaveCount(0);
 
-    // The disk keeps the last saved bytes under the new name ...
+    // Cancel: nothing moves, the buffer stays dirty.
+    await rename.getByRole('button', { name: 'Cancel' }).click();
+    await expect(rename).toBeHidden();
+    expect(read(dir, 'chapters/method.tex')).toBe(original);
+    expect(fs.existsSync(path.join(dir, 'chapters', 'approach.tex'))).toBe(false);
+    await expectDirty(page, 'chapters/method.tex');
+
+    // Save and rename: the edit is written first, then the file moves; the tab follows, clean.
+    await treeItem(page, 'chapters/method.tex').focus();
+    await page.keyboard.press('F2');
+    await rename.getByLabel('Path').fill('chapters/approach.tex');
+    await rename.getByRole('button', { name: 'Save and rename' }).click();
+    await expect(rename).toBeHidden();
     await expect.poll(() => fs.existsSync(path.join(dir, 'chapters', 'approach.tex'))).toBe(true);
-    expect(read(dir, 'chapters/approach.tex')).toBe(original);
-    expect(fs.existsSync(path.join(dir, 'chapters', 'method.tex'))).toBe(false);
-    // ... and the unsaved edit is still in the (renamed) tab, still unsaved.
-    await expect(editorTab(page, 'chapters/approach.tex')).toBeVisible();
-    await expectDirty(page, 'chapters/approach.tex');
-    expect(await editorText(page)).toContain(`${firstLine} % wip`);
-
-    await saveActive(page);
-    await expectClean(page, 'chapters/approach.tex');
     expect(read(dir, 'chapters/approach.tex')).toBe(original.replace(firstLine, `${firstLine} % wip`));
     expect(fs.existsSync(path.join(dir, 'chapters', 'method.tex'))).toBe(false);
+    await expect(editorTab(page, 'chapters/approach.tex')).toBeVisible();
+    await expectClean(page, 'chapters/approach.tex');
+    expect(await editorText(page)).toContain(`${firstLine} % wip`);
+  });
+
+  test('renaming a file with a clean open tab renames directly and the tab follows', async ({ page }) => {
+    const { project, dir } = await fixtureProject('thesis');
+    const original = read(dir, 'chapters/method.tex');
+    await openWorkspace(page, project.id);
+    await openFile(page, 'chapters/method.tex');
+    await expectClean(page, 'chapters/method.tex');
+
+    await treeItem(page, 'chapters/method.tex').focus();
+    await page.keyboard.press('F2');
+    const rename = page.getByRole('dialog', { name: 'Rename “method.tex”' });
+    await rename.getByLabel('Path').fill('chapters/approach.tex');
+    await expect(rename).not.toContainText('Unsaved tabs affected');
+    await rename.getByRole('button', { name: 'Rename', exact: true }).click();
+    await expect.poll(() => fs.existsSync(path.join(dir, 'chapters', 'approach.tex'))).toBe(true);
+    expect(read(dir, 'chapters/approach.tex')).toBe(original);
+    await expect(editorTab(page, 'chapters/approach.tex')).toBeVisible();
+    await expectClean(page, 'chapters/approach.tex');
   });
 });
 

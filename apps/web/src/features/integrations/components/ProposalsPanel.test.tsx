@@ -103,6 +103,70 @@ describe('ProposalsPanel list', () => {
   });
 });
 
+describe('cursor pagination', () => {
+  const many = (n: number) => Array.from({ length: n }, (_, i) => summary({ id: `prop-${i}`, path: `chapters/c${String(i).padStart(3, '0')}.tex` }));
+  const event = (id: number) => ({ id, action: `action.${id}`, outcome: 'success', clientKind: 'web', clientLabel: 'Ada', requestId: `r${id}`, metadata: {}, createdAt: minutesFromNow(-id) });
+  const proposalCalls = (get: ReturnType<typeof setup>['get']) =>
+    callsOf(get)
+      .filter(([url]) => url === '/api/v1/projects/{projectId}/proposals')
+      .map(([, init]) => (init as { params: { query: { limit: number; cursor?: string } } }).params.query);
+
+  it('shows a first page with limit <= 200 and "Cargar más" appends the next page by cursor', async () => {
+    const { user, get } = setup({ list: many(120) });
+    await screen.findByText('chapters/c000.tex');
+    expect(screen.getAllByRole('button', { name: /Revisar propuesta/ })).toHaveLength(50);
+    expect(screen.queryByText('chapters/c050.tex')).not.toBeInTheDocument();
+    const first = proposalCalls(get)[0]!;
+    expect(first.limit).toBeLessThanOrEqual(200);
+    expect(first.cursor).toBeUndefined();
+
+    await user.click(screen.getByRole('button', { name: 'Cargar más' }));
+    expect(await screen.findByText('chapters/c050.tex')).toBeInTheDocument();
+    expect(screen.getAllByRole('button', { name: /Revisar propuesta/ })).toHaveLength(100);
+    expect(proposalCalls(get).at(-1)).toMatchObject({ cursor: '50' });
+
+    await user.click(screen.getByRole('button', { name: 'Cargar más' }));
+    expect(await screen.findByText('chapters/c119.tex')).toBeInTheDocument();
+    expect(screen.getAllByRole('button', { name: /Revisar propuesta/ })).toHaveLength(120);
+    // Last page: no nextCursor, no button.
+    expect(screen.queryByRole('button', { name: 'Cargar más' })).not.toBeInTheDocument();
+  });
+
+  it('has no "Cargar más" when everything fits in one page', async () => {
+    setup({ list: many(3) });
+    await screen.findByText('chapters/c000.tex');
+    expect(screen.queryByRole('button', { name: 'Cargar más' })).not.toBeInTheDocument();
+  });
+
+  it('keeps loaded rows and offers a retry when loading the next page fails', async () => {
+    const { user, get } = setup({ list: many(60) });
+    await screen.findByText('chapters/c000.tex');
+    const original = get.getMockImplementation()!;
+    get.mockImplementationOnce(() => Promise.reject(new Error('network')));
+    await user.click(screen.getByRole('button', { name: 'Cargar más' }));
+    expect(await screen.findByText('No se pudo cargar más.')).toBeInTheDocument();
+    expect(screen.getAllByRole('button', { name: /Revisar propuesta/ })).toHaveLength(50);
+    get.mockImplementation(original);
+    await user.click(screen.getByRole('button', { name: 'Reintentar' }));
+    expect(await screen.findByText('chapters/c059.tex')).toBeInTheDocument();
+  });
+
+  it('paginates the activity log the same way', async () => {
+    const { user, get } = setup({ activity: Array.from({ length: 70 }, (_, i) => event(i + 1)) });
+    await screen.findByText('main.tex');
+    await user.click(screen.getByRole('button', { name: 'Actividad reciente' }));
+    expect(await screen.findByText('action.1')).toBeInTheDocument();
+    expect(screen.getAllByRole('listitem').filter((li) => li.textContent?.startsWith('action.'))).toHaveLength(50);
+    const activityCalls = () => callsOf(get).filter(([url]) => url === '/api/v1/projects/{projectId}/activity').map(([, init]) => (init as { params: { query: { limit: number; cursor?: string } } }).params.query);
+    expect(activityCalls()[0]!.limit).toBeLessThanOrEqual(200);
+
+    await user.click(screen.getByRole('button', { name: 'Cargar más' }));
+    expect(await screen.findByText('action.70')).toBeInTheDocument();
+    expect(activityCalls().at(-1)).toMatchObject({ cursor: '50' });
+    expect(screen.queryByRole('button', { name: 'Cargar más' })).not.toBeInTheDocument();
+  });
+});
+
 describe('ProposalDialog', () => {
   it('shows exact path, actor, hashes and the diff', async () => {
     const { user } = setup();

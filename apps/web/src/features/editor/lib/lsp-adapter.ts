@@ -50,6 +50,14 @@ export interface LspCompletionItem {
   insertText?: string;
   sortText?: string;
   filterText?: string;
+  /** Opaque `resolve` handle (never interpreted). */
+  data?: string;
+}
+
+/** What `resolve` adds to a completion item (sanitised text, never HTML). */
+export interface LspResolvedItem {
+  documentation?: string;
+  detail?: string;
 }
 
 export interface LspCompletionList {
@@ -83,6 +91,10 @@ export interface LspSymbol {
 
 export interface LspAdapter {
   complete(doc: LspDocumentRef, position: Position, signal: AbortSignal, triggerCharacter?: string): Promise<LspCompletionList | null>;
+  /** Whether `resolve` can be used right now (the server advertised it). Absent = no. */
+  supportsResolve?(): boolean;
+  /** Lazy documentation for one completion item; `null` when unavailable, expired or cancelled. */
+  resolve?(doc: LspDocumentRef, item: { label: string; data: string }, signal: AbortSignal): Promise<LspResolvedItem | null>;
   hover(doc: LspDocumentRef, position: Position, signal: AbortSignal): Promise<LspHover | null>;
   definition(doc: LspDocumentRef, position: Position, signal: AbortSignal): Promise<LspLocation[]>;
   references(doc: LspDocumentRef, position: Position, signal: AbortSignal): Promise<LspLocation[]>;
@@ -102,6 +114,8 @@ export interface LspBindingOptions {
   adapter: () => LspAdapter;
   /** Current document identity for the editor state (path + generation/version). */
   documentRef: (state: EditorState) => LspDocumentRef | null;
+  /** Wait before a `resolve` request so arrowing through the list does not fire one per row (ms; default 100). */
+  resolveDelayMs?: number;
   /** Called with the definition locations and the origin of the jump. */
   onDefinition?: (locations: LspLocation[], origin: LspLocation) => void;
   onReferences?: (locations: LspLocation[], origin: LspLocation) => void;
@@ -163,13 +177,79 @@ function boostsBySortText(items: readonly LspCompletionItem[]): number[] {
   return boosts;
 }
 
+/** Loads resolve data for one item; `undefined` = cancelled (the selection moved), `null` = nothing to add. */
+export type ResolveLoader = (item: LspCompletionItem) => Promise<LspResolvedItem | null | undefined>;
+
+function delay(ms: number, signal: AbortSignal): Promise<void> {
+  return new Promise((resolve, reject) => {
+    if (signal.aborted) return reject(new DOMException('aborted', 'AbortError'));
+    const timer = setTimeout(() => {
+      signal.removeEventListener('abort', onAbort);
+      resolve();
+    }, ms);
+    const onAbort = () => {
+      clearTimeout(timer);
+      reject(new DOMException('aborted', 'AbortError'));
+    };
+    signal.addEventListener('abort', onAbort, { once: true });
+  });
+}
+
+/**
+ * Lazy `resolve` for the completion info pane. One request at a time: asking
+ * for another item (the selection moved) aborts the pending one, which
+ * resolves `undefined` so a late response can never replace the pane of the
+ * newly selected item. Results (including "nothing") are cached per item for
+ * the lifetime of the list.
+ */
+export function createResolveLoader(resolve: (item: LspCompletionItem, signal: AbortSignal) => Promise<LspResolvedItem | null>, delayMs = 100): ResolveLoader {
+  let active: AbortController | null = null;
+  const cache = new Map<LspCompletionItem, LspResolvedItem | null>();
+  return async (item) => {
+    active?.abort();
+    active = null;
+    if (cache.has(item)) return cache.get(item) ?? null;
+    const controller = new AbortController();
+    active = controller;
+    try {
+      if (delayMs > 0) await delay(delayMs, controller.signal);
+      const resolved = await resolve(item, controller.signal);
+      if (controller.signal.aborted) return undefined;
+      cache.set(item, resolved);
+      return resolved;
+    } catch {
+      // Aborted, or a transport error: fall back to what `complete` carried (not cached: may be transient).
+      return controller.signal.aborted ? undefined : null;
+    } finally {
+      if (active === controller) active = null;
+    }
+  };
+}
+
+/** Info pane for an item: resolved text rendered by the safe hover renderer (text nodes only). */
+export function renderCompletionInfo(item: LspCompletionItem, resolved: LspResolvedItem | null): HTMLElement | null {
+  const documentation = resolved?.documentation ?? item.documentation;
+  const detail = resolved?.detail && resolved.detail !== item.detail ? resolved.detail : undefined;
+  if (!documentation && !detail) return null;
+  const root = document.createElement('div');
+  root.className = 'cm-lsp-completion-info';
+  if (detail) root.appendChild(renderHoverContent(detail, 'plaintext'));
+  if (documentation) root.appendChild(renderHoverContent(documentation, 'markdown'));
+  return root;
+}
+
 /**
  * Converts an LSP completion list to CodeMirror options. Text edits are
  * resolved against `doc` (the version the response was computed for); the
  * edit's end is extended to the live cursor at apply time so characters typed
  * after the request are replaced too.
  */
-export function mapCompletions(state: EditorState, list: LspCompletionList, fallbackFrom: number): { from: number; options: Completion[] } {
+export function mapCompletions(
+  state: EditorState,
+  list: LspCompletionList,
+  fallbackFrom: number,
+  loadResolve?: ResolveLoader,
+): { from: number; options: Completion[] } {
   const doc = state.doc;
   const boosts = boostsBySortText(list.items);
   let from = fallbackFrom;
@@ -180,7 +260,13 @@ export function mapCompletions(state: EditorState, list: LspCompletionList, fall
     const completion: Completion = { label: item.filterText ?? item.label, type: item.kind ?? COMPLETION_TYPES.TEXT, boost: boosts[index] ?? 0 };
     if (completion.label !== display) completion.displayLabel = display;
     if (item.detail) completion.detail = item.detail;
-    if (item.documentation) completion.info = item.documentation; // string → rendered as text by CodeMirror
+    if (item.data && loadResolve) {
+      // Lazy: CodeMirror calls `info` when the row is selected; a cancelled load resolves null (no pane).
+      completion.info = async () => {
+        const resolved = await loadResolve(item);
+        return resolved === undefined ? null : renderCompletionInfo(item, resolved);
+      };
+    } else if (item.documentation) completion.info = item.documentation; // string → rendered as text by CodeMirror
     const editFrom = item.textEdit ? rangeToOffsets(doc, item.textEdit.range).from : null;
     const newText = item.textEdit?.newText ?? item.insertText ?? item.label;
     completion.apply = (view, _completion, applyFrom, applyTo) => {
@@ -214,7 +300,15 @@ export function lspCompletionSource(options: LspBindingOptions): CompletionSourc
     const current = options.documentRef(context.state);
     if (!list || context.aborted || !current || !sameVersion(list.version, current.version)) return null;
     if (list.items.length === 0) return null;
-    const { from, options: completions } = mapCompletions(context.state, list, word?.from ?? context.pos);
+    const adapter = options.adapter();
+    const loadResolve =
+      adapter.resolve && adapter.supportsResolve?.()
+        ? createResolveLoader(
+            (item, signal) => (adapter.resolve && item.data ? adapter.resolve(ref, { label: item.label, data: item.data }, signal) : Promise.resolve(null)),
+            options.resolveDelayMs,
+          )
+        : undefined;
+    const { from, options: completions } = mapCompletions(context.state, list, word?.from ?? context.pos, loadResolve);
     return { from, options: completions, validFor: list.isIncomplete ? undefined : /^\\?[\w@:*-]*$/ };
   };
 }

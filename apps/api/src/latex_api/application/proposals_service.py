@@ -23,9 +23,11 @@ rename, rename (the file module re-checks the hash right before it), then mark `
 On startup :meth:`ProposalService.reconcile_on_startup` resolves rows left in ``applying``:
 disk hash == ``resultHash`` → ``applied``; anything else → ``interrupted``. Nothing re-runs.
 
-Expiry is lazy: overdue ``pending``/``approved`` rows become ``expired`` (content purged)
-whenever the project's proposals are touched, and at startup. Approval starts a fresh TTL
-window for the apply step.
+Expiry: overdue ``pending``/``approved`` rows become ``expired`` (content purged) whenever the
+project's proposals are touched, at startup, and from a background sweep in the API lifespan
+(:func:`latex_api.main._sweep_proposals`, every ``proposal_sweep_seconds``, default 30 s), so
+the diff text and the ``proposal.changed`` event do not wait for the next access. Approval
+starts a fresh TTL window for the apply step.
 
 Every transition publishes ``proposal.changed {id, status, path}`` and writes an audit row;
 neither ever carries diff content.
@@ -40,7 +42,7 @@ import re
 import uuid
 from collections.abc import Mapping, Sequence
 from dataclasses import dataclass
-from datetime import datetime
+from datetime import datetime, timedelta
 from typing import Any
 
 from latex_api.domain.clients import Client
@@ -134,6 +136,7 @@ class ProposalService:
         locks: ProjectLocks,
         tracker: ChangeTracker,
         max_source_bytes: int = MAX_SOURCE_BYTES,
+        ttl: timedelta = PROPOSAL_TTL,
     ) -> None:
         self._uow = uow_factory
         self._clock = clock
@@ -143,7 +146,7 @@ class ProposalService:
         self._locks = locks
         self._tracker = tracker
         self._max = max_source_bytes
-        self._ttl = PROPOSAL_TTL
+        self._ttl = ttl
 
     # -- views ------------------------------------------------------------------------
 

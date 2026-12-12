@@ -16,6 +16,7 @@ import hashlib
 import json
 import logging
 import uuid
+from collections import OrderedDict
 from collections.abc import Callable, Sequence
 from pathlib import Path
 from typing import Any, Protocol
@@ -24,6 +25,7 @@ from latexws_contracts.lsp import (
     MAX_DOCUMENT_BYTES,
     LspCancelResult,
     LspClientMessage,
+    LspCompletionItem,
     LspCompletionResult,
     LspDiagnostic,
     LspDiagnosticsCounts,
@@ -58,6 +60,8 @@ log = logging.getLogger(__name__)
 MAX_INFLIGHT_PER_SESSION = 16
 OUTBOX_SIZE = 1024
 MAX_DIAGNOSTIC_PATHS = 2000
+# raw TexLab completion items kept per session for ``resolve`` (LRU, oldest evicted first)
+MAX_RESOLVE_CACHE = 2048
 
 _NOTIFICATIONS = frozenset({"open", "change", "close", "save"})
 
@@ -76,7 +80,10 @@ class LanguageServerPort(Protocol):
     async def save(self, target: LspTarget, path: str) -> None: ...
     async def complete(
         self, target: LspTarget, path: str, position: LspPosition, trigger_character: str | None
-    ) -> LspCompletionResult: ...
+    ) -> tuple[LspCompletionResult, list[Any]]: ...
+    async def resolve(
+        self, target: LspTarget, path: str, raw_item: Any
+    ) -> LspCompletionItem | None: ...
     async def hover(
         self, target: LspTarget, path: str, position: LspPosition
     ) -> LspHover | None: ...
@@ -119,6 +126,32 @@ class LspSession:
         self.overflowed = asyncio.Event()
         self.closed = False
         self._inflight: dict[str, asyncio.Task[None]] = {}
+        # opaque ``data`` handle ("<requestId>:<n>") -> (path, raw TexLab completion item)
+        self._resolve_cache: OrderedDict[str, tuple[str, Any]] = OrderedDict()
+
+    # -- completion resolve cache ---------------------------------------------------------
+
+    def remember_completions(
+        self, request_id: str, path: str, items: list[LspCompletionItem], raws: list[Any]
+    ) -> None:
+        """Give every item of a ``complete`` result an opaque ``data`` handle and cache its raw
+        TexLab item. A reused ``requestId`` replaces the handles of its earlier result."""
+        prefix = f"{request_id}:"
+        for key in [k for k in self._resolve_cache if k.startswith(prefix)]:
+            del self._resolve_cache[key]
+        for index, (item, raw) in enumerate(zip(items, raws, strict=True)):
+            key = f"{prefix}{index}"
+            item.data = key
+            self._resolve_cache[key] = (path, raw)
+        while len(self._resolve_cache) > MAX_RESOLVE_CACHE:
+            self._resolve_cache.popitem(last=False)
+
+    def cached_completion(self, data: str, path: str) -> Any | None:
+        entry = self._resolve_cache.get(data)
+        if entry is None or entry[0] != path:
+            return None
+        self._resolve_cache.move_to_end(data)
+        return entry[1]
 
     # -- output ---------------------------------------------------------------------------
 
@@ -401,9 +434,25 @@ class LspService:
             return True, None
         params = msg.params
         if msg.method == "complete":
-            result: Any = await self._server.complete(
+            completion, raws = await self._server.complete(
                 target, path, params.position, params.trigger_character
             )
+            result: Any = completion
+            if registry.current(path) == requested:
+                session.remember_completions(msg.request_id, path, completion.items, raws)
+        elif msg.method == "resolve":
+            raw = session.cached_completion(params.item.data, path)
+            if raw is None:
+                raise DomainError(
+                    "Completion item is unknown or expired", code="RESOLVE_UNAVAILABLE"
+                )
+            resolved = await self._server.resolve(target, path, raw)
+            if resolved is None:
+                raise DomainError(
+                    "Completion item could not be resolved", code="RESOLVE_UNAVAILABLE"
+                )
+            resolved.data = params.item.data
+            result = resolved
         elif msg.method == "hover":
             result = await self._server.hover(target, path, params.position)
         elif msg.method == "definition":

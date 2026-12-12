@@ -7,9 +7,16 @@ from pathlib import Path
 from typing import Any
 
 import pytest
-from latexws_contracts.lsp import LspClientMessage, LspHover, LspResponse
+from latexws_contracts.lsp import (
+    LspClientMessage,
+    LspCompletionItem,
+    LspCompletionResult,
+    LspHover,
+    LspResponse,
+)
 from pydantic import TypeAdapter
 
+from latex_api.application import lsp_service
 from latex_api.application.lsp_service import LspService
 from latex_api.domain.errors import ServiceUnavailable
 from latex_api.domain.lsp import LspTarget
@@ -63,6 +70,18 @@ class StubServer:
         if position.line == 1:
             await self.gate.wait()
         return LspHover(contents="doc", kind="markdown")
+
+    async def complete(
+        self, target: LspTarget, path: str, position: Any, trigger: str | None
+    ) -> tuple[LspCompletionResult, list[Any]]:
+        n = position.character or 2
+        raws = [{"label": f"c{i}", "data": {"secret": i}} for i in range(n)]
+        items = [LspCompletionItem(label=r["label"]) for r in raws]
+        return LspCompletionResult(is_incomplete=False, items=items), raws
+
+    async def resolve(self, target: LspTarget, path: str, raw_item: Any) -> LspCompletionItem:
+        self.calls.append(("resolve", raw_item["label"], raw_item["data"]["secret"]))
+        return LspCompletionItem(label=raw_item["label"], documentation=f"doc {raw_item['label']}")
 
     async def forget(self, project_id: str) -> None:
         self.calls.append(("forget", project_id))
@@ -231,3 +250,85 @@ async def test_diagnostics_fanout_versioning_and_event_dedupe(env) -> None:
     assert [e[2]["path"] for e in diag_events] == ["main.tex", "other.tex"]
     service.on_status("p1", "restarting", "x", None)
     assert ("p1", "lsp.status", {"state": "restarting", "detail": "x"}) in events.published
+
+
+def resolve_msg(rid: str, data: str, *, label: str = "c0", path: str = "main.tex", **kw: Any):
+    body = {
+        "requestId": rid,
+        "method": "resolve",
+        "path": path,
+        "version": {"generation": "g1", "version": kw.get("version", 1)},
+        "params": {"item": {"label": label, "data": data}},
+    }
+    return _adapter.validate_python(body)
+
+
+async def test_complete_assigns_opaque_data_and_resolve_uses_the_raw_item(env) -> None:
+    _, server, _, session = env
+    await session.dispatch(msg("open", "o1", text="a"))
+    await session.dispatch(msg("complete", "k1", position={"line": 0, "character": 3}))
+    o1, k1 = await responses(session, 2)
+    items = k1.result.items
+    assert [i.data for i in items] == ["k1:0", "k1:1", "k1:2"]
+    dumped = k1.model_dump(by_alias=True)["result"]["items"][0]
+    assert dumped["data"] == "k1:0" and "secret" not in str(dumped)  # raw data not passed through
+
+    await session.dispatch(resolve_msg("v1", "k1:1", label="c1"))
+    (v1,) = await responses(session, 1)
+    assert v1.error is None and v1.method == "resolve" and v1.stale is False
+    assert v1.result.label == "c1" and v1.result.documentation == "doc c1"
+    assert v1.result.data == "k1:1"
+    assert ("resolve", "c1", 1) in server.calls  # the cached raw item was sent to the server
+
+
+async def test_resolve_unknown_expired_or_foreign_data_is_unavailable(env) -> None:
+    _, server, _, session = env
+    await session.dispatch(msg("open", "o1", text="a"))
+    await session.dispatch(msg("complete", "k1", position={"line": 0, "character": 2}))
+    await responses(session, 2)
+    for rid, data, path in (
+        ("v1", "nope:0", "main.tex"),
+        ("v2", "k1:99", "main.tex"),
+        ("v3", "k1:0", "other.tex"),  # handle belongs to another document
+    ):
+        await session.dispatch(resolve_msg(rid, data, path=path))
+    got = {r.request_id: r for r in await responses(session, 3)}
+    assert got["v1"].error.code == "RESOLVE_UNAVAILABLE"
+    assert got["v2"].error.code == "RESOLVE_UNAVAILABLE"
+    # other.tex is not open at all
+    assert got["v3"].error.code == "DOCUMENT_NOT_OPEN"
+    assert not [c for c in server.calls if c[0] == "resolve"]
+
+
+async def test_resolve_cache_is_a_bounded_lru_and_replaced_by_requestid_reuse(
+    env, monkeypatch
+) -> None:
+    _, _, _, session = env
+    monkeypatch.setattr(lsp_service, "MAX_RESOLVE_CACHE", 5)
+    await session.dispatch(msg("open", "o1", text="a"))
+    await session.dispatch(msg("complete", "k1", position={"line": 0, "character": 3}))
+    await responses(session, 2)
+    assert session.cached_completion("k1:0", "main.tex") is not None  # touch: now most recent
+    await session.dispatch(msg("complete", "k2", position={"line": 0, "character": 3}))
+    (_k2,) = await responses(session, 1)
+    assert len(session._resolve_cache) == 5
+    assert session.cached_completion("k1:0", "main.tex") is not None  # survived (recently used)
+    assert session.cached_completion("k1:1", "main.tex") is None  # evicted (oldest)
+    assert session.cached_completion("k2:2", "main.tex") is not None
+    # a reused requestId drops the handles of its earlier result
+    await asyncio.sleep(0.01)  # let the finished k2 task leave the in-flight table
+    await session.dispatch(msg("complete", "k2", position={"line": 0, "character": 1}))
+    await responses(session, 1)
+    assert session.cached_completion("k2:0", "main.tex") is not None
+    assert session.cached_completion("k2:1", "main.tex") is None
+
+
+async def test_stale_complete_is_not_cached(env) -> None:
+    _, _, _, session = env
+    await session.dispatch(msg("open", "o1", text="a"))
+    await session.dispatch(msg("change", "c1", version=2, text="ab"))
+    await responses(session, 2)
+    await session.dispatch(msg("complete", "k3", version=1, position={"line": 0, "character": 2}))
+    (k3,) = await responses(session, 1)
+    assert k3.stale is True
+    assert session.cached_completion("k3:0", "main.tex") is None

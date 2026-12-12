@@ -177,6 +177,47 @@ async def test_requests_sanitized_and_filtered(fake: Fake) -> None:
         await sup.aclose()
 
 
+async def test_resolve_sanitized_and_methods_follow_capability(fake: Fake) -> None:
+    sup = fake.supervisor()
+    target = fake.target("a")
+    pos = LspPosition(line=0, character=0)
+    try:
+        assert "resolve" not in sup.methods(target.project_id)  # capabilities unknown yet
+        await sup.sync(target, "main.tex", "x")
+        assert "resolve" in sup.methods(target.project_id)
+        result, raws = await sup.complete(target, "main.tex", pos, "{")
+        assert len(raws) == len(result.items) == 2
+        item = await sup.resolve(target, "main.tex", raws[0])
+        assert item is not None and item.label == "ok" and item.detail == "bib entry"
+        assert item.documentation == "alert(1)**Knuth** site x"  # tags stripped, link flattened
+        assert item.data is None  # TexLab's own data is never copied to the DTO
+        (sent,) = [e for e in fake.events("resolve")]
+        assert sent["item"]["data"] == {"citation": {"key": "ok", "uri": "x"}}  # raw item sent
+        assert await sup.resolve(target, "main.tex", raws[1]) is None
+        with pytest.raises(DomainError) as exc:
+            await sup.resolve(target, "notopen.tex", raws[0])
+        assert exc.value.code == "DOCUMENT_NOT_OPEN"
+    finally:
+        await sup.aclose()
+
+
+async def test_resolve_not_advertised_nor_allowed_without_resolve_provider(fake: Fake) -> None:
+    fake.env["FAKE_LSP_NO_RESOLVE"] = "1"
+    sup = fake.supervisor()
+    target = fake.target("a")
+    try:
+        await sup.sync(target, "main.tex", "x")
+        assert "resolve" not in sup.methods(target.project_id)
+        assert "complete" in sup.methods(target.project_id)
+        _, raws = await sup.complete(target, "main.tex", LspPosition(line=0, character=0), None)
+        with pytest.raises(DomainError) as exc:
+            await sup.resolve(target, "main.tex", raws[0])
+        assert exc.value.code == "LSP_UNSUPPORTED"
+        assert fake.events("resolve") == []
+    finally:
+        await sup.aclose()
+
+
 async def test_cancel_and_timeout_send_cancel_request(fake: Fake) -> None:
     sup = fake.supervisor(request_timeout=0.3)
     target = fake.target("a")
@@ -206,8 +247,8 @@ async def test_oversized_response_is_dropped_without_killing_server(fake: Fake) 
         with pytest.raises(ServiceUnavailable) as exc:
             await sup.complete(target, "main.tex", LspPosition(line=777, character=0), None)
         assert exc.value.code == "LSP_TIMEOUT"
-        ok = await sup.complete(target, "main.tex", LspPosition(line=0, character=0), "\\")
-        assert [i.label for i in ok.items] == ["ok"]
+        ok, _ = await sup.complete(target, "main.tex", LspPosition(line=0, character=0), "\\")
+        assert [i.label for i in ok.items] == ["ok", "second"]
         assert sup.state(target.project_id) == "ready"
     finally:
         await sup.aclose()

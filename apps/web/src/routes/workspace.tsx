@@ -108,6 +108,15 @@ function Workspace({ project }: { project: Project }) {
     const active = session.getActivePath();
     if (active) void saveTab(active);
   };
+  /** Saves specific buffers (rename-with-dirty-tabs); resolves the paths that did not save. */
+  const saveBuffers = async (paths: string[]) => {
+    const failed: string[] = [];
+    for (const path of paths) {
+      const outcome = await documents.save(path, { quiet: true });
+      if (outcome !== SAVE_OUTCOMES.SAVED && outcome !== SAVE_OUTCOMES.CLEAN) failed.push(path);
+    }
+    return failed;
+  };
   const saveAll = async () => {
     const failed = await documents.saveAll();
     const mixed = failed.find((path) => session.buildSaveRequest(path)?.requiresConfirmation);
@@ -188,6 +197,7 @@ function Workspace({ project }: { project: Project }) {
         readOnly={docs.editorReadOnly}
         getLeaseGeneration={() => docs.services.lease.generation}
         onCloseTabs={(paths) => paths.forEach((p) => session.close(p, true))}
+        onSaveBuffers={saveBuffers}
       />
     ) : activity === ACTIVITIES.OUTLINE ? (
       <OutlinePanel workspace={workspace} lspAvailable={lspUsable(texlabStatus(docs.lsp, project.trusted))} />

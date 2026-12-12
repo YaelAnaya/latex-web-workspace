@@ -245,5 +245,5 @@ Still open:
 - The equation builder (MathLive) has only unit-level coverage in jsdom: its custom element,
   virtual keyboard and IME behavior need a manual check in each browser (Chromium, Firefox,
   WebKit).
-- The LSP adapter does not use `completionItem/resolve`: completion items show what TexLab sends
-  in the first response (no lazily loaded documentation).
+- Superseded: the backend now offers `resolve` (see BACKEND_SCHEMA section 4), so completion
+  documentation can load lazily; the frontend adapter adopts it separately.

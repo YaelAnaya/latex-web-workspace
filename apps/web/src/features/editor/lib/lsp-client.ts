@@ -92,7 +92,7 @@ interface TrackedDocument {
   changeTimer: ReturnType<typeof setTimeout> | null;
 }
 
-type RequestMethod = 'complete' | 'hover' | 'definition' | 'references' | 'symbols';
+type RequestMethod = 'complete' | 'resolve' | 'hover' | 'definition' | 'references' | 'symbols';
 
 interface PendingRequest {
   requestId: string;
@@ -161,6 +161,11 @@ export class LspClient {
   private setSnapshot(patch: Partial<LspClientSnapshot>): void {
     this.snapshot = { ...this.snapshot, ...patch };
     for (const listener of [...this.listeners]) listener();
+  }
+
+  /** Whether the server advertised `method` in its last status frame (e.g. `resolve`). */
+  supportsMethod(method: LspMethod): boolean {
+    return this.snapshot.methods.includes(method);
   }
 
   /** Whether requests can be sent now. */

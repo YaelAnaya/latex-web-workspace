@@ -244,6 +244,42 @@ def test_snapshot_byte_limit(client, pid, fake, workspace) -> None:
     assert not [p for p in client.app.state.container.settings.requests_dir.iterdir() if p.is_dir()]
 
 
+def test_snapshot_limits_default_and_follow_settings(settings, workspace, fake) -> None:
+    mib = 1024 * 1024
+    with TestClient(create_app(settings)) as default:
+        spool = default.app.state.container.build_scheduler._spool  # noqa: SLF001
+        assert (spool._snapshot_limits.max_bytes, spool._snapshot_limits.max_entries) == (  # noqa: SLF001
+            250 * mib,
+            10_000,
+        )
+        assert spool._result_limits.max_log_bytes == 4 * mib  # noqa: SLF001 - the worker's cap
+    assert settings.snapshot_max_bytes == 250 * mib and settings.snapshot_max_entries == 10_000
+    assert settings.build_log_max_bytes == 4 * mib
+
+    few = settings.model_copy(update={"snapshot_max_entries": 2})
+    with TestClient(create_app(few)) as client:
+        pid = setup_project(client, workspace, "thesis", settings={"rootTex": "main.tex"})
+        fake.heartbeat()
+        build = wait_status(client, pid, start(client, pid).json()["id"], "failed")
+        assert build["errorCode"] == "SNAPSHOT_TOO_LARGE"
+        scanner = client.app.state.container.build_scheduler._spool._scanner  # noqa: SLF001
+        assert scanner._max_entries == 2  # noqa: SLF001 - staleness scan uses the same bound
+
+    small = settings.model_copy(update={"snapshot_max_bytes": 1024})
+    with TestClient(create_app(small)) as client:
+        pid = setup_project(
+            client, workspace, "thesis", name="thesis2", settings={"rootTex": "main.tex"}
+        )
+        fake.heartbeat()
+        build = wait_status(client, pid, start(client, pid).json()["id"], "failed")
+        assert build["errorCode"] == "SNAPSHOT_TOO_LARGE"
+
+    with pytest.raises(ValueError):
+        Settings(snapshot_max_entries=0)
+    with pytest.raises(ValueError):
+        Settings(snapshot_max_bytes=10)
+
+
 def test_snapshot_conflict_when_file_keeps_changing(tmp_path: Path) -> None:
     from latex_api.domain.builds import SnapshotError
     from latex_api.infrastructure import spool_snapshot as snap
@@ -578,12 +614,13 @@ def test_artifact_quota_evicts_oldest_but_keeps_last_good(quota_client, workspac
     builds = [run_fake_build(quota_client, pid, fake, synctex=_bulky_synctex()) for _ in range(3)]
     assert [b["status"] for b in builds] == ["succeeded"] * 3
     # 3 x 0.7 MiB > 1 MiB: well inside the keep-last-3 window, yet the oldest go first
-    assert _stored(quota_client, *builds) == [False, False, True]
+    # retention + quota run right after the terminal status is committed: wait for them
+    assert wait_for(lambda: _stored(quota_client, *builds) == [False, False, True])
     store = quota_client.app.state.container.build_scheduler._store  # noqa: SLF001
     assert sum(store.artifact_bytes(a) for a in store.artifact_ids()) <= 1024 * 1024
     # the last good artifact is never evicted, even when it alone exceeds the quota
     big = run_fake_build(quota_client, pid, fake, synctex=b"\x1f\x8b" + os.urandom(1100 * 1024))
-    assert _stored(quota_client, builds[2], big) == [False, True]
+    assert wait_for(lambda: _stored(quota_client, builds[2], big) == [False, True])
     latest = quota_client.get(url(pid, "/artifacts/latest"), headers=CLI).json()
     assert latest["artifact"]["id"] == big["artifactId"]
     assert _artifact_status(quota_client, pid, big) == 200
@@ -596,7 +633,7 @@ def test_artifact_quota_spares_pinned_artifacts(quota_client, workspace, fake) -
     second = run_fake_build(quota_client, pid, fake, synctex=_bulky_synctex())
     third = run_fake_build(quota_client, pid, fake, synctex=_bulky_synctex())
     # over quota, but the pinned one and the last good are protected; the middle one goes
-    assert _stored(quota_client, first, second, third) == [True, False, True]
+    assert wait_for(lambda: _stored(quota_client, first, second, third) == [True, False, True])
 
 
 def test_retention_keeps_pinned_artifacts(client, pid, fake) -> None:
@@ -704,6 +741,34 @@ def test_log_chunks_offsets_and_utf8(client, pid, fake) -> None:
     assert mid["offset"] == emoji_at + 4
     past = client.get(url(pid, f"/builds/{build_id}/logs?offset=99999999"), headers=CLI).json()
     assert past["text"] == "" and past["eof"] is True
+
+
+def test_log_cap_matches_the_workers_and_allows_the_truncation_marker(
+    settings, workspace, fake
+) -> None:
+    from latexws_contracts import spool
+
+    cap = 2048  # the worker's LATEXWS_MAX_LOG_BYTES; a truncated log is cap + marker bytes
+    marker = spool.LOG_TRUNCATION_MARKER.encode("ascii")
+    capped = settings.model_copy(update={"build_log_max_bytes": cap})
+    with TestClient(create_app(capped)) as client:
+        pid = setup_project(client, workspace, "thesis", settings={"rootTex": "main.tex"})
+        truncated = b"x" * cap + marker  # exactly what a worker with this cap writes
+        ok = run_fake_build(client, pid, fake, log=truncated, log_truncated=True)
+        assert ok["status"] == "succeeded", ok
+        chunk = client.get(url(pid, f"/builds/{ok['id']}/logs?offset=0&limit=100000"), headers=CLI)
+        assert chunk.json()["nextOffset"] == len(truncated) and chunk.json()["truncated"] is True
+
+        too_big = run_fake_build(client, pid, fake, log=b"x" * (cap + len(marker) + 1))
+        assert too_big["status"] == "failed" and too_big["errorCode"] == "RESULT_INVALID"
+
+        # live log: reads stop at the same cap
+        fake.heartbeat()
+        build_id = start(client, pid).json()["id"]
+        wait_status(client, pid, build_id, "running")
+        fake.write_log(build_id, b"y" * (cap + len(marker) + 500))
+        live = client.get(url(pid, f"/builds/{build_id}/logs?offset=0&limit=100000"), headers=CLI)
+        assert live.json()["size"] == cap + len(marker)
 
 
 def test_decode_log_chunk_unit() -> None:

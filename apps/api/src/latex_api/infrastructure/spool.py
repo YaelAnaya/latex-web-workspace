@@ -296,7 +296,7 @@ class FileSpoolGateway:
         if fd is None:
             return None
         try:
-            return min(os.fstat(fd).st_size, self._result_limits.max_log_bytes)
+            return min(os.fstat(fd).st_size, self._result_limits.max_log_file_bytes)
         finally:
             os.close(fd)
 
@@ -305,7 +305,7 @@ class FileSpoolGateway:
         if fd is None:
             return None
         try:
-            cap = self._result_limits.max_log_bytes
+            cap = self._result_limits.max_log_file_bytes
             if offset >= cap:
                 return b""
             return os.pread(fd, min(limit, cap - offset), offset)
