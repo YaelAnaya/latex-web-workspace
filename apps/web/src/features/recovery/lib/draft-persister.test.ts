@@ -49,7 +49,7 @@ describe('DraftPersister', () => {
 
   it('debounces ~1 s and sends only the latest snapshot', async () => {
     vi.useFakeTimers();
-    const persister = make();
+    const persister = make({ maxWaitMs: 10_000 }); // pure trailing debounce for this case
     let current = snap(1);
     persister.schedule('main.tex', () => current);
     vi.advanceTimersByTime(600);
@@ -61,6 +61,41 @@ describe('DraftPersister', () => {
     await vi.advanceTimersByTimeAsync(1);
     expect(puts).toHaveLength(1);
     expect(puts[0]).toMatchObject({ path: 'main.tex', text: 'v3', bufferVersion: 3, generation: 'lease-1', baseHash: 'a'.repeat(64) });
+  });
+
+  it('continuous typing is still written once the max wait (1 s) elapses (NFR-04 loss ≤ 2 s)', async () => {
+    vi.useFakeTimers();
+    const persister = make();
+    let version = 0;
+    // One edit every 100 ms for 3.5 s: a pure debounce would not write until typing stops.
+    for (let t = 0; t < 3500; t += 100) {
+      version += 1;
+      const v = version;
+      persister.schedule('main.tex', () => snap(v));
+      await vi.advanceTimersByTimeAsync(100);
+    }
+    // Writes at ~1 s, ~2 s and ~3 s, each with the latest text at that moment.
+    expect(puts.map((p) => p.bufferVersion)).toEqual([10, 20, 30]);
+    // After the last edit the usual debounce applies (bounded by the max wait).
+    await vi.advanceTimersByTimeAsync(1000);
+    expect(puts.map((p) => p.bufferVersion)).toEqual([10, 20, 30, 35]);
+  });
+
+  it('a single edit is written after the debounce, and the max wait restarts after each write', async () => {
+    vi.useFakeTimers();
+    const persister = make();
+    persister.schedule('main.tex', () => snap(1));
+    await vi.advanceTimersByTimeAsync(999);
+    expect(puts).toHaveLength(0);
+    await vi.advanceTimersByTimeAsync(1);
+    expect(puts.map((p) => p.bufferVersion)).toEqual([1]);
+    // A later edit gets a full debounce again (no stale max-wait deadline).
+    await vi.advanceTimersByTimeAsync(5000);
+    persister.schedule('main.tex', () => snap(2));
+    await vi.advanceTimersByTimeAsync(999);
+    expect(puts).toHaveLength(1);
+    await vi.advanceTimersByTimeAsync(1);
+    expect(puts.map((p) => p.bufferVersion)).toEqual([1, 2]);
   });
 
   it('never sends a version that is not newer than the last accepted one', async () => {

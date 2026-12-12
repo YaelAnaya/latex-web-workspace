@@ -5,8 +5,11 @@ import type { LocalDraftStore } from './local-drafts';
 /**
  * Persists unsaved buffers as recovery drafts (TRD §3, APP_FLOW §3/§8, FR-12).
  *
- * - Debounced per path (~1 s after the last edit); the snapshot is taken when
- *   the timer fires, so only the latest text is sent.
+ * - Debounced per path (~1 s after the last edit) with a maximum wait (1 s
+ *   after the first unsaved edit): continuous typing is still written about
+ *   once per second, so a crash loses at most ~1 s of typing plus one write
+ *   (NFR-04, loss target ≤ 2 s; docs/PERFORMANCE.md). The snapshot is taken
+ *   when the timer fires, so only the latest text is sent.
  * - `bufferVersion` is monotonic per (path, generation): a version that is not
  *   newer than the last one accepted is never sent; `409 DRAFT_VERSION_STALE`
  *   means the server already has something newer and is dropped silently.
@@ -55,6 +58,8 @@ export interface DraftPersisterOptions {
   /** Current lease generation (null → not allowed to write server drafts). */
   getGeneration: () => string | null;
   debounceMs?: number;
+  /** Longest delay between the first pending edit of a path and its write (≥ debounceMs disables it). */
+  maxWaitMs?: number;
   now?: () => Date;
   onError?: (path: string, code: string) => void;
   /** A path became recovery pending (another session's draft must be resolved first). */
@@ -91,6 +96,8 @@ export class DraftPersister {
   private readonly options: Required<Omit<DraftPersisterOptions, 'onError' | 'onRecoveryPending'>> &
     Pick<DraftPersisterOptions, 'onError' | 'onRecoveryPending'>;
   private readonly timers = new Map<string, ReturnType<typeof setTimeout>>();
+  /** When the oldest edit not yet handed to a write was scheduled, per path (max-wait bound). */
+  private readonly firstPending = new Map<string, number>();
   private readonly providers = new Map<string, () => DraftSnapshot | null>();
   /** Highest version accepted (server or local) per `${generation}\0${path}`. */
   private readonly lastVersion = new Map<string, number>();
@@ -110,7 +117,7 @@ export class DraftPersister {
   private disposed = false;
 
   constructor(options: DraftPersisterOptions) {
-    this.options = { debounceMs: 1000, now: () => new Date(), ...options };
+    this.options = { debounceMs: 1000, maxWaitMs: 1000, now: () => new Date(), ...options };
   }
 
   /* ---------- recovery-pending state (useSyncExternalStore) ---------- */
@@ -180,12 +187,16 @@ export class DraftPersister {
     this.providers.set(path, snapshot);
     const existing = this.timers.get(path);
     if (existing) clearTimeout(existing);
+    const now = this.options.now().getTime();
+    const first = this.firstPending.get(path) ?? now;
+    this.firstPending.set(path, first);
+    const delay = Math.max(0, Math.min(this.options.debounceMs, first + this.options.maxWaitMs - now));
     this.timers.set(
       path,
       setTimeout(() => {
         this.timers.delete(path);
         void this.flush(path);
-      }, this.options.debounceMs),
+      }, delay),
     );
   }
 
@@ -194,6 +205,7 @@ export class DraftPersister {
     const timer = this.timers.get(path);
     if (timer) clearTimeout(timer);
     this.timers.delete(path);
+    this.firstPending.delete(path);
     this.providers.delete(path);
   }
 
@@ -210,6 +222,7 @@ export class DraftPersister {
     const timer = this.timers.get(path);
     if (timer) clearTimeout(timer);
     this.timers.delete(path);
+    this.firstPending.delete(path);
     const provider = this.providers.get(path);
     this.providers.delete(path);
     const snapshot = provider?.();
@@ -394,5 +407,6 @@ export class DraftPersister {
     this.disposed = true;
     for (const timer of this.timers.values()) clearTimeout(timer);
     this.timers.clear();
+    this.firstPending.clear();
   }
 }

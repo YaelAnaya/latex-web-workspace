@@ -8,6 +8,7 @@
     "test:chromium": "playwright test --project=chromium",
     "test:firefox": "playwright test --project=firefox",
     "test:webkit": "playwright test --project=webkit",
+    "perf": "playwright test -c playwright.perf.config.ts",
     "install:browsers": "playwright install chromium firefox webkit",
     "report": "playwright show-report",
     "typecheck": "tsc --noEmit"

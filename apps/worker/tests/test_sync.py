@@ -535,6 +535,49 @@ async def test_rehydration_with_a_tampered_file_stays_unavailable(
     assert not (spool_dirs.config.jobs_dir / "_rehydrate" / "x").exists()
 
 
+@pytest.mark.parametrize(
+    ("limits", "files", "pdf_size"),
+    [
+        ({"max_pdf_bytes": 100}, 1, 101),  # the PDF to rehydrate is over the PDF cap
+        ({"max_snapshot_entries": 1}, 2, 1),
+        ({"max_snapshot_bytes": 10}, 1, 1),  # main.tex below declares 11 bytes
+    ],
+)
+async def test_rehydrate_block_respects_the_configured_limits(
+    spool_dirs: Spool, make_config, limits: dict[str, int], files: int, pdf_size: int
+) -> None:
+    w = Worker(make_config(**limits))
+    await w.startup()
+    try:
+        job_id = uuid.uuid4().hex
+        entries = [{"path": f"f{i}.tex", "sha256": "0" * 64, "size": 1} for i in range(files)]
+        entries[0] = {"path": "main.tex", "sha256": "0" * 64, "size": 11}
+        spool_dirs.write_ready(
+            job_id,
+            {
+                "schemaVersion": 1,
+                "jobId": job_id,
+                "kind": "sync",
+                "projectId": "p",
+                "policyVersion": 1,
+                "buildJobId": "b",
+                "sync": {"direction": "inverse", "page": 1, "x": 1, "y": 1},
+                "rehydrate": {
+                    "rootTex": "main.tex",
+                    "files": entries,
+                    "pdf": {"path": "main.pdf", "sha256": "0" * 64, "size": pdf_size},
+                    "synctex": {"path": "main.synctex.gz", "sha256": "0" * 64, "size": 1},
+                },
+            },
+        )
+        await run_all(w)
+        result = spool_dirs.read_result(job_id)
+        assert result.terminal_status is spool.TerminalStatus.FAILED
+        assert result.error_code is spool.ErrorCode.LIMIT_EXCEEDED
+    finally:
+        w.release_lock()
+
+
 async def test_rehydrate_block_is_validated_and_only_for_sync(
     spool_dirs: Spool, worker: Worker
 ) -> None:

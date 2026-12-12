@@ -13,6 +13,8 @@ dist/
 coverage/
 playwright-report/
 test-results/
+# Host-dependent perf measurements (tests/e2e perf runs; summarised in docs/PERFORMANCE.md)
+tests/e2e/perf-results/
 # Runtime data (never commit)
 .data/
 .env

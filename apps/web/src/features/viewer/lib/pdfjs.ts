@@ -38,27 +38,40 @@ export interface PdfSource {
 }
 
 /**
+ * `getDocument` parameters for an artifact PDF (no `url`).
+ *
+ * Deferred loading (NFR-03): `disableStream` stops PDF.js from reading the
+ * whole file through its initial request in the background. With it, the
+ * initial GET is cancelled once the headers show `Accept-Ranges` and only
+ * the byte ranges the visible pages need are fetched; `disableAutoFetch`
+ * keeps PDF.js from prefetching the remaining chunks afterwards. Measured on
+ * a 100-page / 20 MB PDF: ~20 MB → under 1 MB downloaded to show page 1
+ * (docs/PERFORMANCE.md).
+ */
+export const PDF_LOAD_OPTIONS = {
+  isEvalSupported: false,
+  enableXfa: false,
+  // No credentials exist; Range/206 served by the API (TRD §6). Identify as the web client.
+  withCredentials: false,
+  httpHeaders: { [CLIENT_HEADER]: CLIENT_KIND },
+  disableStream: true,
+  disableAutoFetch: true,
+  stopAtErrors: false,
+  cMapUrl: PDFJS_ASSETS.cMapUrl,
+  cMapPacked: true,
+  standardFontDataUrl: PDFJS_ASSETS.standardFontDataUrl,
+  wasmUrl: PDFJS_ASSETS.wasmUrl,
+  iccUrl: PDFJS_ASSETS.iccUrl,
+} as const;
+
+/**
  * Loads a candidate PDF and validates it by fetching page 1. The caller
  * swaps the visible document only when this resolves (FR-07: a corrupt
  * PDF never replaces a valid view).
  */
 export async function loadCandidatePdf(source: PdfSource, signal?: AbortSignal): Promise<PDFDocumentProxy> {
   const pdfjs = await loadPdfJs();
-  const task = pdfjs.getDocument({
-    url: source.url,
-    isEvalSupported: false,
-    enableXfa: false,
-    // No credentials exist; Range/206 served by the API (TRD §6). Identify as the web client.
-    withCredentials: false,
-    httpHeaders: { [CLIENT_HEADER]: CLIENT_KIND },
-    disableAutoFetch: true,
-    stopAtErrors: false,
-    cMapUrl: PDFJS_ASSETS.cMapUrl,
-    cMapPacked: true,
-    standardFontDataUrl: PDFJS_ASSETS.standardFontDataUrl,
-    wasmUrl: PDFJS_ASSETS.wasmUrl,
-    iccUrl: PDFJS_ASSETS.iccUrl,
-  });
+  const task = pdfjs.getDocument({ ...PDF_LOAD_OPTIONS, url: source.url });
   const abort = () => void task.destroy();
   signal?.addEventListener('abort', abort, { once: true });
   try {

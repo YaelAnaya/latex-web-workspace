@@ -8,7 +8,10 @@ from pathlib import Path
 
 import pytest
 from api_helpers import CLI, WEB, assert_problem, mcp
+from fastapi.testclient import TestClient
 from files_helpers import bus_events, get_doc, purl, put_doc, register_thesis, sha
+
+from latex_api.main import create_app
 
 
 @pytest.fixture
@@ -486,6 +489,41 @@ def test_asset_upload_and_download(client, cli, thesis, root) -> None:
     assert upload_events[-1] == {
         "path": "fig.png", "kind": "asset", "diskHash": sha(PNG), "origin": "cli"
     }  # fmt: skip
+
+
+@pytest.fixture
+def small_limits_client(settings, workspace):
+    """An app configured (as an admin would) with 1 KiB source and asset limits."""
+    small = settings.model_copy(update={"max_source_bytes": 1024, "max_asset_bytes": 1024})
+    with TestClient(create_app(small)) as c:
+        yield c
+
+
+def test_configured_size_limits_are_enforced(small_limits_client, workspace) -> None:
+    client = small_limits_client
+    pid = register_thesis(client, workspace)["id"]
+    root = workspace / "thesis"
+    assert put_doc(client, pid, "ok.tex", "%" * 1024, CLI, create=True).status_code == 201
+    r = put_doc(client, pid, "big.tex", "%" * 1025, CLI, create=True)
+    assert_problem(r, 413, "FILE_TOO_LARGE")
+    assert not (root / "big.tex").exists()
+    (root / "ext.tex").write_bytes(b"%" * 1025)
+    assert_problem(get_doc(client, pid, "ext.tex", CLI), 413, "FILE_TOO_LARGE")
+
+    def upload(name: str, size: int):
+        return client.post(
+            purl(pid, "files"),
+            data={"path": name, "kind": "asset"},
+            files={"file": (name, b"x" * size, "application/octet-stream")},
+            headers=CLI,
+        )
+
+    assert upload("ok.bin", 1024).status_code == 201
+    assert_problem(upload("big.bin", 1025), 413, "ASSET_TOO_LARGE")
+    # far above the limit (plus the multipart allowance): refused by the route's body limit
+    assert_problem(upload("huge.bin", 2 * 1024 * 1024), 413, "PAYLOAD_TOO_LARGE")
+    assert not (root / "big.bin").exists() and not (root / "huge.bin").exists()
+    assert not [p for p in os.listdir(root) if p.startswith(".~lws-")]
 
 
 def test_asset_upload_limits(client, cli, thesis, root) -> None:

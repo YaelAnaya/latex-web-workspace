@@ -22,6 +22,7 @@ This is the first complete version. What has actually been run:
 | Web: typecheck, lint, Vitest, production build | `pnpm -r typecheck`, `pnpm -r lint`, `pnpm -r test`, `pnpm --filter @latexws/web build` |
 | Docker stack | built and smoke-tested without authentication ([ADR-0006](docs/adr/ADR-0006-local-no-auth.md)) with OrbStack on macOS arm64 on 2026-12-11 ([ADR-0003](docs/adr/ADR-0003-docker.md) §4.1): health, SPA, Origin/Host/Fetch-Metadata guard, WebSocket Origin checks, build to PDF, worker without network, read-only roots. Automated by `scripts/docker-smoke.sh`, which also runs in CI (`docker` job) |
 | Browser E2E | Playwright suite in [`tests/e2e`](tests/e2e/README.md) |
+| Performance (PRD §4 NFR-01–04, build times) | measured on one Mac with `pnpm --filter @latexws/e2e perf`; targets, results and method in [docs/PERFORMANCE.md](docs/PERFORMANCE.md) |
 
 **Platforms.** Developed and tested on **macOS arm64** (host dev stack and OrbStack Docker).
 **Linux and Windows have not been verified**; the images and scripts are written to be portable
@@ -243,6 +244,9 @@ configuration. The design assumes a **personal installation with trusted project
 - **File names.** Names containing invisible or formatting characters (including ZWJ/ZWNJ) are
   rejected, so some legitimate names in Persian, Indic or emoji-sequence scripts cannot be created
   through latexws.
+- **Performance evidence is from one machine.** The PRD §4 latency targets were measured only on
+  macOS arm64 (Apple M5 Pro) with Chromium; Firefox, WebKit, slower hardware and Docker were not
+  measured. See [docs/PERFORMANCE.md](docs/PERFORMANCE.md).
 - **Limits.** The API body limit is 1 MiB by default (asset upload needs a per-route override);
   `WEB_PORT` cannot be 80 or 443; the Compose `requests` directory assumes API and worker share one UID.
 

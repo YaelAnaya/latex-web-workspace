@@ -140,5 +140,8 @@ export default defineConfig({
     setupFiles: ['./src/test/setup.ts'],
     include: ['src/**/*.test.{ts,tsx}'],
     css: false,
+    // jsdom + user-event component tests take ~1-3 s on a quiet machine; the 5 s default
+    // made them time out on loaded hosts (seen while perf measurements ran in parallel).
+    testTimeout: 15_000,
   },
 });

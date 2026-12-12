@@ -231,6 +231,19 @@ def test_snapshot_limits_and_missing_root(client, pid, fake, workspace) -> None:
     assert build["errorCode"] == "SNAPSHOT_TOO_LARGE"
 
 
+def test_snapshot_byte_limit(client, pid, fake, workspace) -> None:
+    fake.heartbeat()
+    from latex_api.infrastructure.spool_snapshot import SnapshotLimits
+
+    container = client.app.state.container
+    container.build_scheduler._spool._snapshot_limits = SnapshotLimits(max_bytes=64)  # noqa: SLF001
+    build = wait_status(client, pid, start(client, pid).json()["id"], "failed")
+    assert build["errorCode"] == "SNAPSHOT_TOO_LARGE"
+    assert build["artifactId"] is None
+    # nothing was handed to the worker: the request directory never became ready
+    assert not [p for p in client.app.state.container.settings.requests_dir.iterdir() if p.is_dir()]
+
+
 def test_snapshot_conflict_when_file_keeps_changing(tmp_path: Path) -> None:
     from latex_api.domain.builds import SnapshotError
     from latex_api.infrastructure import spool_snapshot as snap
@@ -535,6 +548,64 @@ def test_retention_keeps_last_three_and_last_good(client, pid, fake) -> None:
     assert gone == [404, 404, 404, 200, 200]
     latest = client.get(url(pid, "/artifacts/latest"), headers=CLI).json()
     assert latest["artifact"]["id"] == ids[-1]
+
+
+def _bulky_synctex() -> bytes:
+    return b"\x1f\x8b" + os.urandom(700 * 1024)  # ~0.7 MiB of artifact bytes per build
+
+
+@pytest.fixture
+def quota_client(settings: Settings) -> Any:
+    """An app whose global artifact quota is 1 MiB (``LATEXWS_ARTIFACT_QUOTA_BYTES`` minimum)."""
+    small = settings.model_copy(update={"artifact_quota_bytes": 1024 * 1024})
+    with TestClient(create_app(small)) as c:
+        yield c
+
+
+def _artifact_status(client: TestClient, pid: str, build: dict[str, Any]) -> int:
+    return client.get(url(pid, f"/artifacts/{build['artifactId']}/pdf"), headers=CLI).status_code
+
+
+def _stored(client: TestClient, *builds: dict[str, Any]) -> list[bool]:
+    """Which builds' artifacts are still on disk (unlike a GET, this does not pin them)."""
+    store = client.app.state.container.build_scheduler._store  # noqa: SLF001
+    present = store.artifact_ids()
+    return [b["artifactId"] in present for b in builds]
+
+
+def test_artifact_quota_evicts_oldest_but_keeps_last_good(quota_client, workspace, fake) -> None:
+    pid = setup_project(quota_client, workspace, "thesis", settings={"rootTex": "main.tex"})
+    builds = [run_fake_build(quota_client, pid, fake, synctex=_bulky_synctex()) for _ in range(3)]
+    assert [b["status"] for b in builds] == ["succeeded"] * 3
+    # 3 x 0.7 MiB > 1 MiB: well inside the keep-last-3 window, yet the oldest go first
+    assert _stored(quota_client, *builds) == [False, False, True]
+    store = quota_client.app.state.container.build_scheduler._store  # noqa: SLF001
+    assert sum(store.artifact_bytes(a) for a in store.artifact_ids()) <= 1024 * 1024
+    # the last good artifact is never evicted, even when it alone exceeds the quota
+    big = run_fake_build(quota_client, pid, fake, synctex=b"\x1f\x8b" + os.urandom(1100 * 1024))
+    assert _stored(quota_client, builds[2], big) == [False, True]
+    latest = quota_client.get(url(pid, "/artifacts/latest"), headers=CLI).json()
+    assert latest["artifact"]["id"] == big["artifactId"]
+    assert _artifact_status(quota_client, pid, big) == 200
+
+
+def test_artifact_quota_spares_pinned_artifacts(quota_client, workspace, fake) -> None:
+    pid = setup_project(quota_client, workspace, "thesis", settings={"rootTex": "main.tex"})
+    first = run_fake_build(quota_client, pid, fake, synctex=_bulky_synctex())
+    assert _artifact_status(quota_client, pid, first) == 200  # serving it pins the artifact
+    second = run_fake_build(quota_client, pid, fake, synctex=_bulky_synctex())
+    third = run_fake_build(quota_client, pid, fake, synctex=_bulky_synctex())
+    # over quota, but the pinned one and the last good are protected; the middle one goes
+    assert _stored(quota_client, first, second, third) == [True, False, True]
+
+
+def test_retention_keeps_pinned_artifacts(client, pid, fake) -> None:
+    first = run_fake_build(client, pid, fake)
+    assert _artifact_status(client, pid, first) == 200  # recently served = pinned
+    later = [run_fake_build(client, pid, fake) for _ in range(5)]
+    assert _artifact_status(client, pid, first) == 200
+    got = [_artifact_status(client, pid, b) for b in later]
+    assert got == [404, 404, 200, 200, 200]  # last 3 terminal builds survive
 
 
 # --- restart, interruption, late results -----------------------------------------------
@@ -844,7 +915,7 @@ def test_sync_timeout(client, pid, fake, settings) -> None:
 def test_auto_build_debounce_and_coalescing(client, pid) -> None:
     r = client.patch(
         url(pid, "/settings"),
-        json={"autoBuild": True, "debounceMs": 300},
+        json={"autoBuild": True, "debounceMs": 1000},  # wide margin for loaded hosts
         headers=CLI,
     )
     assert r.status_code == 200
@@ -858,7 +929,7 @@ def test_auto_build_debounce_and_coalescing(client, pid) -> None:
     assert client.get(url(pid, "/builds"), headers=CLI).json()["items"] == []
     items = wait_for(
         lambda: client.get(url(pid, "/builds"), headers=CLI).json()["items"],
-        timeout=3,
+        timeout=6,
     )
     time.sleep(0.5)
     items = client.get(url(pid, "/builds"), headers=CLI).json()["items"]
@@ -867,7 +938,7 @@ def test_auto_build_debounce_and_coalescing(client, pid) -> None:
     bus.publish(
         pid, "document.changed", {"path": "main.tex", "diskHash": "x", "origin": "external"}
     )
-    time.sleep(0.6)
+    time.sleep(1.3)  # > debounce: a second build would have been queued by now
     assert len(client.get(url(pid, "/builds"), headers=CLI).json()["items"]) == 1
     # a manual request takes over the queued auto build (keeps its place in the queue)
     manual = start(client, pid).json()
