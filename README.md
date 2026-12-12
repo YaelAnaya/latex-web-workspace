@@ -24,9 +24,9 @@ This is the first complete version. What has actually been run:
 | Browser E2E | Playwright suite in [`tests/e2e`](tests/e2e/README.md) |
 | Performance (PRD §4 NFR-01–04, build times) | measured on one Mac with `pnpm --filter @latexws/e2e perf`; targets, results and method in [docs/PERFORMANCE.md](docs/PERFORMANCE.md) |
 
-**Platforms.** Developed and tested on **macOS arm64** (host dev stack and OrbStack Docker).
-**Linux and Windows have not been verified**; the images and scripts are written to be portable
-(see the known limitations below).
+**Platforms.** Personal, non-commercial project. The only supported target is **Chrome on macOS
+arm64** (host dev stack and OrbStack Docker); other browsers and operating systems are out of scope.
+CI runs the API, worker, Docker smoke and Chromium E2E on Linux, since the containers are Linux anyway.
 
 ## Features
 
@@ -235,7 +235,7 @@ configuration. The design assumes a **personal installation with trusted project
   items without a location cannot be attributed, so their labels can leak. Treat a trusted project
   as able to read what the API user can read.
 - **Equation builder.** MathLive behavior (virtual keyboard, IME) has unit tests in jsdom only and
-  needs a manual check per browser; a screen-reader pass with measured contrast is still open.
+  needs a manual check in Chrome; a screen-reader pass with measured contrast is still open.
 - **`.env.example` is missing.** It could not be written in the environment this was built in; the
   content is in [docs/env.example.md](docs/env.example.md).
 - **Single process, single writer.** The event ring is in memory and reset on restart;

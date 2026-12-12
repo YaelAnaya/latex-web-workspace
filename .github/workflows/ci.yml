@@ -88,7 +88,7 @@ jobs:
           git diff --exit-code -- packages/api-client
 
   e2e:
-    name: E2E (Chromium, Firefox, WebKit)
+    name: E2E (Chromium)
     runs-on: ubuntu-24.04
     needs: [python, web]
     timeout-minutes: 60
@@ -113,8 +113,8 @@ jobs:
       - run: uv sync --all-packages --frozen
       - run: pnpm install --frozen-lockfile
       - name: Install browsers and their system dependencies
-        run: pnpm --filter @latexws/e2e exec playwright install --with-deps chromium firefox webkit
-      - name: Playwright (all browsers)
+        run: pnpm --filter @latexws/e2e exec playwright install --with-deps chromium
+      - name: Playwright (Chromium)
         env:
           CI: "true"
           LATEXWS_TEXLAB_PATH: ${{ github.workspace }}/.data/bin/texlab

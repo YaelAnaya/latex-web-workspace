@@ -7,9 +7,8 @@ spec file covers one area and quotes the FR it verifies.
 
 ```sh
 pnpm install                                   # once, from the repo root
-pnpm --filter @latexws/e2e install:browsers    # once: Chromium, Firefox, WebKit
-pnpm --filter @latexws/e2e test                # all browsers
-pnpm --filter @latexws/e2e test:chromium       # or test:firefox / test:webkit
+pnpm --filter @latexws/e2e install:browsers    # once: Chromium
+pnpm --filter @latexws/e2e test                # Chromium (the only target: Chrome on macOS)
 pnpm --filter @latexws/e2e exec playwright test specs/05-build-pdf.spec.ts -g "cancel"
 pnpm --filter @latexws/e2e report              # open the last HTML report
 ```

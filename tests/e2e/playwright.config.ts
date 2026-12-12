@@ -11,7 +11,7 @@ import { WEB_ORIGIN } from './support/stack';
  * `navigator.userAgentData.platform` disagree with `navigator.platform` on a Mac host (the app reads
  * the former for Cmd vs Ctrl, CodeMirror the latter). Keep the real browser UA of the host instead.
  */
-function desktop(name: 'Desktop Chrome' | 'Desktop Firefox' | 'Desktop Safari') {
+function desktop(name: 'Desktop Chrome') {
   const { userAgent: _ua, ...rest } = devices[name];
   return { ...rest, viewport: { width: 1440, height: 900 } };
 }
@@ -40,8 +40,7 @@ export default defineConfig({
     navigationTimeout: 30_000,
   },
   projects: [
+    // Target is Chrome on macOS only (personal project); Firefox/WebKit are intentionally not tested.
     { name: 'chromium', use: desktop('Desktop Chrome') },
-    { name: 'firefox', use: desktop('Desktop Firefox') },
-    { name: 'webkit', use: desktop('Desktop Safari') },
   ],
 });

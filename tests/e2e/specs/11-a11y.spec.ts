@@ -65,27 +65,24 @@ test.describe('a11y', () => {
   test('keyboard only: reach the editor, build with the shortcut, visible focus on toolbar controls, skip link', async ({ page }) => {
     const { project } = await fixtureProject('thesis', { trusted: true });
     await openWorkspace(page, project.id);
-    // macOS WebKit only moves focus over links/buttons with Option+Tab (system "full keyboard access" is off by default).
-    const tab = test.info().project.name === 'webkit' && process.platform === 'darwin' ? 'Alt+Tab' : 'Tab';
-
     // Skip to content: first Tab stop on a freshly loaded page; activating it moves focus into <main>.
-    await page.keyboard.press(tab);
+    await page.keyboard.press('Tab');
     const skip = page.getByRole('link', { name: 'Skip to content' });
     await expect(skip).toBeFocused();
     await expect(skip).toBeVisible();
     await page.keyboard.press('Enter');
     await expect.poll(() => page.evaluate(() => location.hash)).toBe('#main');
     // The next Tab stop is inside <main>, i.e. the toolbar was skipped.
-    await page.keyboard.press(tab);
+    await page.keyboard.press('Tab');
     await expect.poll(() => page.evaluate(() => !!document.getElementById('main')?.contains(document.activeElement))).toBe(true);
 
     // Focus indicators on every toolbar control reached with Tab.
     await openWorkspace(page, project.id);
     await expect(page.locator('header[role="toolbar"]')).toBeVisible();
-    await page.keyboard.press(tab); // skip link
+    await page.keyboard.press('Tab'); // skip link
     const seen: { label: string; ok: boolean; detail: string }[] = [];
     for (let i = 0; i < 12; i++) {
-      await page.keyboard.press(tab);
+      await page.keyboard.press('Tab');
       const info = await page.evaluate(() => {
         const el = document.activeElement as HTMLElement | null;
         if (!el) return null;
@@ -112,7 +109,7 @@ test.describe('a11y', () => {
     for (let i = 0; i < 40; i++) {
       const onTree = await page.evaluate(() => document.activeElement?.getAttribute('role') === 'treeitem');
       if (onTree) break;
-      await page.keyboard.press(tab);
+      await page.keyboard.press('Tab');
     }
     for (let i = 0; i < 12; i++) {
       const path = await page.evaluate(() => (document.activeElement as HTMLElement | null)?.dataset.path);
@@ -126,7 +123,7 @@ test.describe('a11y', () => {
     // Tab into the editor content.
     for (let i = 0; i < 40; i++) {
       if (await page.evaluate(() => !!document.activeElement?.closest('.cm-content'))) break;
-      await page.keyboard.press(tab);
+      await page.keyboard.press('Tab');
     }
     expect(await page.evaluate(() => !!document.activeElement?.closest('.cm-content'))).toBe(true);
 
