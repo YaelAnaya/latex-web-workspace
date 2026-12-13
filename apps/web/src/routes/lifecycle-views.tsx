@@ -1,14 +1,15 @@
-import { ArchiveIcon, Trash2Icon } from 'lucide-react';
+import { ArchiveIcon, FolderClosedIcon, Trash2Icon } from 'lucide-react';
+import { Link } from '@tanstack/react-router';
 import { useState } from 'react';
 import { useTranslation } from 'react-i18next';
 import { ErrorState } from '@/components/app/QueryState';
 import { Button } from '@/components/ui/button';
 import { useFilteredProjects } from '@/features/projects/api';
+import { ProjectTableFooter, ProjectTableToolbar } from '@/features/projects/components/ProjectTableChrome';
 import { ConfirmUnregister, ProjectBulkActions, ProjectsTable } from '@/features/projects/components/ProjectViews';
-import { useProjectTableState, type ProjectSortKey } from '@/features/projects/components/use-project-table';
-import { FilterInput, SelectionBar, SortMenu, ViewHeader } from '@/features/shell/ViewHeader';
+import { useEmptyCopy, useProjectTableState, type ProjectSortKey } from '@/features/projects/components/use-project-table';
+import { ViewHeader } from '@/features/shell/ViewHeader';
 import type { Project } from '@/lib/api-contract';
-import { EmptyRows } from './projects';
 
 function LifecycleView({ mode }: { mode: 'archived' | 'trashed' }) {
   const { t } = useTranslation();
@@ -18,6 +19,18 @@ function LifecycleView({ mode }: { mode: 'archived' | 'trashed' }) {
   const [toDelete, setToDelete] = useState<Project[] | null>(null);
   const selected = table.rows.filter((p) => table.selection.has(p.id));
   const copy = mode === 'archived' ? 'views.archive' : 'views.trash';
+  const empty = useEmptyCopy(table.total, table.query, {
+    title: t(`${copy}.empty`),
+    description: t(`${copy}.emptyDescription`),
+    actions: (
+      <Button size="sm" variant="outline" asChild>
+        <Link to="/projects">
+          <FolderClosedIcon data-icon="inline-start" />
+          {t('views.goToProjects')}
+        </Link>
+      </Button>
+    ),
+  });
 
   return (
     <div className="flex h-full min-h-0 flex-col">
@@ -32,43 +45,26 @@ function LifecycleView({ mode }: { mode: 'archived' | 'trashed' }) {
             </Button>
           ) : null
         }
+        selecting={selected.length > 0}
         toolbar={
-          selected.length > 0 ? (
-            <SelectionBar count={selected.length} onClear={() => table.setSelection(new Set())}>
-              <ProjectBulkActions mode={mode} selected={selected} onDone={() => table.setSelection(new Set())} onDelete={setToDelete} />
-            </SelectionBar>
-          ) : (
-            <>
-              <FilterInput value={table.query} onChange={table.setQuery} />
-              <SortMenu
-                value={table.sort}
-                onChange={table.setSort}
-                options={[
-                  { key: dateKey, label: t(`views.sortBy.${dateKey}`) },
-                  { key: 'name', label: t('views.sortBy.name') },
-                  { key: 'lastOpened', label: t('views.sortBy.lastOpened') },
-                ]}
-              />
-              <span className="ml-auto truncate px-2.5 text-[12px] text-muted-foreground">{t(`${copy}.description`)}</span>
-            </>
-          )
+          <ProjectTableToolbar
+            table={table}
+            tabs={['all']}
+            sortOptions={[dateKey, 'name', 'lastOpened']}
+            onRefresh={() => void projects.refetch()}
+            refreshing={projects.isFetching}
+            bulkActions={<ProjectBulkActions mode={mode} selected={selected} onDone={() => table.setSelection(new Set())} onDelete={setToDelete} />}
+          />
         }
       />
       <main id="main" tabIndex={-1} className="min-h-0 flex-1 overflow-auto">
         {projects.isError ? (
           <ErrorState title={t('projects.loadError')} error={projects.error} onRetry={() => void projects.refetch()} className="m-6" />
         ) : (
-          <ProjectsTable
-            mode={mode}
-            rows={table.rows}
-            loading={projects.isPending}
-            selection={table.selection}
-            onSelectionChange={table.setSelection}
-            onDelete={setToDelete}
-            empty={table.query ? <EmptyRows title={t('views.projects.noMatch', { query: table.query })} /> : <EmptyRows title={t(`${copy}.empty`)} />}
-          />
+          <ProjectsTable mode={mode} rows={table.pageRows} loading={projects.isPending} selection={table.selection} onSelectionChange={table.setSelection} onDelete={setToDelete} empty={empty} />
         )}
       </main>
+      <ProjectTableFooter table={table} />
       <ConfirmUnregister
         projects={toDelete}
         onClose={() => {

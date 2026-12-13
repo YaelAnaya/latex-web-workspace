@@ -19,7 +19,7 @@ import {
 } from 'lucide-react';
 import type { ProjectViewMode } from './use-project-table';
 import { useTranslation } from 'react-i18next';
-import { DataTable, type DataColumn } from '@/components/app/DataTable';
+import { DataTable, type DataColumn, type DataTableEmpty } from '@/components/app/DataTable';
 import {
   AlertDialog,
   AlertDialogAction,
@@ -61,7 +61,7 @@ function WorkspaceTags({ ids, workspaces }: { ids: readonly string[]; workspaces
   return (
     <span className="flex w-40 min-w-0 items-center gap-1 overflow-hidden" title={names.join(', ')}>
       {shown.map((n) => (
-        <span key={n} className="max-w-32 shrink truncate bg-primary/[0.07] px-1.5 py-0.5 text-[12px] whitespace-nowrap text-primary ring-1 ring-primary/20 ring-inset">
+        <span key={n} className="max-w-32 shrink truncate bg-muted px-1.5 py-0.5 text-[12px] whitespace-nowrap text-foreground/80">
           {n}
         </span>
       ))}
@@ -334,7 +334,6 @@ export function ProjectsTable({
   selection,
   onSelectionChange,
   workspaceId,
-  footer,
   empty,
   onDelete,
 }: {
@@ -344,8 +343,7 @@ export function ProjectsTable({
   selection: ReadonlySet<string>;
   onSelectionChange: (next: Set<string>) => void;
   workspaceId?: string;
-  footer?: React.ReactNode;
-  empty: React.ReactNode;
+  empty: DataTableEmpty;
   onDelete: (p: Project[]) => void;
 }) {
   const { t } = useTranslation();
@@ -362,7 +360,6 @@ export function ProjectsTable({
       selection={selection}
       onSelectionChange={onSelectionChange}
       rowActions={(p) => <RowActions project={p} mode={mode} workspaceId={workspaceId} onDelete={onDelete} />}
-      footer={footer}
       empty={empty}
       loading={loading}
     />

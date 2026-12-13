@@ -162,7 +162,7 @@ describe('sidebar', () => {
 });
 
 describe('root views are tables', () => {
-  it('/projects lists active projects only, with workspace tags and a "+ new" row', async () => {
+  it('/projects lists active projects only, with workspace tags, saved views and a paged footer', async () => {
     const { calls } = renderAt('/projects', {
       workspaces: [workspace('w1', 'Tesis', 1)],
       projects: [project('p1', 'capitulo-1', { workspaceIds: ['w1'] }), project('p2', 'viejo', { archivedAt: NOW })],
@@ -171,8 +171,31 @@ describe('root views are tables', () => {
     expect(await within(table).findByRole('link', { name: 'capitulo-1' })).toBeInTheDocument();
     expect(within(table).queryByText('viejo')).not.toBeInTheDocument();
     expect(within(table).getByText('Tesis')).toBeInTheDocument();
-    expect(within(table).getAllByRole('button', { name: 'Nuevo proyecto' })).toHaveLength(1);
+    expect(screen.getByRole('tab', { name: /Todos/ })).toHaveAttribute('aria-selected', 'true');
+    expect(screen.getByText('0 de 1 fila seleccionada')).toBeInTheDocument();
+    expect(screen.getByText('Página 1 de 1')).toBeInTheDocument();
     expect(calls.some((c) => c.startsWith('GET /api/v1/projects?') && c.includes('status=active'))).toBe(true);
+  });
+
+  it('the "No workspace" view hides projects that belong to one', async () => {
+    const user = userEvent.setup();
+    renderAt('/projects', {
+      workspaces: [workspace('w1', 'Tesis', 1)],
+      projects: [project('p1', 'en-tesis', { workspaceIds: ['w1'] }), project('p2', 'suelto')],
+    });
+    const table = await screen.findByRole('table', { name: 'Proyectos' });
+    await within(table).findByRole('link', { name: 'en-tesis' });
+    await user.click(screen.getByRole('tab', { name: 'Sin workspace' }));
+    expect(within(table).queryByRole('link', { name: 'en-tesis' })).not.toBeInTheDocument();
+    expect(within(table).getByRole('link', { name: 'suelto' })).toBeInTheDocument();
+  });
+
+  it('an empty table explains itself and offers the first actions', async () => {
+    renderAt('/projects', { projects: [] });
+    const table = await screen.findByRole('table', { name: 'Proyectos' });
+    expect(await within(table).findByText('Aún no hay proyectos')).toBeInTheDocument();
+    expect(within(table).getByRole('button', { name: 'Crear el primer proyecto' })).toBeInTheDocument();
+    expect(within(table).getByRole('button', { name: 'Registrar una carpeta existente' })).toBeInTheDocument();
   });
 
   it('selecting rows swaps the toolbar for bulk actions', async () => {

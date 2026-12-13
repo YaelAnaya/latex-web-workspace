@@ -4,11 +4,13 @@ import { Popover } from 'radix-ui';
 import { useMemo, useState } from 'react';
 import { useTranslation } from 'react-i18next';
 import { Tooltip, TooltipContent, TooltipTrigger } from '@/components/ui/tooltip';
+import { useFilteredProjects } from '@/features/projects/api';
 import { useCreateWorkspace, useWorkspaces } from '@/features/workspaces/api';
 import type { Workspace } from '@/lib/api-contract';
 import { useErrorMessage } from '@/lib/use-error-message';
 import { cn } from '@/lib/utils';
 import { useShellStore } from '@/stores/shell-store';
+import { VIEW_FILTER_ID } from './ViewHeader';
 
 const SIDEBAR_WIDTH = { EXPANDED: 240, COLLAPSED: 52 } as const;
 
@@ -45,9 +47,9 @@ function LogoToggle({ collapsed, onToggle }: { collapsed: boolean; onToggle: () 
 
 function itemClass(collapsed: boolean, active = false) {
   return cn(
-    'relative flex h-9 w-full items-center gap-2.5 text-[13px] text-muted-foreground outline-none transition-colors duration-100 hover:bg-muted hover:text-foreground focus-visible:bg-muted focus-visible:text-foreground',
+    'relative flex h-8 w-full items-center gap-2.5 text-[13px] text-muted-foreground outline-none hover:bg-muted hover:text-foreground focus-visible:bg-muted focus-visible:text-foreground',
     collapsed ? 'justify-center px-0' : 'px-3',
-    active && 'bg-muted font-medium text-foreground before:absolute before:inset-y-0 before:left-0 before:w-0.5 before:bg-foreground',
+    active && 'bg-muted font-medium text-foreground',
   );
 }
 
@@ -61,15 +63,46 @@ function WithTooltip({ collapsed, label, children }: { collapsed: boolean; label
   );
 }
 
-function NavItem({ to, icon: Icon, label, collapsed }: { to: '/projects' | '/library' | '/archive' | '/trash' | '/config'; icon: LucideIcon; label: string; collapsed: boolean }) {
+function NavItem({ to, icon: Icon, label, collapsed, count }: { to: '/projects' | '/library' | '/archive' | '/trash' | '/config'; icon: LucideIcon; label: string; collapsed: boolean; count?: number }) {
   const active = useRouterState({ select: (s) => s.location.pathname === to || (to === '/projects' && /^\/projects\/[^/]+\/settings$/.test(s.location.pathname)) });
   return (
     <WithTooltip collapsed={collapsed} label={label}>
       <Link to={to} aria-current={active ? 'page' : undefined} className={itemClass(collapsed, active)}>
         <Icon aria-hidden strokeWidth={STROKE} className={ICON} />
-        <span className={cn('truncate', collapsed && 'sr-only')}>{label}</span>
+        <span className={cn('min-w-0 flex-1 truncate', collapsed && 'sr-only')}>{label}</span>
+        {!collapsed && count !== undefined && (
+          <span aria-hidden className="text-[11px] text-muted-foreground tabular-nums">
+            {count}
+          </span>
+        )}
       </Link>
     </WithTooltip>
+  );
+}
+
+/** Focuses the current view's search box (same as ⌘K). */
+function SearchButton({ collapsed }: { collapsed: boolean }) {
+  const { t } = useTranslation();
+  const focus = () => document.getElementById(VIEW_FILTER_ID)?.focus();
+  if (collapsed) {
+    return (
+      <WithTooltip collapsed label={t('shell.search')}>
+        <button type="button" onClick={focus} aria-label={t('shell.search')} className={itemClass(true)}>
+          <SearchIcon aria-hidden strokeWidth={STROKE} className={ICON} />
+        </button>
+      </WithTooltip>
+    );
+  }
+  return (
+    <div className="px-3 pb-1">
+      <button type="button" onClick={focus} className="flex h-8 w-full items-center gap-2 border border-border bg-background px-2 text-[13px] text-muted-foreground outline-none hover:text-foreground focus-visible:border-ring">
+        <SearchIcon aria-hidden strokeWidth={STROKE} className={ICON} />
+        <span className="flex-1 text-left">{t('shell.search')}</span>
+        <kbd aria-hidden className="border border-border px-1 font-sans text-[11px]">
+          ⌘K
+        </kbd>
+      </button>
+    </div>
   );
 }
 
@@ -274,6 +307,7 @@ function WorkspacesSection({ collapsed }: { collapsed: boolean }) {
  */
 export function Sidebar({ collapsed, instant, onToggle }: { collapsed: boolean; instant: boolean; onToggle: () => void }) {
   const { t } = useTranslation();
+  const activeProjects = useFilteredProjects('active');
   // Opening the creation row from the collapsed rail expands the sidebar first.
   const setCollapsed = (value: boolean) => value !== collapsed && onToggle();
   return (
@@ -284,16 +318,17 @@ export function Sidebar({ collapsed, instant, onToggle }: { collapsed: boolean; 
       style={{ width: collapsed ? SIDEBAR_WIDTH.COLLAPSED : SIDEBAR_WIDTH.EXPANDED }}
       className="flex h-full shrink-0 flex-col overflow-hidden border-r border-border bg-surface transition-[width] duration-200 ease-[cubic-bezier(0.23,1,0.32,1)] data-instant:transition-none motion-reduce:transition-none"
     >
-      <div className={cn('flex h-12 shrink-0 items-center gap-2.5 border-b border-border', collapsed ? 'justify-center' : 'px-3')}>
+      <div className={cn('flex h-12 shrink-0 items-center gap-2.5', collapsed ? 'justify-center' : 'px-3')}>
         <LogoToggle collapsed={collapsed} onToggle={onToggle} />
         {!collapsed && <span className="truncate text-[13px] font-semibold whitespace-nowrap">LaTeX Workspace</span>}
       </div>
-      <nav aria-label={t('shell.nav.main')} className="flex min-h-0 flex-1 flex-col overflow-x-hidden overflow-y-auto py-2" onDoubleClick={() => collapsed && setCollapsed(false)}>
-        <NavItem to="/projects" icon={FolderClosedIcon} label={t('shell.nav.projects')} collapsed={collapsed} />
+      <SearchButton collapsed={collapsed} />
+      <nav aria-label={t('shell.nav.main')} className="flex min-h-0 flex-1 flex-col overflow-x-hidden overflow-y-auto py-1" onDoubleClick={() => collapsed && setCollapsed(false)}>
+        <NavItem to="/projects" icon={FolderClosedIcon} label={t('shell.nav.projects')} collapsed={collapsed} count={activeProjects.data?.length} />
         <NavItem to="/library" icon={LibraryBigIcon} label={t('shell.nav.library')} collapsed={collapsed} />
         <WorkspacesSection collapsed={collapsed} />
       </nav>
-      <nav aria-label={t('shell.sidebar')} className="shrink-0 border-t border-border py-2">
+      <nav aria-label={t('shell.sidebar')} className="shrink-0 border-t border-border py-1">
         <NavItem to="/archive" icon={ArchiveIcon} label={t('shell.nav.archive')} collapsed={collapsed} />
         <NavItem to="/trash" icon={Trash2Icon} label={t('shell.nav.trash')} collapsed={collapsed} />
         <NavItem to="/config" icon={Settings2Icon} label={t('shell.nav.config')} collapsed={collapsed} />

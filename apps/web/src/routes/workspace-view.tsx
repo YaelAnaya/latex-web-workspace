@@ -2,7 +2,6 @@ import { getRouteApi, useNavigate } from '@tanstack/react-router';
 import { ChevronDownIcon, FolderInputIcon, FolderPlusIcon, PencilIcon, PlusIcon, Trash2Icon } from 'lucide-react';
 import { useMemo, useState } from 'react';
 import { useTranslation } from 'react-i18next';
-import { DataTableFooterButton } from '@/components/app/DataTable';
 import { ErrorState } from '@/components/app/QueryState';
 import {
   AlertDialog,
@@ -22,14 +21,16 @@ import { Input } from '@/components/ui/input';
 import { useFilteredProjects } from '@/features/projects/api';
 import { CreateProjectDialog } from '@/features/projects/components/CreateProjectDialog';
 import { ConfirmUnregister, ProjectBulkActions, ProjectsTable } from '@/features/projects/components/ProjectViews';
-import { useProjectTableState } from '@/features/projects/components/use-project-table';
-import { FilterInput, SelectionBar, SortMenu, toolbarButton, ViewHeader } from '@/features/shell/ViewHeader';
+import { ProjectTableFooter, ProjectTableToolbar } from '@/features/projects/components/ProjectTableChrome';
+import { useEmptyCopy, useProjectTableState, type ProjectTab } from '@/features/projects/components/use-project-table';
+import { toolbarButton, ViewHeader } from '@/features/shell/ViewHeader';
 import { useDeleteWorkspace, useRenameWorkspace, useWorkspace, useWorkspaceMembership } from '@/features/workspaces/api';
 import type { Project, Workspace } from '@/lib/api-contract';
 import { api } from '@/lib/api';
 import { useErrorMessage } from '@/lib/use-error-message';
 import { cn } from '@/lib/utils';
-import { EmptyRows } from './projects';
+
+const TABS: readonly ProjectTab[] = ['all', 'recent'];
 
 const route = getRouteApi('/app/shell/workspaces/$workspaceId');
 
@@ -180,7 +181,7 @@ export function WorkspaceViewPage() {
   const { workspaceId } = route.useParams();
   const workspace = useWorkspace(workspaceId);
   const projects = useFilteredProjects('active', workspaceId);
-  const table = useProjectTableState(projects.data, { key: 'lastOpened', dir: 'desc' });
+  const table = useProjectTableState(projects.data, { key: 'lastOpened', dir: 'desc' }, TABS);
   const [toDelete, setToDelete] = useState<Project[] | null>(null);
   const [adding, setAdding] = useState(false);
   const selected = table.rows.filter((p) => table.selection.has(p.id));
@@ -188,6 +189,28 @@ export function WorkspaceViewPage() {
   // A project created here joins this workspace before the editor opens.
   const joinOnCreate = (p: Project) =>
     api.typed.PUT('/api/v1/workspaces/{workspaceId}/projects/{projectId}', { params: { path: { workspaceId, projectId: p.id } } });
+
+  const empty = useEmptyCopy(table.total, table.query, {
+    title: t('views.workspace.empty'),
+    description: t('views.workspace.emptyDescription'),
+    actions: (
+      <>
+        <Button size="sm" onClick={() => setAdding(true)}>
+          <FolderPlusIcon data-icon="inline-start" />
+          {t('views.workspace.addExisting')}
+        </Button>
+        <CreateProjectDialog
+          onCreated={joinOnCreate}
+          trigger={
+            <Button size="sm" variant="outline">
+              <PlusIcon data-icon="inline-start" />
+              {t('views.workspace.createHere')}
+            </Button>
+          }
+        />
+      </>
+    ),
+  });
 
   if (workspace.isError) {
     return <ErrorState title={t('views.workspace.notFound')} error={workspace.error} onRetry={() => void workspace.refetch()} className="m-6" />;
@@ -211,61 +234,31 @@ export function WorkspaceViewPage() {
             </>
           )
         }
+        selecting={selected.length > 0}
         toolbar={
-          selected.length > 0 ? (
-            <SelectionBar count={selected.length} onClear={() => table.setSelection(new Set())}>
-              <ProjectBulkActions mode="workspace" workspaceId={workspaceId} selected={selected} onDone={() => table.setSelection(new Set())} onDelete={setToDelete} />
-            </SelectionBar>
-          ) : (
-            <>
-              <FilterInput value={table.query} onChange={table.setQuery} />
-              <SortMenu
-                value={table.sort}
-                onChange={table.setSort}
-                options={[
-                  { key: 'lastOpened', label: t('views.sortBy.lastOpened') },
-                  { key: 'name', label: t('views.sortBy.name') },
-                  { key: 'path', label: t('views.sortBy.path') },
-                ]}
-              />
-              <span className="ml-auto px-2.5 text-[12px] text-muted-foreground tabular-nums">{t('views.count', { count: table.rows.length })}</span>
-            </>
-          )
+          <ProjectTableToolbar
+            table={table}
+            tabs={TABS}
+            sortOptions={['lastOpened', 'name', 'path']}
+            onRefresh={() => void projects.refetch()}
+            refreshing={projects.isFetching}
+            bulkActions={<ProjectBulkActions mode="workspace" workspaceId={workspaceId} selected={selected} onDone={() => table.setSelection(new Set())} onDelete={setToDelete} />}
+          />
         }
       />
       <main id="main" tabIndex={-1} className="min-h-0 flex-1 overflow-auto">
         <ProjectsTable
           mode="workspace"
           workspaceId={workspaceId}
-          rows={table.rows}
+          rows={table.pageRows}
           loading={projects.isPending || workspace.isPending}
           selection={table.selection}
           onSelectionChange={table.setSelection}
           onDelete={setToDelete}
-          empty={
-            table.query ? (
-              <EmptyRows title={t('views.projects.noMatch', { query: table.query })} />
-            ) : (
-              <EmptyRows title={t('views.workspace.empty')} description={t('views.workspace.emptyDescription')} />
-            )
-          }
-          footer={
-            <div className="flex">
-              <DataTableFooterButton icon={FolderPlusIcon} onClick={() => setAdding(true)} className="w-auto pr-4">
-                {t('views.workspace.addProjects')}
-              </DataTableFooterButton>
-              <CreateProjectDialog
-                onCreated={joinOnCreate}
-                trigger={
-                  <DataTableFooterButton icon={PlusIcon} className="w-auto pl-4">
-                    {t('projects.newProject')}
-                  </DataTableFooterButton>
-                }
-              />
-            </div>
-          }
+          empty={empty}
         />
       </main>
+      <ProjectTableFooter table={table} />
       {ws && <AddProjectsDialog workspace={ws} open={adding} onOpenChange={setAdding} />}
       <ConfirmUnregister projects={toDelete} onClose={() => setToDelete(null)} />
     </div>

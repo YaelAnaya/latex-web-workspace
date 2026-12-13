@@ -27,6 +27,10 @@ Redesign, phase 1 (of 3): structure and visual base.
 ### Changed
 
 - Square UI: no rounded corners anywhere (status dots stay round).
+- **Ledger tables** (chosen from the round-2 prototypes): saved-view tabs with a count (All, Recent,
+  No workspace), bordered search focused with ⌘K or the sidebar "Search" button, sort and refresh;
+  32px rows with actions on hover; a footer with the selection count, rows per page and pagination;
+  empty tables show ghost rows, an explanation and the first actions.
 
 ## [0.2.0] - 2026-12-12
 

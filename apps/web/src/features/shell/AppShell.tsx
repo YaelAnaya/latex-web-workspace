@@ -2,6 +2,7 @@ import { Outlet } from '@tanstack/react-router';
 import { useEffect, useState } from 'react';
 import { useShellStore } from '@/stores/shell-store';
 import { Sidebar } from './Sidebar';
+import { VIEW_FILTER_ID } from './ViewHeader';
 
 /** Root views (projects, workspaces, library, archive, trash, settings): sidebar + content. */
 export function AppShell() {
@@ -11,10 +12,20 @@ export function AppShell() {
 
   useEffect(() => {
     const onKey = (e: KeyboardEvent) => {
-      if (!(e.metaKey || e.ctrlKey) || e.altKey || e.shiftKey || e.key.toLowerCase() !== 'b') return;
-      e.preventDefault();
-      setInstant(true);
-      toggle();
+      if (!(e.metaKey || e.ctrlKey) || e.altKey || e.shiftKey) return;
+      const key = e.key.toLowerCase();
+      if (key === 'b') {
+        e.preventDefault();
+        setInstant(true);
+        toggle();
+      } else if (key === 'k') {
+        // ⌘K: jump to the current view's search box.
+        const input = document.getElementById(VIEW_FILTER_ID);
+        if (input) {
+          e.preventDefault();
+          input.focus();
+        }
+      }
     };
     window.addEventListener('keydown', onKey);
     return () => window.removeEventListener('keydown', onKey);

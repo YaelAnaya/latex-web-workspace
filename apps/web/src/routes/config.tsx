@@ -8,7 +8,7 @@ import { useGitIdentity, useSetGitIdentity } from '@/features/git/api';
 import { IdentityDialog } from '@/features/git/components/IdentityDialog';
 import { AgentsSettings } from '@/features/integrations/components/AgentsSettings';
 import { useHealth } from '@/features/projects/api';
-import { FilterInput, ViewHeader } from '@/features/shell/ViewHeader';
+import { FilterInput, ViewHeader, ViewTabs } from '@/features/shell/ViewHeader';
 import { isLanguage, LANGUAGES } from '@/lib/i18n';
 import { useErrorMessage } from '@/lib/use-error-message';
 import { EDITOR_FONT_SIZE, THEMES, usePreferencesStore, type ThemePreference } from '@/stores/preferences-store';
@@ -160,7 +160,7 @@ export function ConfigPage() {
   ];
   const q = query.trim().toLowerCase();
   const visible = rows.filter((r) => !q || `${r.label} ${r.description}`.toLowerCase().includes(q));
-  const cell = 'h-12 border-r border-b border-border px-3 align-middle last:border-r-0';
+  const cell = 'h-11 border-b border-border/70 px-3 align-middle';
 
   return (
     <div className="flex h-full min-h-0 flex-col">
@@ -169,30 +169,31 @@ export function ConfigPage() {
         title={t('views.config.title')}
         toolbar={
           <>
+            <ViewTabs tabs={[{ id: 'all', label: t('views.tabs.all'), count: rows.length }]} value="all" onChange={() => undefined} />
+            <span className="truncate px-2 text-[12px] text-muted-foreground">{t('views.config.description')}</span>
             <FilterInput value={query} onChange={setQuery} placeholder={t('views.filter')} />
-            <span className="ml-auto truncate px-2.5 text-[12px] text-muted-foreground">{t('views.config.description')}</span>
           </>
         }
       />
       <main id="main" tabIndex={-1} className="min-h-0 flex-1 overflow-auto">
         <table aria-label={t('views.config.title')} className="w-full border-separate border-spacing-0 text-[13px]">
-          <thead className="sticky top-0 z-10 bg-surface text-left text-[12px] text-muted-foreground">
+          <thead className="sticky top-0 z-10 bg-background text-left text-[12px] text-muted-foreground">
             <tr>
-              <th scope="col" className={`${cell} h-9 w-[30%] font-normal`}>
+              <th scope="col" className={`${cell} h-8 w-[30%] border-border pl-4 font-normal`}>
                 {t('views.config.columns.setting')}
               </th>
-              <th scope="col" className={`${cell} h-9 w-[34%] font-normal`}>
+              <th scope="col" className={`${cell} h-8 w-[34%] border-border font-normal`}>
                 {t('views.config.columns.value')}
               </th>
-              <th scope="col" className={`${cell} h-9 font-normal`}>
+              <th scope="col" className={`${cell} h-8 border-border font-normal`}>
                 {t('views.config.columns.description')}
               </th>
             </tr>
           </thead>
           <tbody>
             {visible.map(({ id, icon: Icon, label, description, value }) => (
-              <tr key={id} className="hover:bg-muted/40">
-                <th scope="row" className={`${cell} text-left font-normal`}>
+              <tr key={id} className="hover:bg-surface">
+                <th scope="row" className={`${cell} pl-4 text-left font-normal`}>
                   <span className="flex items-center gap-2">
                     <Icon aria-hidden strokeWidth={1.5} className="size-4 shrink-0 text-muted-foreground" />
                     {label}

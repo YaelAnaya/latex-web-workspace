@@ -25,16 +25,18 @@ import { directoriesQueryOptions, useCreateProject } from '../api';
  * Server-side folder picker limited to the mounted workspace root
  * (`GET /api/v1/workspace/directories`). Never a native file dialog.
  */
-export function RegisterFolderDialog() {
+export function RegisterFolderDialog({ trigger }: { trigger?: React.ReactNode } = {}) {
   const { t } = useTranslation();
   const [open, setOpen] = useState(false);
   return (
     <Dialog open={open} onOpenChange={setOpen}>
       <DialogTrigger asChild>
-        <Button variant="outline">
-          <FolderOpenIcon data-icon="inline-start" />
-          {t('projects.openFolder')}
-        </Button>
+        {trigger ?? (
+          <Button variant="outline">
+            <FolderOpenIcon data-icon="inline-start" />
+            {t('projects.openFolder')}
+          </Button>
+        )}
       </DialogTrigger>
       <DialogContent className="sm:max-w-xl">{open && <FolderPicker onDone={() => setOpen(false)} />}</DialogContent>
     </Dialog>

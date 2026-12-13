@@ -1,15 +1,14 @@
-import { BookMarkedIcon, CalendarIcon, FolderClosedIcon, KeyRoundIcon, LibraryBigIcon, TagIcon, TypeIcon, UsersIcon } from 'lucide-react';
+import { LibraryBigIcon } from 'lucide-react';
 import { useState } from 'react';
 import { useTranslation } from 'react-i18next';
 import { DataTable } from '@/components/app/DataTable';
-import { FilterInput, ViewHeader } from '@/features/shell/ViewHeader';
-import { EmptyRows } from './projects';
+import { FilterInput, ViewHeader, ViewTabs } from '@/features/shell/ViewHeader';
 
 interface LibraryRow {
   key: string;
 }
 
-/** /library: the shared reference bank. Phase 2 fills it (import, edit, use in projects). */
+/** /library: the shared reference bank. Phase 2 fills it (import, edit, inspector, use in projects). */
 export function LibraryPage() {
   const { t } = useTranslation();
   const [query, setQuery] = useState('');
@@ -21,8 +20,8 @@ export function LibraryPage() {
         title={t('views.library.title')}
         toolbar={
           <>
+            <ViewTabs tabs={[{ id: 'all', label: t('views.tabs.allReferences'), count: 0 }]} value="all" onChange={() => undefined} />
             <FilterInput value={query} onChange={setQuery} />
-            <span className="ml-auto truncate px-2.5 text-[12px] text-muted-foreground">{t('views.library.description')}</span>
           </>
         }
       />
@@ -33,19 +32,14 @@ export function LibraryPage() {
           getRowId={(r) => r.key}
           getRowLabel={(r) => r.key}
           columns={[
-            { id: 'key', header: c('key'), icon: KeyRoundIcon, className: 'w-44', cell: (r) => r.key },
-            { id: 'type', header: c('type'), icon: TagIcon, className: 'w-28', cell: () => null },
-            { id: 'authors', header: c('authors'), icon: UsersIcon, className: 'w-[22%]', cell: () => null },
-            { id: 'year', header: c('year'), icon: CalendarIcon, className: 'w-20', cell: () => null },
-            { id: 'title', header: c('title'), icon: TypeIcon, cell: () => null },
-            { id: 'projects', header: c('projects'), icon: FolderClosedIcon, className: 'w-40', cell: () => null },
+            { id: 'key', header: c('key'), className: 'w-44', cell: (r) => r.key },
+            { id: 'title', header: c('title'), cell: () => null },
+            { id: 'authors', header: c('authors'), className: 'w-[22%]', cell: () => null },
+            { id: 'year', header: c('year'), className: 'w-16', align: 'right', cell: () => null },
+            { id: 'type', header: c('type'), className: 'w-24', cell: () => null },
+            { id: 'projects', header: c('projects'), className: 'w-28', align: 'right', cell: () => null },
           ]}
-          empty={
-            <div className="flex flex-col items-center gap-2">
-              <BookMarkedIcon aria-hidden strokeWidth={1.5} className="size-5 text-muted-foreground" />
-              <EmptyRows title={t('views.library.empty')} description={t('views.library.emptyDescription')} />
-            </div>
-          }
+          empty={{ title: t('views.library.empty'), description: t('views.library.emptyDescription') }}
         />
       </main>
     </div>
