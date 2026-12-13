@@ -1,0 +1,69 @@
+# Changelog
+
+All notable changes to LaTeX Web Workspace. The format follows
+[Keep a Changelog](https://keepachangelog.com/en/1.1.0/); versions follow
+[Semantic Versioning](https://semver.org/).
+
+Personal, non-commercial project. The only supported target is Chrome on macOS (arm64).
+
+## [0.2.0] - 2026-12-12
+
+First version: the MVP of [docs/PRD.md](docs/PRD.md) (FR-01 to FR-19), built from the specs in
+`docs/`.
+
+### Added
+
+- **Projects and files (FR-01):** create from a template or register an existing folder under the
+  mounted workspace; lazy file tree, tabs, save all, external-change detection; renaming with
+  unsaved buffers offers "Save and rename".
+- **Editor (FR-02):** CodeMirror 6 for `.tex`, `.bib` and UTF-8 text, LaTeX/BibTeX highlighting,
+  search and replace; CRLF, BOM and Unicode preserved byte for byte.
+- **Language server (FR-03 to FR-05, FR-10):** TexLab 5.26 supervised by the API for trusted
+  projects: completion with lazily resolved details, hover, go to definition, references, outline.
+- **Builds and diagnostics (FR-06, FR-09):** isolated worker with no network running `latexmk`
+  (`pdflatex`, `xelatex`, `lualatex`), manual and debounced automatic builds, cancellation of the
+  whole process tree, last good PDF kept on failure, LaTeX log and LSP diagnostics.
+- **PDF and SyncTeX (FR-07, FR-08):** pdf.js viewer with virtualized pages, zoom and search;
+  forward and inverse sync, refused when the buffer and the PDF disagree.
+- **Bibliography (FR-11):** virtualized `.bib` listing and search, new entries without
+  reserializing the file, `\cite` insertion.
+- **Recovery (FR-12):** drafts on the server and in IndexedDB (written at least every second while
+  typing), writer lease per project, session restore; a restore never overwrites silently.
+- **Equation and table builders (FR-13, FR-15):** MathLive and a table grid, each inserted as one
+  undoable change.
+- **Local Git (FR-14):** init, status, diff, stage/unstage, commit with an explicit identity,
+  history; no remotes and no destructive operations (ADR-0005).
+- **API (FR-16):** versioned REST `/api/v1` with an OpenAPI contract checked in CI, WebSocket
+  events with reconciliation, problem+json errors, cursor pagination.
+- **CLI (FR-17):** `latexws` for instance control, projects, files, builds, PDF, diagnostics, Git,
+  proposals and profiles, with `--json` and stable exit codes.
+- **MCP (FR-18):** `latexws-mcp` over stdio with 14 tools behind `--allow-*` flags; agent patches
+  need human approval and expire in a background sweep.
+- **Docker (FR-19):** Compose stack (nginx proxy on loopback, API, worker without network) and
+  `scripts/docker-smoke.sh`, an end-to-end smoke test run in CI.
+- **Backup and restore:** `latexws instance backup [--include-workspace]` (online SQLite copy) and
+  `latexws instance restore` (validated, keeps a pre-restore copy); upgrade and rollback steps in
+  the README.
+- Performance targets NFR-01 to NFR-04 measured and met ([docs/PERFORMANCE.md](docs/PERFORMANCE.md)).
+
+### Changed
+
+- **No authentication (ADR-0006):** access codes, tokens and sessions were removed. Safety comes
+  from publishing only the web proxy on `127.0.0.1` and exact Host/Origin checks.
+- PDFs are fetched by byte range: page 1 of a 20 MB PDF needs about 0.6 MB.
+- End-to-end tests and CI run only on Chromium, matching the Chrome-on-macOS scope.
+
+### Fixed
+
+- A pending recovery draft from another editor generation is never replaced implicitly.
+- File operations from a browser that does not hold the writer lease are refused.
+- Worker image and CI install `cm-super`: T1 documents no longer fall back to blurry, unsearchable
+  bitmap fonts.
+- nginx serves `.mjs` as JavaScript, so the pdf.js worker starts in the Docker stack.
+
+### Security
+
+- Hardened reserved paths, request limits and the CLI install directory (the Compose file is never
+  taken from the working directory); Git hooks, filters and external tools are neutralized.
+
+[0.2.0]: https://github.com/YaelAnaya/latex-web-workspace/commits/main

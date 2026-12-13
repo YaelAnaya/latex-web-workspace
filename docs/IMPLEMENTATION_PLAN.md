@@ -77,8 +77,8 @@ Each issue contains objective, minimal implementation and verifiable gate. Creat
 | M10-04 | Build tools/diagnostics/read-only Git | no exec/trust/remote, real agent smoke |
 | M11-01 | E2E, security abuse suite, accessibility | all FR matrix, no critical defects |
 | M11-02 | Performance/quotas, platform matrix | PRD p95 targets measured, misses documented |
-| M11-03 | Backup/restore/upgrade, images/packages, docs | clean install + restore drafts, license/SBOM scan |
-| M11-04 | User evaluation/release candidate | 5–8 users, acceptance and release notes |
+| M11-03 | Backup/restore/upgrade, images/packages, docs | clean install + restore drafts, license/SBOM scan (done: `latexws instance backup/restore`, README upgrade steps; license/SBOM out of scope for a personal project) |
+| M11-04 | User evaluation/release candidate | 5–8 users, acceptance and release notes (done: CHANGELOG.md; user study out of scope for a personal project) |
 
 ## 3. Traceability
 

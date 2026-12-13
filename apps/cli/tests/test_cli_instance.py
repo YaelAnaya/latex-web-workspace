@@ -24,6 +24,13 @@ if args[:2] == ["compose", "version"]:
         sys.exit(1)
     print("2.99.0")
     sys.exit(0)
+if "ps" in args and os.environ.get("FAKE_PS_EMPTY"):
+    print("[]")
+    sys.exit(0)
+if "run" in args and "backup" in args and not os.environ.get("FAKE_DOCKER_EXIT"):
+    host = args[args.index("-v") + 1].rsplit(":", 1)[0]
+    with open(os.path.join(host, "latexws.sqlite"), "wb") as db:
+        db.write(b"SQLite format 3\\0fake")
 if "ps" in args:
     print(json.dumps([
         {{"Service": "api", "State": "running", "Health": "healthy", "Status": "Up 1 minute"}},
@@ -396,3 +403,114 @@ def test_status_reports_containers_and_api(
     init(cli, workspace, install_dir, "--web-port", "1025")  # nothing listens
     dead = cli.run("instance", "status", "--json")
     assert dead.exit_code == 8 and json.loads(dead.stdout)["api"]["reachable"] is False
+
+
+# -- backup / restore ------------------------------------------------------------------------
+
+
+def test_backup_runs_the_api_backup_into_a_new_private_directory(
+    cli: Cli, docker: Docker, install_dir: Path, workspace: Path, tmp_path: Path
+) -> None:
+    init(cli, workspace, install_dir)
+    (workspace / "paper").mkdir()
+    (workspace / "paper" / "main.tex").write_text("\\documentclass{article}")
+    (workspace / "paper" / "link.tex").symlink_to("/etc/hosts")
+    dest = tmp_path / "backups"
+    dest.mkdir(mode=0o755)
+
+    result = cli.run("instance", "backup", "--to", str(dest), "--json")
+    assert result.exit_code == 0, result.stderr
+    out = json.loads(result.stdout)
+    target = Path(out["backupDir"])
+    assert target.parent == dest.resolve() and target.name.startswith("default-")
+    assert stat.S_IMODE(target.stat().st_mode) == 0o700
+    assert stat.S_IMODE(dest.stat().st_mode) == 0o755  # an existing parent keeps its mode
+    assert sorted(out["files"]) == ["latexws.sqlite", "manifest.json"]
+    manifest = json.loads((target / "manifest.json").read_text())
+    assert manifest["format"] == 1 and manifest["database"] == "latexws.sqlite"
+    assert manifest["workspace"] is None and manifest["instance"] == "default"
+    (call,) = docker.compose_calls("run")
+    argv = call["argv"]
+    assert argv[argv.index("run") :] == [
+        "run", "--rm", "--no-deps", "-T", "-v", f"{target}:/backup",
+        "api", "backup", "--output", "/backup/latexws.sqlite",
+    ]  # fmt: skip
+    assert argv[1:3] == ["--project-name", "latexws"]
+
+    full = cli.run("instance", "backup", "--to", str(dest), "--include-workspace", "--json")
+    assert full.exit_code == 0, full.stderr
+    out = json.loads(full.stdout)
+    target = Path(out["backupDir"])
+    assert out["manifest"]["workspace"] == "workspace.tar.gz"
+    assert out["manifest"]["workspaceFiles"] == 1
+    import tarfile
+
+    with tarfile.open(target / "workspace.tar.gz") as tar:
+        members = {m.name: m for m in tar.getmembers()}
+    assert set(members) == {"paper", "paper/main.tex", "paper/link.tex"}
+    assert members["paper/link.tex"].issym()  # stored as a link, never followed
+
+
+def test_backup_failure_leaves_nothing_behind(
+    cli: Cli,
+    docker: Docker,
+    install_dir: Path,
+    workspace: Path,
+    tmp_path: Path,
+    monkeypatch: pytest.MonkeyPatch,
+) -> None:
+    init(cli, workspace, install_dir)
+    monkeypatch.setenv("FAKE_DOCKER_EXIT", "1")
+    dest = tmp_path / "backups"
+    failed = cli.run("instance", "backup", "--to", str(dest))
+    assert failed.exit_code == 8 and "database backup failed" in failed.stderr
+    assert list(dest.iterdir()) == []
+    colon = tmp_path / "a:b"
+    refused = cli.run("instance", "backup", "--to", str(colon))
+    assert refused.exit_code == 2 and "':'" in refused.stderr
+
+
+def _backup_dir(tmp_path: Path, *, archive: bool = False) -> Path:
+    directory = tmp_path / "saved backup"
+    directory.mkdir()
+    (directory / "latexws.sqlite").write_bytes(b"SQLite format 3\0")
+    if archive:
+        (directory / "workspace.tar.gz").write_bytes(b"x")
+    return directory
+
+
+def test_restore_refuses_while_running_and_asks_first(
+    cli: Cli,
+    docker: Docker,
+    install_dir: Path,
+    workspace: Path,
+    tmp_path: Path,
+    monkeypatch: pytest.MonkeyPatch,
+) -> None:
+    init(cli, workspace, install_dir)
+    missing = cli.run("instance", "restore", str(tmp_path), "--yes")
+    assert missing.exit_code == 4 and "latexws.sqlite" in missing.stderr
+    source = _backup_dir(tmp_path, archive=True)
+    running = cli.run("instance", "restore", str(source), "--yes")
+    assert running.exit_code == 5 and "instance down" in running.stderr
+    assert not docker.compose_calls("run")
+
+    monkeypatch.setenv("FAKE_PS_EMPTY", "1")
+    declined = cli.run("instance", "restore", str(source), input="n\n")
+    assert declined.exit_code == 1 and not docker.compose_calls("run")
+    unattended = cli.run("instance", "restore", str(source))
+    assert unattended.exit_code == 2 and not docker.compose_calls("run")
+
+    ok = cli.run("instance", "restore", str(source), "--yes", "--no-color")
+    assert ok.exit_code == 0, ok.stderr
+    assert "instance up" in ok.stdout and "tar -xzf" in ok.stdout  # sources are never extracted
+    (call,) = docker.compose_calls("run")
+    argv = call["argv"]
+    assert argv[argv.index("run") :] == [
+        "run", "--rm", "--no-deps", "-T", "-v", f"{source.resolve()}:/backup:ro",
+        "api", "restore", "--input", "/backup/latexws.sqlite",
+    ]  # fmt: skip
+
+    monkeypatch.setenv("FAKE_DOCKER_EXIT", "1")
+    failed = cli.run("instance", "restore", str(source), "--yes")
+    assert failed.exit_code == 1 and "was not replaced" in failed.stderr

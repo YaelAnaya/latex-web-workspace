@@ -259,6 +259,18 @@ def _backup(settings: Settings, output: Path) -> int:
     return 0
 
 
+def _restore(settings: Settings, source: Path) -> int:
+    from .infrastructure.db.backup import RestoreError, restore_database
+
+    try:
+        result = restore_database(source, settings.database_path)
+    except (FileNotFoundError, RestoreError) as exc:
+        log.error("restore failed", extra={"error": str(exc)})
+        return 1
+    log.info("database restored", extra=result)
+    return 0
+
+
 def cli(argv: Sequence[str] | None = None) -> int:
     from .infrastructure.logging import configure_logging
 
@@ -270,6 +282,10 @@ def cli(argv: Sequence[str] | None = None) -> int:
     sub.add_parser("migrate", help="apply database migrations and exit")
     backup = sub.add_parser("backup", help="online SQLite backup via the sqlite3 backup API")
     backup.add_argument("--output", type=Path, required=True)
+    restore = sub.add_parser(
+        "restore", help="replace the database with a backup (the instance must be stopped)"
+    )
+    restore.add_argument("--input", type=Path, required=True)
     args = parser.parse_args(argv)
 
     settings = Settings()
@@ -279,6 +295,8 @@ def cli(argv: Sequence[str] | None = None) -> int:
         return _migrate(settings)
     if command == "backup":
         return _backup(settings, args.output)
+    if command == "restore":
+        return _restore(settings, args.input)
     return _serve(settings, getattr(args, "host", None), getattr(args, "port", None))
 
 

@@ -2,8 +2,9 @@
 # End-to-end smoke test of the Docker Compose stack (no authentication: ADR-0006).
 #
 # Builds and starts the stack as an isolated Compose project, drives it ONLY through the web proxy
-# on 127.0.0.1, checks the local access guard, a real build to PDF, the failing build diagnostics
-# and the isolation of the containers, prints a summary table and exits non-zero on any failure.
+# on 127.0.0.1, checks the local access guard, a real build to PDF, the failing build diagnostics,
+# the isolation of the containers and a backup/restore round trip, prints a summary table and
+# exits non-zero on any failure.
 #
 # Usage:   scripts/docker-smoke.sh
 # Needs:   docker (Compose v2), curl, python3 (standard library only). No TeX Live on the host.
@@ -625,5 +626,57 @@ if texlab_out=$(dc exec -T api texlab --version 2>&1); then
 else
   fail "texlab --version works in the api image" "$(printf '%s' "$texlab_out" | head -c 200)"
 fi
+
+# ---------------------------------------------------------------------------------------------
+# 9. Backup and restore (the same `compose run` calls as `latexws instance backup/restore`)
+# ---------------------------------------------------------------------------------------------
+project_names() { # -> sorted displayName list of $BODY's items, comma separated
+  python3 -I -c '
+import json, sys
+print(",".join(sorted(p["displayName"] for p in json.load(open(sys.argv[1]))["items"])))
+' "$BODY" 2>/dev/null || true
+}
+
+BK_DIR="$TMP/backup"
+mkdir -p "$BK_DIR"
+chmod 777 "$BK_DIR" # the API container writes as uid 10001
+api GET /api/v1/projects
+NAMES_BEFORE=$(project_names)
+if dc run --rm --no-deps -T -v "$BK_DIR:/backup" api backup --output /backup/latexws.sqlite >&2 \
+  && [ -s "$BK_DIR/latexws.sqlite" ]; then
+  pass "online backup while the stack runs" "$(wc -c <"$BK_DIR/latexws.sqlite" | tr -d ' ') bytes"
+else
+  fail "online backup while the stack runs" "no latexws.sqlite written"
+fi
+
+mkdir -p "$WS_DIR/after-backup"
+printf '\\documentclass{article}\\begin{document}x\\end{document}\n' >"$WS_DIR/after-backup/main.tex"
+chmod -R a+rwX "$WS_DIR/after-backup"
+api POST /api/v1/projects '{"rootRelativePath":"after-backup","displayName":"after-backup"}'
+expect_eq "register a project after the backup" 201 "$HTTP_CODE"
+
+dc stop web api >&2 2>&1 || true
+printf 'not a database' >"$BK_DIR/garbage.sqlite"
+if dc run --rm --no-deps -T -v "$BK_DIR:/backup:ro" api restore --input /backup/garbage.sqlite >/dev/null 2>&1; then
+  fail "restore rejects a corrupt backup" "exit 0"
+else
+  pass "restore rejects a corrupt backup"
+fi
+if dc run --rm --no-deps -T -v "$BK_DIR:/backup:ro" api restore --input /backup/latexws.sqlite >&2; then
+  pass "restore the backup with the API stopped"
+else
+  fail "restore the backup with the API stopped" "non-zero exit"
+fi
+if dc up -d --wait --wait-timeout 120 >&2; then
+  pass "stack healthy again after restore"
+else
+  fail "stack healthy again after restore"
+fi
+api GET /api/v1/projects
+expect_eq "restored registry equals the backup (later project gone)" "$NAMES_BEFORE" "$(project_names)"
+expect_eq "pre-restore copy kept in the state volume" KEPT "$(py_in api '
+import glob
+print("KEPT" if glob.glob("/state/latexws.sqlite.pre-restore-*") else "MISSING")
+')"
 
 # Done: the cleanup trap prints the summary and sets the exit status.

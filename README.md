@@ -18,9 +18,9 @@ This is the first complete version. What has actually been run:
 
 | Verified | How |
 |---|---|
-| Python suites: API 485, worker 136, CLI 146, Python client 32, MCP 45 (844 in one `uv run pytest`) | real API in-process, real worker, real `git`, real TeX Live for the build tests; no mocked HTTP |
+| Python suites: API 556, worker 139, CLI 159, Python client 34, MCP 53 (941 in one `uv run pytest`) | real API in-process, real worker, real `git`, real TeX Live for the build tests; no mocked HTTP |
 | Web: typecheck, lint, Vitest, production build | `pnpm -r typecheck`, `pnpm -r lint`, `pnpm -r test`, `pnpm --filter @latexws/web build` |
-| Docker stack | built and smoke-tested without authentication ([ADR-0006](docs/adr/ADR-0006-local-no-auth.md)) with OrbStack on macOS arm64 on 2026-12-11 ([ADR-0003](docs/adr/ADR-0003-docker.md) §4.1): health, SPA, Origin/Host/Fetch-Metadata guard, WebSocket Origin checks, build to PDF, worker without network, read-only roots. Automated by `scripts/docker-smoke.sh`, which also runs in CI (`docker` job) |
+| Docker stack | built and smoke-tested without authentication ([ADR-0006](docs/adr/ADR-0006-local-no-auth.md)) with OrbStack on macOS arm64 on 2026-12-11 ([ADR-0003](docs/adr/ADR-0003-docker.md) §4.1): health, SPA, Origin/Host/Fetch-Metadata guard, WebSocket Origin checks, build to PDF, worker without network, read-only roots, backup and restore round trip. Automated by `scripts/docker-smoke.sh`, which also runs in CI (`docker` job) |
 | Browser E2E | Playwright suite in [`tests/e2e`](tests/e2e/README.md) |
 | Performance (PRD §4 NFR-01–04, build times) | measured on one Mac with `pnpm --filter @latexws/e2e perf`; targets, results and method in [docs/PERFORMANCE.md](docs/PERFORMANCE.md) |
 
@@ -121,6 +121,55 @@ images or the proxy; it needs only Docker, curl and python3. To drive
 Compose by hand instead, copy the block in [docs/env.example.md](docs/env.example.md) to `.env` at
 the repository root, run `docker compose up -d --build` and open `http://127.0.0.1:8080`. Only the
 web proxy is published, and only on `127.0.0.1`; never change that (see Security model).
+
+## Backup, restore and upgrade
+
+What lives where:
+
+| Data | Location | Backed up by |
+|---|---|---|
+| Your `.tex`/`.bib`/image sources | `WORKSPACE_DIR` on the host | Time Machine, Git, or `--include-workspace` |
+| Projects registry, sessions, **unsaved drafts**, build history, settings | SQLite in the `state` volume | `latexws instance backup` |
+| PDFs and build artifacts | `artifacts` volume | not backed up: build again |
+
+```bash
+uv run latexws instance backup                       # ~/latexws-backups/default-<UTC time>/
+uv run latexws instance backup --include-workspace   # also workspace.tar.gz of your sources
+```
+
+The backup is a consistent online copy (sqlite3 backup API), so the stack can keep running. Each
+backup is a new `0700` directory with `latexws.sqlite`, `manifest.json` and, optionally,
+`workspace.tar.gz` (symlinks stored as links, never followed). `--to DIR` picks another parent.
+
+Restore needs the stack stopped:
+
+```bash
+uv run latexws instance down --yes
+uv run latexws instance restore ~/latexws-backups/default-20261212T220000Z
+uv run latexws instance up
+```
+
+`restore` validates the file first (SQLite integrity check, a schema revision this release knows)
+and only then swaps it in; the replaced database stays in the `state` volume as
+`latexws.sqlite.pre-restore-<UTC time>`. It refuses a backup made by a newer release. It never
+extracts `workspace.tar.gz` over your sources; it prints the `tar` command to extract it into an
+empty directory instead.
+
+**Upgrade.** Back up, update the code, rebuild. Database migrations run when the API starts.
+
+```bash
+uv run latexws instance backup --include-workspace
+git pull && uv sync --all-packages
+uv run latexws instance up                           # rebuilds the images; migrations run on start
+```
+
+To roll back, check out the previous commit, then `instance down`, `instance restore <the backup
+taken before upgrading>` and `instance up`: an older release cannot open a database already
+migrated forward.
+
+With the development stack (`scripts/dev.py`), the database is `.data/state/latexws.sqlite`; use
+`uv run latexws-api backup --output ~/latexws-dev.sqlite` and, with the stack stopped,
+`uv run latexws-api restore --input ~/latexws-dev.sqlite`.
 
 ## Development quickstart
 
@@ -234,8 +283,11 @@ configuration. The design assumes a **personal installation with trusted project
   the project are never returned, and completion items that name an outside file are dropped, but
   items without a location cannot be attributed, so their labels can leak. Treat a trusted project
   as able to read what the API user can read.
-- **Equation builder.** MathLive behavior (virtual keyboard, IME) has unit tests in jsdom only and
-  needs a manual check in Chrome; a screen-reader pass with measured contrast is still open.
+- **Equation builder.** MathLive's own virtual keyboard is disabled (the dialog's palette replaces
+  it). Typing, dead keys and IME composition are covered by Chromium E2E tests; the IME is driven
+  through the DevTools protocol, not a physical keyboard.
+- **Screen readers.** axe checks (including color contrast) run in E2E, but there has been no
+  VoiceOver pass.
 - **`.env.example` is missing.** It could not be written in the environment this was built in; the
   content is in [docs/env.example.md](docs/env.example.md).
 - **Single process, single writer.** The event ring is in memory and reset on restart;
@@ -256,7 +308,8 @@ Specification: [PRD](docs/PRD.md) · [TRD](docs/TRD.md) · [App Flow](docs/APP_F
 [DDL](docs/schema.sql) · [Implementation Plan](docs/IMPLEMENTATION_PLAN.md)
 
 Operations and clients: [CLI and MCP](docs/CLI_MCP.md) · [MCP client registration](docs/MCP_CLIENTS.md) ·
-[Docker Deployment](docs/DOCKER_DEPLOYMENT.md) · [`.env` example](docs/env.example.md)
+[Docker Deployment](docs/DOCKER_DEPLOYMENT.md) · [`.env` example](docs/env.example.md) ·
+[Performance](docs/PERFORMANCE.md) · [Changelog](CHANGELOG.md)
 
 Architecture decisions:
 

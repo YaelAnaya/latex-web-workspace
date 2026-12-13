@@ -9,7 +9,7 @@ from api_helpers import REPO_ROOT
 from sqlalchemy import inspect
 
 from latex_api.infrastructure.db import migrate
-from latex_api.infrastructure.db.backup import backup_database
+from latex_api.infrastructure.db.backup import RestoreError, backup_database, restore_database
 from latex_api.infrastructure.db.engine import create_sqlite_engine
 from latex_api.infrastructure.db.tables import metadata
 
@@ -117,6 +117,85 @@ def test_backup_uses_consistent_copy(engine, tmp_path: Path) -> None:
     assert copy.execute("PRAGMA integrity_check").fetchone() == ("ok",)
     with pytest.raises(FileExistsError):
         backup_database(tmp_path / "db.sqlite", out)
+
+
+def _setting(path: Path, key: str) -> tuple | None:
+    conn = sqlite3.connect(path)
+    try:
+        return conn.execute("SELECT value_json FROM app_setting WHERE key=?", (key,)).fetchone()
+    finally:
+        conn.close()
+
+
+def test_restore_replaces_database_and_keeps_previous(engine, tmp_path: Path) -> None:
+    live = tmp_path / "db.sqlite"
+    migrate.upgrade(engine)
+    with engine.begin() as conn:
+        conn.exec_driver_sql(
+            "INSERT INTO app_setting(key, value_json, updated_at) VALUES ('a', '\"old\"', 'now')"
+        )
+    backup = backup_database(live, tmp_path / "backups" / "b.sqlite")
+    with engine.begin() as conn:
+        conn.exec_driver_sql("UPDATE app_setting SET value_json='\"new\"' WHERE key='a'")
+    engine.dispose()  # the instance is stopped; the WAL may still hold the last write
+
+    result = restore_database(backup, live)
+
+    assert result["revision"] == HEAD
+    assert _setting(live, "a") == ('"old"',)
+    assert not live.with_name(live.name + "-wal").exists()
+    previous = Path(result["previous"])
+    assert previous.name.startswith("db.sqlite.pre-restore-")
+    assert _setting(previous, "a") == ('"new"',)  # the WAL write was kept in the safety copy
+    assert oct(live.stat().st_mode & 0o777) == "0o600"
+    # the next start applies pending migrations as usual
+    eng = create_sqlite_engine(live)
+    try:
+        migrate.upgrade(eng)
+        assert migrate.current_revision(eng) == HEAD
+    finally:
+        eng.dispose()
+
+
+def test_restore_into_empty_state(tmp_path: Path, engine) -> None:
+    migrate.upgrade(engine)
+    engine.dispose()
+    backup = backup_database(tmp_path / "db.sqlite", tmp_path / "b.sqlite")
+    result = restore_database(backup, tmp_path / "fresh" / "latexws.sqlite")
+    assert result["previous"] is None
+    assert (tmp_path / "fresh" / "latexws.sqlite").is_file()
+
+
+def test_restore_rejects_invalid_backups_without_touching_the_database(
+    engine, tmp_path: Path
+) -> None:
+    live = tmp_path / "db.sqlite"
+    migrate.upgrade(engine)
+    engine.dispose()
+    before = live.read_bytes()
+
+    garbage = tmp_path / "garbage.sqlite"
+    garbage.write_bytes(b"not a database at all" * 100)
+    with pytest.raises(RestoreError, match="not a valid SQLite database"):
+        restore_database(garbage, live)
+
+    foreign = tmp_path / "foreign.sqlite"
+    sqlite3.connect(foreign).execute("CREATE TABLE t(x)").connection.close()
+    with pytest.raises(RestoreError, match="no schema revision"):
+        restore_database(foreign, live)
+
+    newer = backup_database(live, tmp_path / "newer.sqlite")
+    conn = sqlite3.connect(newer)
+    conn.execute("UPDATE alembic_version SET version_num='9999_future'")
+    conn.commit()
+    conn.close()
+    with pytest.raises(RestoreError, match="unknown to this version"):
+        restore_database(newer, live)
+
+    with pytest.raises(FileNotFoundError):
+        restore_database(tmp_path / "missing.sqlite", live)
+    assert live.read_bytes() == before
+    assert not list(tmp_path.glob("db.sqlite.pre-restore-*"))
 
 
 # -- 0001 → 0002: principals and login codes go away (ADR-0006) ------------------------------

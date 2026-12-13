@@ -157,6 +157,45 @@ test.describe('equation builder (FR-13)', () => {
     expect(await editorText(page)).toBe(original);
     await expectClean(page, INTRO);
   });
+
+  test('dead keys and IME composition (Spanish Mac keyboard) reach the formula; the stock virtual keyboard never opens', async ({ page }) => {
+    const { project } = await fixtureProject('thesis', { trusted: true });
+    await openWorkspace(page, project.id);
+    await openFile(page, INTRO);
+    await placeOnBlankLine(page);
+    const dialog = await openBuilder(page, 'Equation…');
+    const field = mathField(dialog);
+    const advanced = dialog.getByLabel('Formula LaTeX (advanced)');
+    await expect(field).toBeFocused();
+    const cdp = await page.context().newCDPSession(page);
+
+    // ´ then a on a Spanish layout: keydown "Dead", a composition showing ´, then the composed á.
+    await cdp.send('Input.dispatchKeyEvent', { type: 'keyDown', key: 'Dead', code: 'Quote', windowsVirtualKeyCode: 222 });
+    await cdp.send('Input.imeSetComposition', { text: '´', selectionStart: 1, selectionEnd: 1 });
+    await cdp.send('Input.dispatchKeyEvent', { type: 'keyUp', key: 'Dead', code: 'Quote', windowsVirtualKeyCode: 222 });
+    await cdp.send('Input.dispatchKeyEvent', { type: 'keyDown', key: 'á', code: 'KeyA', windowsVirtualKeyCode: 65 });
+    await cdp.send('Input.insertText', { text: 'á' });
+    await cdp.send('Input.dispatchKeyEvent', { type: 'keyUp', key: 'a', code: 'KeyA', windowsVirtualKeyCode: 65 });
+    await page.keyboard.type('=2');
+    await expect(advanced).toHaveValue('á=2');
+
+    // A composition abandoned with Escape leaves nothing behind and typing continues normally.
+    await cdp.send('Input.imeSetComposition', { text: 'ˆ', selectionStart: 1, selectionEnd: 1 });
+    await cdp.send('Input.imeSetComposition', { text: '', selectionStart: 0, selectionEnd: 0 });
+    await page.keyboard.insertText('ñ');
+    await page.keyboard.type('+1');
+    await expect(advanced).toHaveValue('á=2ñ+1');
+
+    // Back and forth between the advanced source and the visual field.
+    await advanced.fill('\\alpha');
+    await field.click({ delay: 80 });
+    await page.keyboard.type('+x');
+    await expect(advanced).toHaveValue('\\alpha+x');
+
+    // The palette replaces MathLive's keyboard (which would mount outside the dialog's focus trap).
+    expect(await page.evaluate(() => (window as { mathVirtualKeyboard?: { visible: boolean } }).mathVirtualKeyboard?.visible ?? false)).toBe(false);
+    await expect(page.locator('.ML__keyboard')).toHaveCount(0);
+  });
 });
 
 test.describe('table builder (FR-15)', () => {

@@ -9,6 +9,7 @@ The application has a single API. `latexws` is the human/automatable CLI, `latex
 | Command | Behavior |
 |---|---|
 | `instance init / up / down / status` | Docker Compose host (`init` records the workspace and install dirs, creates no secret); confirmation when stopping; never `down -v` by default |
+| `instance backup / restore` | `backup`: online SQLite copy (+ `--include-workspace` tar.gz) into a new private directory; `restore`: stack must be stopped, validates integrity and schema revision, keeps a pre-restore copy, never extracts sources |
 | `doctor` | API, worker, TeX, TexLab, Git, mounts and version |
 | `project list / create / open / info / trust` | register/create in shared root, trust only explicit human |
 | `file list / read / write / mkdir / rename / delete` | relative paths; write `--if-match` or `--create`, confirm delete |
