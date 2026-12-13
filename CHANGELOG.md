@@ -6,6 +6,28 @@ All notable changes to LaTeX Web Workspace. The format follows
 
 Personal, non-commercial project. The only supported target is Chrome on macOS (arm64).
 
+## [Unreleased]
+
+Redesign, phase 1 (of 3): structure and visual base.
+
+### Added
+
+- **Workspaces:** named groups of projects; a project can belong to several. Create them from the
+  sidebar `[+]`; rename, delete (the projects stay) and add or remove projects from their table.
+- **Archive and Trash:** archiving hides a project from the lists (it still opens); the trash is
+  reversible, and deleting from it only unregisters the project (files stay on disk).
+- **Collapsible sidebar** on every root view, with the collapse trigger hidden in the logo (⌘B);
+  it lists up to N workspaces (configurable) and groups the rest under "N more" with a search.
+- **Every root view is a table:** Projects, a workspace, Library (filled in phase 2), Archive,
+  Trash and Settings (`/config`; `/settings` redirects), with row numbers, selection and bulk
+  actions, filter, sort and a "+ New" row.
+- API: `GET /projects?status=&workspace=`, `PUT /projects/{id}/archive|trash`, `/workspaces`
+  CRUD and membership; migration `0003_workspaces`.
+
+### Changed
+
+- Square UI: no rounded corners anywhere (status dots stay round).
+
 ## [0.2.0] - 2026-12-12
 
 First version: the MVP of [docs/PRD.md](docs/PRD.md) (FR-01 to FR-19), built from the specs in

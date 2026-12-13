@@ -22,12 +22,15 @@ async function expectNoSeriousViolations(page: Page, label: string): Promise<voi
 }
 
 test.describe('a11y', () => {
-  test('settings (agents / MCP panel) has no serious or critical axe violations', async ({ page }) => {
+  test('settings table and the agents (MCP) dialog have no serious or critical axe violations', async ({ page }) => {
     await fixtureProject('thesis');
-    await page.goto('/settings');
-    await expect(page.getByText('Agents (MCP)', { exact: true })).toBeVisible();
-    await expect(page.getByTestId('mcp-command')).toBeVisible();
-    await expectNoSeriousViolations(page, '/settings');
+    await page.goto('/settings'); // redirects to /config
+    const table = page.getByRole('table', { name: 'Settings' });
+    await expect(table.getByRole('rowheader', { name: 'Agents (MCP)' })).toBeVisible();
+    await expectNoSeriousViolations(page, '/config');
+    await table.getByRole('row', { name: /Agents \(MCP\)/ }).getByRole('button', { name: 'Configure' }).click();
+    await expect(page.getByRole('dialog', { name: 'Agents (MCP)' }).getByTestId('mcp-command')).toBeVisible();
+    await expectNoSeriousViolations(page, '/config agents dialog');
   });
 
   test('project list has no serious or critical axe violations', async ({ page }) => {

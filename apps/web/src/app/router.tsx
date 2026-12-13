@@ -8,7 +8,8 @@ import {
   redirect,
   type RouterHistory,
 } from '@tanstack/react-router';
-import { projectQueryOptions, projectsQueryOptions } from '@/features/projects/api';
+import { projectQueryOptions } from '@/features/projects/api';
+import { AppShell } from '@/features/shell/AppShell';
 import { NotFound, RootErrorBoundary, RootLayout } from '@/routes/root';
 import { AppLayout } from '@/routes/app-layout';
 import { ProjectsPage } from '@/routes/projects';
@@ -40,14 +41,64 @@ const appRoute = createRoute({
   component: AppLayout,
 });
 
-export const projectsRoute = createRoute({
+/** Root views share the sidebar shell; the editor (below) is full screen. */
+const shellRoute = createRoute({
   getParentRoute: () => appRoute,
+  id: 'shell',
+  component: AppShell,
+});
+
+export const projectsRoute = createRoute({
+  getParentRoute: () => shellRoute,
   path: '/projects',
-  loader: ({ context }) => {
-    // Prefetch without blocking: the page renders its own loading/error states.
-    void context.queryClient.prefetchQuery(projectsQueryOptions(context.api));
-  },
   component: ProjectsPage,
+});
+
+export const workspaceViewRoute = createRoute({
+  getParentRoute: () => shellRoute,
+  path: '/workspaces/$workspaceId',
+  component: lazyRouteComponent(() => import('@/routes/workspace-view'), 'WorkspaceViewPage'),
+});
+
+export const libraryRoute = createRoute({
+  getParentRoute: () => shellRoute,
+  path: '/library',
+  component: lazyRouteComponent(() => import('@/routes/library'), 'LibraryPage'),
+});
+
+export const archiveRoute = createRoute({
+  getParentRoute: () => shellRoute,
+  path: '/archive',
+  component: lazyRouteComponent(() => import('@/routes/lifecycle-views'), 'ArchivePage'),
+});
+
+export const trashRoute = createRoute({
+  getParentRoute: () => shellRoute,
+  path: '/trash',
+  component: lazyRouteComponent(() => import('@/routes/lifecycle-views'), 'TrashPage'),
+});
+
+export const configRoute = createRoute({
+  getParentRoute: () => shellRoute,
+  path: '/config',
+  component: lazyRouteComponent(() => import('@/routes/config'), 'ConfigPage'),
+});
+
+/** Old address of the settings page. */
+const settingsRedirectRoute = createRoute({
+  getParentRoute: () => appRoute,
+  path: '/settings',
+  beforeLoad: () => {
+    throw redirect({ to: '/config' });
+  },
+});
+
+export const projectSettingsRoute = createRoute({
+  getParentRoute: () => shellRoute,
+  path: '/projects/$projectId/settings',
+  loader: ({ context, params }) => context.queryClient.ensureQueryData(projectQueryOptions(params.projectId, context.api)),
+  pendingComponent: RoutePending,
+  component: lazyRouteComponent(() => import('@/routes/project-settings'), 'ProjectSettingsPage'),
 });
 
 export const workspaceRoute = createRoute({
@@ -59,23 +110,13 @@ export const workspaceRoute = createRoute({
   component: lazyRouteComponent(() => import('@/routes/workspace'), 'WorkspacePage'),
 });
 
-export const projectSettingsRoute = createRoute({
-  getParentRoute: () => appRoute,
-  path: '/projects/$projectId/settings',
-  loader: ({ context, params }) => context.queryClient.ensureQueryData(projectQueryOptions(params.projectId, context.api)),
-  pendingComponent: RoutePending,
-  component: lazyRouteComponent(() => import('@/routes/project-settings'), 'ProjectSettingsPage'),
-});
-
-export const settingsRoute = createRoute({
-  getParentRoute: () => appRoute,
-  path: '/settings',
-  component: lazyRouteComponent(() => import('@/routes/settings'), 'SettingsPage'),
-});
-
 export const routeTree = rootRoute.addChildren([
   indexRoute,
-  appRoute.addChildren([projectsRoute, workspaceRoute, projectSettingsRoute, settingsRoute]),
+  appRoute.addChildren([
+    shellRoute.addChildren([projectsRoute, workspaceViewRoute, libraryRoute, archiveRoute, trashRoute, configRoute, projectSettingsRoute]),
+    workspaceRoute,
+    settingsRedirectRoute,
+  ]),
 ]);
 
 export function createAppRouter(context: RouterContext, history?: RouterHistory) {

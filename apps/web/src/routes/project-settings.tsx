@@ -3,7 +3,9 @@ import { getRouteApi } from '@tanstack/react-router';
 import { ShieldAlertIcon } from 'lucide-react';
 import { useId, useState } from 'react';
 import { useTranslation } from 'react-i18next';
-import { PageHeader } from '@/components/app/PageHeader';
+import { Link } from '@tanstack/react-router';
+import { CogIcon } from 'lucide-react';
+import { ViewHeader } from '@/features/shell/ViewHeader';
 import {
   AlertDialog,
   AlertDialogAction,
@@ -25,7 +27,7 @@ import { parseBounded, SETTINGS_LIMITS, settingsPatch, toDraft, type SettingsDra
 import { ENGINES, type Engine, type Project } from '@/lib/api-contract';
 import { useErrorMessage } from '@/lib/use-error-message';
 
-const route = getRouteApi('/app/projects/$projectId/settings');
+const route = getRouteApi('/app/shell/projects/$projectId/settings');
 
 /** Root, engine, auto build/save, debounce, timeout and trust (FR-06, UX brief §2 Settings). */
 export function ProjectSettingsPage() {
@@ -34,9 +36,20 @@ export function ProjectSettingsPage() {
   const { data: project } = useSuspenseQuery(projectQueryOptions(projectId));
 
   return (
-    <div className="flex min-h-full flex-col bg-surface">
-      <PageHeader title={`${t('settings.projectTitle')} · ${project.displayName}`} back={{ to: '/projects/$projectId', projectId }} />
-      <main id="main" tabIndex={-1} className="mx-auto flex w-full max-w-2xl flex-col gap-8 px-6 py-8">
+    <div className="flex h-full min-h-0 flex-col bg-surface">
+      <ViewHeader
+        icon={CogIcon}
+        parents={[
+          <Link key="projects" to="/projects" className="hover:text-foreground hover:underline">
+            {t('views.projects.title')}
+          </Link>,
+          <Link key="project" to="/projects/$projectId" params={{ projectId }} className="hover:text-foreground hover:underline">
+            {project.displayName}
+          </Link>,
+        ]}
+        title={t('settings.projectTitle')}
+      />
+      <main id="main" tabIndex={-1} className="mx-auto flex w-full max-w-2xl min-h-0 flex-1 flex-col gap-8 overflow-y-auto px-6 py-8">
         {/* Keyed: a saved (or externally changed) settings object resets the draft. */}
         <BuildSettingsForm key={JSON.stringify(project.settings)} project={project} />
         <TrustSection project={project} />

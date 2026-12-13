@@ -47,13 +47,13 @@ export function ActivityRail({
                   selected && 'bg-muted text-foreground',
                 )}
               >
-                {selected && <span aria-hidden className="absolute top-1.5 bottom-1.5 -left-1 w-0.5 rounded-full bg-primary" />}
+                {selected && <span aria-hidden className="absolute top-1.5 bottom-1.5 -left-1 w-0.5 bg-primary" />}
                 <Icon aria-hidden className="size-[18px]" />
                 {badge > 0 && (
                   <span
                     aria-hidden
                     data-testid={`activity-badge-${id}`}
-                    className="absolute -top-0.5 -right-0.5 grid min-w-4 place-items-center rounded-full bg-primary px-1 text-[10px] leading-4 font-semibold text-primary-foreground tabular-nums"
+                    className="absolute -top-0.5 -right-0.5 grid min-w-4 place-items-center bg-primary px-1 text-[10px] leading-4 font-semibold text-primary-foreground tabular-nums"
                   >
                     {badge > 99 ? '99+' : badge}
                   </span>

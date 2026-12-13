@@ -34,7 +34,7 @@ export const editorTheme = EditorView.theme({
   '.cm-matchingBracket': {
     backgroundColor: 'transparent',
     outline: '1px solid var(--primary)',
-    borderRadius: '2px',
+    borderRadius: '0',
   },
   '.cm-nonmatchingBracket': { outline: '1px solid var(--error)', backgroundColor: 'transparent' },
   '.cm-searchMatch': { backgroundColor: 'var(--editor-search-match)', outline: '1px solid var(--warning)' },
@@ -46,7 +46,7 @@ export const editorTheme = EditorView.theme({
   '.cm-panel.cm-search input, .cm-panel.cm-search button': { fontSize: '12px' },
   '.cm-textfield': {
     border: '1px solid var(--input)',
-    borderRadius: '4px',
+    borderRadius: '0',
     backgroundColor: 'var(--background)',
     color: 'var(--foreground)',
     padding: '2px 6px',
@@ -55,14 +55,14 @@ export const editorTheme = EditorView.theme({
     backgroundImage: 'none',
     backgroundColor: 'var(--muted)',
     border: '1px solid var(--border)',
-    borderRadius: '4px',
+    borderRadius: '0',
     color: 'var(--foreground)',
   },
   '.cm-tooltip': {
     backgroundColor: 'var(--popover)',
     color: 'var(--popover-foreground)',
     border: '1px solid var(--border)',
-    borderRadius: '6px',
+    borderRadius: '0',
   },
   '.cm-tooltip-autocomplete > ul > li[aria-selected]': {
     backgroundColor: 'var(--primary)',

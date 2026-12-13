@@ -7,7 +7,13 @@ export const queryKeys = {
   projects: {
     all: () => ['projects'] as const,
     list: () => ['projects', 'list'] as const,
+    /** Filtered lists share the `list()` prefix, so invalidating `list()` refreshes them all. */
+    filtered: (status: string, workspaceId: string | null) => ['projects', 'list', status, workspaceId] as const,
     detail: (projectId: string) => ['projects', projectId] as const,
+  },
+  workspaces: {
+    all: () => ['workspaces'] as const,
+    detail: (workspaceId: string) => ['workspaces', workspaceId] as const,
   },
   directories: (parent: string) => ['workspace', 'directories', parent] as const,
   gitIdentity: () => ['git', 'identity'] as const,

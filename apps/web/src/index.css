@@ -41,7 +41,9 @@
   --destructive: var(--error);
   --input: #d4d4d8;
   --ring: var(--primary);
-  --radius: 0.375rem; /* 6px controls; dialogs use rounded-xl ≈ 8px */
+  /* Square UI (redesign): every rounded-* utility derives from this token. Status dots and
+     avatars keep rounded-full because they are indicators, not surfaces. */
+  --radius: 0rem;
 
   /* Editor syntax tokens (code-specific, §3) */
   --code-command: #1d4ed8;
@@ -132,6 +134,7 @@
   --color-pdf-page: var(--pdf-page);
   --color-pdf-canvas: var(--pdf-canvas);
 
+  --radius-xs: calc(var(--radius) * 0.5);
   --radius-sm: calc(var(--radius) * 0.67);
   --radius-md: var(--radius);
   --radius-lg: var(--radius);

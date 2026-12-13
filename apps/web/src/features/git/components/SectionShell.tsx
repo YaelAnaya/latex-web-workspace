@@ -30,7 +30,7 @@ export function SectionShell({ title, count, defaultOpen = true, actions, childr
           <Chevron aria-hidden className="size-4 shrink-0" />
           <span className="truncate">{title}</span>
           {count !== undefined && (
-            <span className="ml-1 rounded-full bg-muted px-1.5 text-[11px] font-medium tabular-nums text-foreground">{count}</span>
+            <span className="ml-1 bg-muted px-1.5 text-[11px] font-medium tabular-nums text-foreground">{count}</span>
           )}
         </button>
         {actions}

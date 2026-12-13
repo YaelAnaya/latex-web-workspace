@@ -17,6 +17,11 @@ export type Project = Schemas['Project'];
 export type ProjectSettings = Schemas['ProjectSettings'];
 export type ProjectSettingsPatch = Schemas['ProjectSettingsPatch'];
 export type ProjectList = Schemas['ProjectList'];
+export type Workspace = Schemas['Workspace'];
+export type WorkspaceList = Schemas['WorkspaceList'];
+
+export const PROJECT_STATUSES = { ALL: 'all', ACTIVE: 'active', ARCHIVED: 'archived', TRASHED: 'trashed' } as const;
+export type ProjectStatus = (typeof PROJECT_STATUSES)[keyof typeof PROJECT_STATUSES];
 /** `template: 'minimal'` creates; omitting it registers an existing folder. */
 export type CreateProjectRequest = Schemas['ProjectCreateRequest'];
 export type WorkspaceDirectory = Schemas['WorkspaceDirectory'];

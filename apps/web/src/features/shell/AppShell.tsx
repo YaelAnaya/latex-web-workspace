@@ -1,0 +1,38 @@
+import { Outlet } from '@tanstack/react-router';
+import { useEffect, useState } from 'react';
+import { useShellStore } from '@/stores/shell-store';
+import { Sidebar } from './Sidebar';
+
+/** Root views (projects, workspaces, library, archive, trash, settings): sidebar + content. */
+export function AppShell() {
+  const collapsed = useShellStore((s) => s.sidebarCollapsed);
+  const toggle = useShellStore((s) => s.toggleSidebar);
+  const [instant, setInstant] = useState(false);
+
+  useEffect(() => {
+    const onKey = (e: KeyboardEvent) => {
+      if (!(e.metaKey || e.ctrlKey) || e.altKey || e.shiftKey || e.key.toLowerCase() !== 'b') return;
+      e.preventDefault();
+      setInstant(true);
+      toggle();
+    };
+    window.addEventListener('keydown', onKey);
+    return () => window.removeEventListener('keydown', onKey);
+  }, [toggle]);
+
+  return (
+    <div className="flex h-full bg-background">
+      <Sidebar
+        collapsed={collapsed}
+        instant={instant}
+        onToggle={() => {
+          setInstant(false);
+          toggle();
+        }}
+      />
+      <div className="flex min-w-0 flex-1 flex-col">
+        <Outlet />
+      </div>
+    </div>
+  );
+}

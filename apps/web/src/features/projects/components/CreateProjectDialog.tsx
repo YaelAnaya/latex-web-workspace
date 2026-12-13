@@ -17,29 +17,39 @@ import {
 import { Field, FieldDescription, FieldError, FieldGroup, FieldLabel } from '@/components/ui/field';
 import { Input } from '@/components/ui/input';
 import { Spinner } from '@/components/ui/spinner';
+import type { Project } from '@/lib/api-contract';
 import { isValidRelativePath, slugify } from '@/lib/paths';
 import { useCreateProject } from '../api';
 
-export function CreateProjectDialog() {
+export interface CreateProjectDialogProps {
+  /** Custom trigger (e.g. the "+ New project" table row); defaults to the primary button. */
+  trigger?: React.ReactNode;
+  /** Runs after creation and before navigating (e.g. add the project to the open workspace). */
+  onCreated?: (project: Project) => unknown;
+}
+
+export function CreateProjectDialog({ trigger, onCreated }: CreateProjectDialogProps = {}) {
   const { t } = useTranslation();
   const [open, setOpen] = useState(false);
   return (
     <Dialog open={open} onOpenChange={setOpen}>
       <DialogTrigger asChild>
-        <Button>
-          <PlusIcon data-icon="inline-start" />
-          {t('projects.newProject')}
-        </Button>
+        {trigger ?? (
+          <Button>
+            <PlusIcon data-icon="inline-start" />
+            {t('projects.newProject')}
+          </Button>
+        )}
       </DialogTrigger>
       <DialogContent>
         {/* Remount on open so the form starts clean (key-based reset). */}
-        {open && <CreateProjectForm onDone={() => setOpen(false)} />}
+        {open && <CreateProjectForm onDone={() => setOpen(false)} onCreated={onCreated} />}
       </DialogContent>
     </Dialog>
   );
 }
 
-function CreateProjectForm({ onDone }: { onDone: () => void }) {
+function CreateProjectForm({ onDone, onCreated }: { onDone: () => void; onCreated?: CreateProjectDialogProps['onCreated'] }) {
   const { t } = useTranslation();
   const navigate = useNavigate();
   const errorMessage = useErrorMessage();
@@ -59,9 +69,13 @@ function CreateProjectForm({ onDone }: { onDone: () => void }) {
     create.mutate(
       { displayName: name.trim(), rootRelativePath: effectivePath.trim(), template: 'minimal' },
       {
-        onSuccess: (project) => {
-          onDone();
-          void navigate({ to: '/projects/$projectId', params: { projectId: project.id } });
+        onSuccess: async (project) => {
+          try {
+            await onCreated?.(project);
+          } finally {
+            onDone();
+            void navigate({ to: '/projects/$projectId', params: { projectId: project.id } });
+          }
         },
       },
     );

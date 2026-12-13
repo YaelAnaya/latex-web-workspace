@@ -1,7 +1,7 @@
 import type { ApiClient } from '@latexws/api-client';
 import { infiniteQueryOptions, queryOptions, useMutation, useQuery, useQueryClient } from '@tanstack/react-query';
 import { api, projectPath } from '@/lib/api';
-import type { CreateProjectRequest, FileEntry, FileManifest, FileRenameRequest, ProjectList, ProjectSettingsPatch } from '@/lib/api-contract';
+import type { CreateProjectRequest, FileEntry, FileManifest, FileRenameRequest, Project, ProjectList, ProjectSettingsPatch, ProjectStatus } from '@/lib/api-contract';
 import { queryKeys } from '@/lib/query-keys';
 
 /* ---------- wired: health, projects, directories ---------- */
@@ -42,6 +42,62 @@ export function projectsQueryOptions(client: ApiClient = api) {
 }
 
 export const useProjects = () => useQuery(projectsQueryOptions());
+
+/** Root views: one lifecycle status, optionally one workspace; most recently opened first. */
+export function filteredProjectsQueryOptions(status: ProjectStatus, workspaceId: string | null = null) {
+  return queryOptions({
+    queryKey: queryKeys.projects.filtered(status, workspaceId),
+    queryFn: async ({ signal }) => {
+      const items: Project[] = [];
+      let cursor: string | null | undefined;
+      do {
+        const query: { limit: number; status: ProjectStatus; cursor?: string; workspace?: string } = { limit: 200, status };
+        if (cursor) query.cursor = cursor;
+        if (workspaceId) query.workspace = workspaceId;
+        const { data } = await api.typed.GET('/api/v1/projects', { params: { query }, signal });
+        items.push(...data!.items);
+        cursor = data!.nextCursor;
+      } while (cursor);
+      return items.sort((a, b) => b.lastOpenedAt.localeCompare(a.lastOpenedAt));
+    },
+  });
+}
+
+export const useFilteredProjects = (status: ProjectStatus, workspaceId: string | null = null) =>
+  useQuery(filteredProjectsQueryOptions(status, workspaceId));
+
+/** Archive/trash several projects; each change is one request (audited server-side). */
+export function useProjectLifecycle() {
+  const queryClient = useQueryClient();
+  return useMutation({
+    mutationFn: async ({ projectIds, change, value }: { projectIds: string[]; change: 'archive' | 'trash'; value: boolean }) => {
+      for (const projectId of projectIds) {
+        const params = { params: { path: { projectId } } };
+        if (change === 'archive') await api.typed.PUT('/api/v1/projects/{projectId}/archive', { ...params, body: { archived: value } });
+        else await api.typed.PUT('/api/v1/projects/{projectId}/trash', { ...params, body: { trashed: value } });
+      }
+    },
+    onSettled: () => {
+      void queryClient.invalidateQueries({ queryKey: queryKeys.projects.all() });
+      void queryClient.invalidateQueries({ queryKey: queryKeys.workspaces.all() });
+    },
+  });
+}
+
+/** "Delete permanently" from the trash: unregisters only, files stay on disk. */
+export function useUnregisterProjects() {
+  const queryClient = useQueryClient();
+  return useMutation({
+    mutationFn: async (projectIds: string[]) => {
+      for (const projectId of projectIds) await api.typed.DELETE('/api/v1/projects/{projectId}', { params: { path: { projectId } } });
+    },
+    onSettled: () => {
+      void queryClient.invalidateQueries({ queryKey: queryKeys.projects.all() });
+      void queryClient.invalidateQueries({ queryKey: queryKeys.workspaces.all() });
+      void queryClient.invalidateQueries({ queryKey: ['workspace', 'directories'] });
+    },
+  });
+}
 
 export function projectQueryOptions(projectId: string, client: ApiClient = api) {
   return queryOptions({
