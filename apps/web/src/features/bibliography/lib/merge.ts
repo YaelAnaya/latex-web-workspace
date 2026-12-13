@@ -11,6 +11,8 @@ export interface BibRecord {
   author: string | null;
   title: string | null;
   year: string | null;
+  /** Journal / booktitle / publisher / school. Only known for live buffer parses (the server index does not carry it yet). */
+  venue?: string | null;
   path: string;
   range: Span;
   keyRange: Span;
@@ -47,6 +49,9 @@ export interface MergedBibliography {
 
 const collator = new Intl.Collator('en', { numeric: true, sensitivity: 'base' });
 
+/** Where a work appeared, in order of preference. */
+const VENUE_FIELDS = ['journal', 'journaltitle', 'booktitle', 'publisher', 'school', 'institution'] as const;
+
 export function recordsFromParse(path: string, result: ParseResult): BibRecord[] {
   return result.entries.map((entry) => {
     const plain = (name: string) => entry.fields.find((f) => f.name === name)?.plain || null;
@@ -56,6 +61,7 @@ export function recordsFromParse(path: string, result: ParseResult): BibRecord[]
       author: plain('author'),
       title: plain('title'),
       year: plain('year') ?? plain('date'),
+      venue: VENUE_FIELDS.map(plain).find(Boolean) ?? null,
       path,
       range: entry.range,
       keyRange: entry.keyRange,

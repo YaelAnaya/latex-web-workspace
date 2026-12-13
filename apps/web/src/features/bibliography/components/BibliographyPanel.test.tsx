@@ -44,6 +44,9 @@ const REFS = `% Fixture bibliography: keep comments and unknown fields intact.
 }
 `;
 const MAIN = '\\documentclass{article}\n\\usepackage[numbers]{natbib}\n\\begin{document}\nHello world.\n\\end{document}\n';
+/** Cites doe2020 twice (one inside a multi-key command) and knuth1984 never; `extra1` once. */
+const CITING =
+  '\\documentclass{article}\n\\usepackage{natbib}\n\\begin{document}\nAs shown by \\citep{doe2020}, and \\citet[p.~2]{extra1,doe2020}.\n% \\cite{knuth1984}\n\\end{document}\n';
 
 const documents: Record<string, string> = { 'refs.bib': REFS, 'main.tex': MAIN, 'extra.bib': '@misc{extra1, title={Extra}}\n' };
 
@@ -118,7 +121,13 @@ describe('BibliographyPanel', () => {
   it('lists and searches entries by key, author, title and year', async () => {
     const panel = renderPanel();
     const list = panel.getByRole('list', { name: 'Entradas de la bibliografía' });
-    expect(within(list).getAllByRole('listitem')).toHaveLength(3);
+    expect(within(list).getAllByRole('listitem')).toHaveLength(3); // group headers are not list items
+    const knuth = within(list).getByText('knuth1984').closest('li')!;
+    expect(knuth).toHaveTextContent('[3]'); // sorted by key: doe2020, extra1, knuth1984
+    expect(knuth).toHaveTextContent('Donald E. Knuth (1984).');
+    expect(within(knuth).getByText('The TeXbook', { selector: 'i' })).toBeInTheDocument();
+    const doe = within(list).getByText('doe2020').closest('li')!;
+    expect(doe).toHaveTextContent('Jane Doe & Juan Pérez (2020). Métodos de prueba. Journal of Fixtures.');
     const user = userEvent.setup();
     const search = panel.getByRole('searchbox', { name: 'Buscar referencias' });
     await user.type(search, 'pérez 2020');
@@ -176,40 +185,131 @@ describe('BibliographyPanel', () => {
     await waitFor(() => expect(panel.getByText('newkey')).toBeInTheDocument());
   });
 
-  it('inserts a citation at the cursor of the active .tex buffer with the suggested command first', async () => {
+  it('inserts citep / citet from the hover actions at the cursor of the active .tex buffer', async () => {
     session.open({ path: 'main.tex', text: MAIN, diskHash: 'm'.repeat(64) });
     const at = MAIN.indexOf('Hello');
     act(() => view.dispatch({ selection: { anchor: at + 5 } }));
     const panel = renderPanel();
     const user = userEvent.setup();
-    await user.click(panel.getByRole('button', { name: 'Insertar cita de knuth1984' }));
-    const items = await screen.findAllByRole('menuitem');
-    expect(items.map((i) => i.textContent)).toEqual(['\\citepsugerido', '\\citetsugerido', '\\citesugerido', '\\parencite', '\\autocite']);
-    await user.click(items[0]!);
+    const knuth = within(panel.getByText('knuth1984').closest('li')!);
+    await user.click(knuth.getByRole('button', { name: 'Insertar \\citep{knuth1984}' }));
     expect(session.getText('main.tex')).toBe(MAIN.slice(0, at + 5) + '\\citep{knuth1984}' + MAIN.slice(at + 5));
     expect(transactions).toBe(1);
+    expect(panel.getByRole('status')).toHaveTextContent('Insertado \\citep{knuth1984}');
+    await user.click(knuth.getByRole('button', { name: 'Insertar \\citet{knuth1984}' }));
+    expect(session.getText('main.tex')).toContain('\\citep{knuth1984}\\citet{knuth1984}');
+    expect(transactions).toBe(2);
   });
 
-  it('disables citation insertion when the active buffer is not LaTeX', () => {
+  it('inserts the default cite command when the row itself is clicked', async () => {
+    session.open({ path: 'main.tex', text: MAIN, diskHash: 'm'.repeat(64) });
+    const at = MAIN.indexOf('Hello');
+    act(() => view.dispatch({ selection: { anchor: at } }));
+    const panel = renderPanel();
+    await userEvent.setup().click(within(panel.getByText('doe2020').closest('li')!).getAllByRole('button')[0]!);
+    expect(session.getText('main.tex')).toBe(MAIN.slice(0, at) + '\\cite{doe2020}' + MAIN.slice(at));
+  });
+
+  it('offers the biblatex pair instead when biblatex is loaded', () => {
+    const biblatex = '\\documentclass{article}\n\\usepackage{biblatex}\n\\begin{document}\nx\n\\end{document}\n';
+    session.open({ path: 'main.tex', text: biblatex, diskHash: 'b'.repeat(64) });
+    const panel = renderPanel();
+    const knuth = within(panel.getByText('knuth1984').closest('li')!);
+    expect(knuth.getByRole('button', { name: 'Insertar \\autocite{knuth1984}' })).toBeInTheDocument();
+    expect(knuth.getByRole('button', { name: 'Insertar \\parencite{knuth1984}' })).toBeInTheDocument();
+    expect(knuth.queryByRole('button', { name: 'Insertar \\citep{knuth1984}' })).not.toBeInTheDocument();
+  });
+
+  it('disables the hover actions when the active buffer is not LaTeX and reports it on a row click', async () => {
     session.open({ path: 'refs.bib', text: REFS, diskHash: 'r'.repeat(64) });
     const panel = renderPanel();
-    expect(panel.getByRole('button', { name: 'Insertar cita de knuth1984' })).toBeDisabled();
+    const knuth = within(panel.getByText('knuth1984').closest('li')!);
+    expect(knuth.getByRole('button', { name: 'Insertar \\citep{knuth1984}' })).toBeDisabled();
+    expect(knuth.getByRole('button', { name: 'Insertar \\citet{knuth1984}' })).toBeDisabled();
     expect(panel.getByText(/Abre un archivo \.tex/)).toBeInTheDocument();
+    await userEvent.setup().click(knuth.getAllByRole('button')[0]!);
+    expect(panel.getByRole('status')).toHaveTextContent('Activa un archivo .tex');
   });
 
   it('opens an entry in the editor and selects its range', async () => {
     const panel = renderPanel();
     const user = userEvent.setup();
     const list = panel.getByRole('list', { name: 'Entradas de la bibliografía' });
-    await user.click(within(list).getByText('doe2020'));
+    await user.click(within(within(list).getByText('doe2020').closest('li')!).getByRole('button', { name: 'Abrir en el editor' }));
     await waitFor(() => expect(session.getActivePath()).toBe('refs.bib'));
     const { from, to } = view.state.selection.main;
     expect(view.state.doc.sliceString(from, to)).toMatch(/^@article\{doe2020,[\s\S]*\}$/);
   });
 
+  describe('groups and usage in the active document', () => {
+    // Group headers are aria-hidden (a list may only own list items): find them by their marker.
+    const headings = (panel: ReturnType<typeof renderPanel>) => Array.from(panel.getByRole('list', { name: 'Entradas de la bibliografía' }).querySelectorAll('[data-kind="header"]'), (h) => h.textContent);
+
+    it('without a LaTeX document everything is in "Resto" and nothing is in use', () => {
+      const panel = renderPanel();
+      expect(headings(panel)).toEqual(['Resto3']);
+      expect(panel.queryByText(/\d×/)).not.toBeInTheDocument();
+    });
+
+    it('puts the keys cited in the active document under "En este archivo" with their usage count', () => {
+      session.open({ path: 'cited.tex', text: CITING, diskHash: 'c'.repeat(64) });
+      const panel = renderPanel();
+      expect(headings(panel)).toEqual(['En este archivo2', 'Resto1']);
+      const list = panel.getByRole('list', { name: 'Entradas de la bibliografía' });
+      const order = within(list)
+        .getAllByRole('listitem')
+        .map((li) => li.textContent);
+      expect(order).toHaveLength(3);
+      expect(order[0]).toContain('[1]');
+      expect(order[0]).toContain('doe2020');
+      expect(order[0]).toContain('2×'); // \citep{doe2020} and \citet[..]{extra1,doe2020}
+      expect(order[1]).toContain('extra1');
+      expect(order[1]).toContain('1×');
+      expect(order[2]).toContain('[3]');
+      expect(order[2]).toContain('knuth1984'); // only cited in a comment
+      expect(order[2]).not.toMatch(/\d×/);
+    });
+
+    it('filters by usage: "En uso" and "Sin usar", combined with the search', async () => {
+      session.open({ path: 'cited.tex', text: CITING, diskHash: 'c'.repeat(64) });
+      const panel = renderPanel();
+      const user = userEvent.setup();
+      const group = panel.getByRole('radiogroup', { name: 'Filtrar referencias' });
+      expect(within(group).getByRole('radio', { name: 'Todas' })).toBeChecked();
+
+      await user.click(within(group).getByRole('radio', { name: 'En uso' }));
+      expect(within(group).getByRole('radio', { name: 'En uso' })).toBeChecked();
+      expect(headings(panel)).toEqual(['En este archivo2']);
+      expect(panel.getAllByRole('listitem')).toHaveLength(2);
+      expect(panel.queryByText('knuth1984')).not.toBeInTheDocument();
+
+      await user.click(within(group).getByRole('radio', { name: 'Sin usar' }));
+      expect(headings(panel)).toEqual(['Resto1']);
+      expect(panel.getByText('knuth1984')).toBeInTheDocument();
+      expect(panel.queryByText('doe2020')).not.toBeInTheDocument();
+
+      await user.type(panel.getByRole('searchbox', { name: 'Buscar referencias' }), 'doe');
+      expect(panel.getByText('Sin resultados')).toBeInTheDocument();
+      await user.click(within(group).getByRole('radio', { name: 'En uso' }));
+      expect(panel.getAllByRole('listitem')).toHaveLength(1);
+      expect(panel.getByText('doe2020')).toBeInTheDocument();
+    });
+
+    it('follows the active document as it is edited', () => {
+      session.open({ path: 'cited.tex', text: CITING, diskHash: 'c'.repeat(64) });
+      const panel = renderPanel();
+      expect(headings(panel)).toEqual(['En este archivo2', 'Resto1']);
+      act(() => view.dispatch({ changes: { from: view.state.doc.length, insert: '\\autocite{knuth1984}\n' } }));
+      expect(headings(panel)).toEqual(['En este archivo3']);
+    });
+  });
+
   describe('virtualized list (thousands of entries)', () => {
     const TOTAL = 5000;
-    const ROW = 66;
+    /** Estimated height of an entry (jsdom measures 0, so the estimate stands) and of a group header. */
+    const ROW = 72;
+    const HEADER = 28;
+    const EXTENT = HEADER + TOTAL * ROW;
 
     beforeEach(() => {
       const text = Array.from({ length: TOTAL }, (_, i) => `@article{key${i}, author={Author ${i}}, title={Title ${i}}, year={2000}}`).join('\n');
@@ -220,7 +320,7 @@ describe('BibliographyPanel', () => {
       };
       // jsdom has no layout: give the scroll area a 600px viewport over the full virtual extent.
       Object.defineProperty(HTMLElement.prototype, 'clientHeight', { configurable: true, get: () => 600 });
-      Object.defineProperty(HTMLElement.prototype, 'scrollHeight', { configurable: true, get: () => TOTAL * ROW });
+      Object.defineProperty(HTMLElement.prototype, 'scrollHeight', { configurable: true, get: () => EXTENT });
       // ... and emulate scrolling for the virtualizer (`scrollTo` sets scrollTop and fires `scroll`).
       Element.prototype.scrollTo = function (this: Element, options?: ScrollToOptions | number) {
         this.scrollTop = typeof options === 'number' ? options : (options?.top ?? 0);
@@ -239,9 +339,10 @@ describe('BibliographyPanel', () => {
 
     it('renders 5,000 entries with only a window of rows in the DOM, and exposes the full set size', () => {
       const panel = renderPanel();
-      expect(panel.getByText(/5000/)).toBeInTheDocument();
+      expect(panel.getByText('5000 entradas')).toBeInTheDocument();
+      expect(panel.getByRole('list', { name: 'Entradas de la bibliografía' }).querySelector('[data-kind="header"]')).toHaveTextContent('Resto5000');
       const list = panel.getByRole('list', { name: 'Entradas de la bibliografía' });
-      expect(list).toHaveStyle({ height: `${TOTAL * ROW}px` });
+      expect(list).toHaveStyle({ height: `${EXTENT}px` });
       const items = rows(panel);
       expect(items.length).toBeGreaterThan(5);
       expect(items.length).toBeLessThan(60);
@@ -257,7 +358,7 @@ describe('BibliographyPanel', () => {
     const scrollTo = (panel: ReturnType<typeof renderPanel>, row: number) => {
       const scroller = panel.getByRole('list', { name: 'Entradas de la bibliografía' }).parentElement!;
       act(() => {
-        scroller.scrollTop = ROW * row;
+        scroller.scrollTop = HEADER + ROW * row;
         scroller.dispatchEvent(new Event('scroll'));
       });
     };
@@ -272,6 +373,8 @@ describe('BibliographyPanel', () => {
       expect(items).toContain(2501);
       // The tab-stop row (first) stays mounted; everything else is the scrolled window.
       expect(items.filter((n) => n < 2400)).toEqual([1]);
+      // The group header stays mounted (pinned) while its entries scroll.
+      expect(panel.getByRole('list', { name: 'Entradas de la bibliografía' }).querySelector('[data-kind="header"]')).toHaveStyle({ position: 'sticky', top: '0px' });
     });
 
     it('filtering updates the set size and returns to the top', async () => {
@@ -289,20 +392,20 @@ describe('BibliographyPanel', () => {
       const panel = renderPanel();
       const user = userEvent.setup();
       const tabStops = () => within(panel.getByRole('list', { name: 'Entradas de la bibliografía' })).getAllByRole('button', { hidden: true }).filter((b) => b.tabIndex === 0);
-      // One tab stop for the open button and one for its citation button: both in the first row.
-      expect(tabStops().map((b) => b.closest('li')!.getAttribute('aria-posinset'))).toEqual(['1', '1']);
+      // The row button and its hover actions (\citep, \citet, open) are all in the first row.
+      expect(new Set(tabStops().map((b) => b.closest('li')!.getAttribute('aria-posinset')))).toEqual(new Set(['1']));
 
       act(() => firstOpen(panel).focus()); // (a click would also move focus into the editor)
       await user.keyboard('{ArrowDown}');
       await waitFor(() => expect(focusedPos()).toBe('2'));
-      expect(tabStops().map((b) => b.closest('li')!.getAttribute('aria-posinset'))).toEqual(['2', '2']);
+      expect(new Set(tabStops().map((b) => b.closest('li')!.getAttribute('aria-posinset')))).toEqual(new Set(['2']));
       await user.keyboard('{ArrowUp}');
       await waitFor(() => expect(focusedPos()).toBe('1'));
       await user.keyboard('{ArrowUp}'); // clamped at the first row
       expect(focusedPos()).toBe('1');
 
       await user.keyboard('{PageDown}');
-      await waitFor(() => expect(focusedPos()).toBe('9')); // 600px viewport / 66px = 9 rows per page, minus one
+      await waitFor(() => expect(focusedPos()).toBe('8')); // 600px viewport / 72px = 8 rows per page, minus one
       await user.keyboard('{End}');
       await waitFor(() => expect(focusedPos()).toBe(String(TOTAL)));
       await waitFor(() => expect(posinsets(panel)).not.toContain(1)); // the window followed the focus to the end

@@ -22,7 +22,7 @@ import {
   sampleBuilds,
   texProcessesUnder,
 } from '../support/build';
-import { editorCursor, editorTab, editorText, expect, mod, openFile, openWorkspace, statusBar, test } from '../support/fixtures';
+import { editorCursor, editorTab, editorText, expect, mod, openFile, openWorkspace, buildStatus, test } from '../support/fixtures';
 
 /** Trusted thesis with one successful build already done through the API, workspace open with the PDF shown. */
 async function openBuiltThesis(page: import('@playwright/test').Page, settings: Record<string, unknown> = {}) {
@@ -49,7 +49,7 @@ test.describe('build and PDF', () => {
     await expect.poll(async () => (await listBuilds(project.id))[0]?.status, { timeout: 110_000 }).toBe('succeeded');
     const pages = await expectPdfRendered(page, 2);
     expect(pages).toBeGreaterThanOrEqual(2);
-    await expect(statusBar(page)).toContainText('Built');
+    await expect(buildStatus(page)).toContainText('Built');
     expect((await api<{ trusted: boolean }>('GET', `/projects/${project.id}`)).trusted).toBe(true);
   });
 
@@ -93,7 +93,7 @@ test.describe('build and PDF', () => {
     expect(seen.size).toBeGreaterThanOrEqual(baseline + 1);
     expect(all[0]?.trigger).toBe('auto');
     // The newest build contains the last edit (its PDF is fresh, not stale).
-    await expect(statusBar(page)).toContainText('PDF up to date');
+    await expect(buildStatus(page)).toContainText('PDF up to date');
   });
 
   test('broken edit: error in Problems with file:line, navigates to the line, previous PDF kept, next build clears it', async ({ page }) => {
@@ -110,7 +110,7 @@ test.describe('build and PDF', () => {
     await expect(pdfPane(page).getByText('Build finished with errors. The last valid PDF is kept.')).toBeVisible();
     await expect(pdfCanvases(page).first()).toBeVisible();
     await expectPdfRendered(page, 2);
-    await expect(statusBar(page)).toContainText('Build failed');
+    await expect(buildStatus(page)).toContainText('Build failed');
 
     // Problems: the error with its file:line.
     await page.getByRole('tab', { name: /^Problems/ }).click();
@@ -135,7 +135,7 @@ test.describe('build and PDF', () => {
     await expect.poll(async () => (await listBuilds(project.id))[0]?.status, { timeout: 110_000 }).toBe('succeeded');
     await expect(problems.getByRole('button', { name: /Undefined control sequence/i })).toHaveCount(0);
     await expect(pdfPane(page).getByText('Build finished with errors. The last valid PDF is kept.')).toBeHidden();
-    await expect(statusBar(page)).toContainText('PDF up to date');
+    await expect(buildStatus(page)).toContainText('PDF up to date');
   });
 
   test('cancel stops a long build and leaves no TeX process behind', async ({ page }) => {
@@ -154,7 +154,7 @@ test.describe('build and PDF', () => {
 
     await page.getByRole('button', { name: 'Cancel build' }).click();
     await expect.poll(async () => (await listBuilds(project.id))[0]?.status, { timeout: 30_000 }).toBe('canceled');
-    await expect(statusBar(page)).toContainText('Build canceled');
+    await expect(buildStatus(page)).toContainText('Build canceled');
     // "cancel ends the process tree": nothing of this stack's TeX is left.
     await expect.poll(() => texProcessesUnder(root), { timeout: 15_000 }).toEqual([]);
     // The slot is free again: a new build starts right away.
@@ -168,6 +168,7 @@ test.describe('build and PDF', () => {
     const pane = pdfPane(page);
 
     // Search: a text that only exists later in the document moves the view and marks the hit.
+    await pane.getByRole('button', { name: /^Search PDF/ }).click();
     const search = pane.getByRole('searchbox', { name: 'Search PDF' });
     await expect(pdfPageInput(page)).toHaveValue('1');
     await search.fill('Straße');
@@ -180,7 +181,7 @@ test.describe('build and PDF', () => {
     await expect(search).toHaveAttribute('aria-invalid', 'true');
 
     // Zoom: value and rendered canvas size change.
-    const zoomLabel = pane.getByRole('button', { name: /^Zoom: \d+%$/ });
+    const zoomLabel = pane.getByRole('status', { name: /^Zoom: \d+%$/ });
     const percent = async () => Number(/(\d+)%/.exec((await zoomLabel.getAttribute('aria-label')) ?? '')?.[1]);
     const canvasWidth = async () => (await pdfCanvases(page).first().boundingBox())?.width ?? 0;
     await pane.getByRole('button', { name: 'Zoom in' }).click();

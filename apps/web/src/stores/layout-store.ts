@@ -27,6 +27,15 @@ export type Activity = (typeof ACTIVITIES)[keyof typeof ACTIVITIES];
 export const PANEL_TABS = { PROBLEMS: 'problems', BUILD_LOG: 'buildLog', REFERENCES: 'references' } as const;
 export type PanelTab = (typeof PANEL_TABS)[keyof typeof PANEL_TABS];
 
+/** Layout presets (Escribir / Enfoque / Depurar / Leer): which panes are open. */
+export const LAYOUT_PRESETS = {
+  write: { sidebarVisible: true, editorVisible: true, pdfVisible: true, panelVisible: false },
+  focus: { sidebarVisible: false, editorVisible: true, pdfVisible: false, panelVisible: false },
+  debug: { sidebarVisible: true, editorVisible: true, pdfVisible: true, panelVisible: true },
+  read: { sidebarVisible: false, editorVisible: false, pdfVisible: true, panelVisible: false },
+} as const;
+export type LayoutPreset = keyof typeof LAYOUT_PRESETS;
+
 export const COMPACT_VIEWS = { EDITOR: 'editor', PDF: 'pdf' } as const;
 export type CompactView = (typeof COMPACT_VIEWS)[keyof typeof COMPACT_VIEWS];
 
@@ -36,6 +45,10 @@ interface LayoutState {
   panelHeight: number;
   panelVisible: boolean;
   pdfVisible: boolean;
+  /** Page thumbnails strip inside the PDF pane. */
+  pdfThumbnails: boolean;
+  /** Hidden only by the "Leer" preset (PDF alone). */
+  editorVisible: boolean;
   editorShare: number;
   activity: Activity;
   panelTab: PanelTab;
@@ -47,6 +60,8 @@ interface LayoutState {
   toggleSidebar: () => void;
   togglePanel: () => void;
   togglePdf: () => void;
+  toggleEditor: () => void;
+  applyPreset: (preset: LayoutPreset) => void;
   /** Clicking the active activity collapses the sidebar (editor convention). */
   selectActivity: (activity: Activity) => void;
   showPanelTab: (tab: PanelTab) => void;
@@ -61,6 +76,8 @@ export const useLayoutStore = create<LayoutState>()(
       panelHeight: LAYOUT.PANEL.DEFAULT,
       panelVisible: true,
       pdfVisible: true,
+      pdfThumbnails: false,
+      editorVisible: true,
       editorShare: LAYOUT.SPLIT.DEFAULT,
       activity: ACTIVITIES.EXPLORER,
       panelTab: PANEL_TABS.PROBLEMS,
@@ -70,7 +87,10 @@ export const useLayoutStore = create<LayoutState>()(
       setEditorShare: (share) => set({ editorShare: clamp(share, 0.1, 0.9) }),
       toggleSidebar: () => set((s) => ({ sidebarVisible: !s.sidebarVisible })),
       togglePanel: () => set((s) => ({ panelVisible: !s.panelVisible })),
-      togglePdf: () => set((s) => ({ pdfVisible: !s.pdfVisible })),
+      togglePdf: () => set((s) => ({ pdfVisible: !s.pdfVisible, editorVisible: s.pdfVisible ? true : s.editorVisible })),
+      // The editor can only hide while the PDF is showing (never an empty workspace).
+      toggleEditor: () => set((s) => (s.editorVisible ? { editorVisible: false, pdfVisible: true } : { editorVisible: true })),
+      applyPreset: (preset) => set({ ...LAYOUT_PRESETS[preset] }),
       selectActivity: (activity) =>
         set((s) =>
           s.activity === activity && s.sidebarVisible
@@ -93,6 +113,8 @@ export const useLayoutStore = create<LayoutState>()(
         panelHeight: s.panelHeight,
         panelVisible: s.panelVisible,
         pdfVisible: s.pdfVisible,
+        pdfThumbnails: s.pdfThumbnails,
+        editorVisible: s.editorVisible,
         editorShare: s.editorShare,
         activity: s.activity,
         panelTab: s.panelTab,

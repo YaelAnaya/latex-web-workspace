@@ -193,6 +193,11 @@ export class EditorSession {
     if (active) this.showInView(active);
   }
 
+  /** The bound view, for UI commands (toolbar, context menu); null before mount. */
+  getView(): EditorView | null {
+    return this.view;
+  }
+
   detachView(): void {
     this.captureActive();
     this.view = null;

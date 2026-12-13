@@ -1,30 +1,34 @@
 import { useQueryClient } from '@tanstack/react-query';
 import { defaultRangeExtractor, observeElementRect, useVirtualizer, type Range } from '@tanstack/react-virtual';
 import type { TFunction } from 'i18next';
-import { BookOpenIcon, ChevronDownIcon, ChevronRightIcon, PlusIcon, QuoteIcon, RefreshCwIcon, SearchIcon, TriangleAlertIcon } from 'lucide-react';
+import { BookOpenIcon, ChevronDownIcon, ChevronRightIcon, PlusIcon, RefreshCwIcon, SearchIcon, TriangleAlertIcon } from 'lucide-react';
 import { useEffect, useLayoutEffect, useMemo, useRef, useState } from 'react';
 import { useTranslation } from 'react-i18next';
 import { IconButton } from '@/components/app/IconButton';
-import { Badge } from '@/components/ui/badge';
-import { DropdownMenu, DropdownMenuContent, DropdownMenuItem, DropdownMenuLabel, DropdownMenuTrigger } from '@/components/ui/dropdown-menu';
 import { Empty, EmptyContent, EmptyDescription, EmptyHeader, EmptyMedia, EmptyTitle } from '@/components/ui/empty';
 import { Button } from '@/components/ui/button';
 import { useEditorTabs } from '@/features/editor/editor-context';
 import { LANGUAGE_IDS } from '@/features/editor/lib/languages';
 import { PanelHeader } from '@/features/projects/components/Explorer';
 import { queryKeys } from '@/lib/query-keys';
+import { cn } from '@/lib/utils';
 import { useBibliographyActions, type ActionFailure, type BibliographyActions } from '../use-bibliography-actions';
 import { useBibliographyData } from '../use-bibliography-data';
-import { CITE_STYLE, citationOptions, type CitationOptions } from '../lib/citation';
+import { useCitedKeys } from '../use-cited-keys';
+import { CITE_COMMAND, type CiteCommand } from '../lib/citation';
+import { FILTER, buildItems, type Filter } from '../lib/list';
 import { ISSUE_KIND, filterRecords, type BibIssue, type BibRecord } from '../lib/merge';
+import { BibliographyEntry, GroupHeader } from './BibliographyEntry';
 import { NewEntryDialog } from './NewEntryDialog';
+import '../scroll-fade.css';
 
 /**
- * Entries are windowed (NFR-01: thousands of entries): rows have a fixed height so the
- * scroll extent is exact without measuring, and only the visible rows ± OVERSCAN are in the DOM.
+ * The list is windowed (NFR-01: thousands of entries): group headers and entries are items of one
+ * virtual list, measured once rendered (an entry wraps over two or three lines) and estimated
+ * until then, so only the visible items ± OVERSCAN are in the DOM.
  */
-const ROW_HEIGHT = 66;
-const ROW_HEIGHT_WITH_PATH = 80;
+const ENTRY_ESTIMATE = 72;
+const HEADER_HEIGHT = 28;
 const OVERSCAN = 6;
 /** Viewport assumed while the scroll area has no layout (hidden panel, jsdom): a screenful of rows, never "no rows". */
 const FALLBACK_VIEWPORT = { width: 320, height: 600 };
@@ -52,16 +56,31 @@ const MALFORMED_KEY = {
 
 type Notice = { kind: 'info' | 'error'; text: string };
 
+const FILTERS = [
+  { id: FILTER.ALL, label: 'workspace.bibliography.filter.all' },
+  { id: FILTER.USED, label: 'workspace.bibliography.filter.used' },
+  { id: FILTER.UNUSED, label: 'workspace.bibliography.filter.unused' },
+] as const;
+
+/** The two variants offered on hover: natbib's `\citep`/`\citet`, or the biblatex pair when that package is loaded. */
+const NATBIB_VARIANTS: readonly CiteCommand[] = [CITE_COMMAND.CITEP, CITE_COMMAND.CITET];
+function hoverVariants(suggested: readonly CiteCommand[]): readonly CiteCommand[] {
+  const variants = suggested.filter((command) => command !== CITE_COMMAND.CITE).slice(0, 2);
+  return variants.length === 2 ? variants : NATBIB_VARIANTS;
+}
+
 export function BibliographyPanel({ projectId }: { projectId: string }) {
   const { t } = useTranslation();
   const queryClient = useQueryClient();
   const data = useBibliographyData(projectId);
   const actions = useBibliographyActions(projectId);
+  const uses = useCitedKeys();
   const { tabs, activePath } = useEditorTabs();
   const [query, setQuery] = useState('');
+  const [filter, setFilter] = useState<Filter>(FILTER.ALL);
   const scrollRef = useRef<HTMLDivElement>(null);
   const listRef = useRef<HTMLUListElement>(null);
-  // Roving tabindex: the row that holds the list's single tab stop.
+  // Roving tabindex: the entry (0-based among entries, headers excluded) that holds the list's single tab stop.
   const [activeRow, setActiveRow] = useState(0);
   const pendingFocus = useRef<number | null>(null);
   const [notice, setNotice] = useState<Notice | null>(null);
@@ -71,6 +90,9 @@ export function BibliographyPanel({ projectId }: { projectId: string }) {
   const activeTab = tabs.find((tab) => tab.path === activePath);
   const canCite = activeTab?.languageId === LANGUAGE_IDS.LATEX;
   const defaultFile = activeTab && BIB_FILE.test(activeTab.path) ? activeTab.path : null;
+  // The preamble decides which pair of variants the hover actions offer; recomputed when the tabs change.
+  // eslint-disable-next-line react-hooks/exhaustive-deps
+  const variants = useMemo(() => hoverVariants(actions.citeOptions().suggested), [tabs, activePath]);
 
   // A saved .bib changes what the server indexes: refetch when a dirty .bib buffer becomes clean.
   const dirtyBib = tabs.filter((tab) => tab.dirty && BIB_FILE.test(tab.path)).map((tab) => tab.path);
@@ -85,54 +107,78 @@ export function BibliographyPanel({ projectId }: { projectId: string }) {
   }, [dirtyKey, projectId, queryClient]);
 
   const filtered = useMemo(() => filterRecords(data.records, query), [data.records, query]);
+  const items = useMemo(() => buildItems(filtered, uses, filter), [filtered, uses, filter]);
+  // Positions of the entries and of the group headers inside `items`.
+  const { entryAt, headerAt } = useMemo(() => {
+    const entries: number[] = [];
+    const headers: number[] = [];
+    items.forEach((item, index) => (item.kind === 'entry' ? entries : headers).push(index));
+    return { entryAt: entries, headerAt: headers };
+  }, [items]);
   const multipleFiles = data.files.length > 1;
-  const count = filtered.length;
+  const count = entryAt.length;
   const active = Math.min(activeRow, Math.max(0, count - 1));
+  /** The header of the group the viewport starts in: it stays pinned to the top while its entries scroll. */
+  const stickyFor = (startIndex: number): number | undefined => headerAt.filter((index) => index <= startIndex).at(-1);
   // The virtualizer's functions are used only here (not passed to memoized children).
   // eslint-disable-next-line react-hooks/incompatible-library
   const virtualizer = useVirtualizer({
-    count,
+    count: items.length,
     getScrollElement: () => scrollRef.current,
-    estimateSize: () => (multipleFiles ? ROW_HEIGHT_WITH_PATH : ROW_HEIGHT),
+    estimateSize: (index) => (items[index]?.kind === 'header' ? HEADER_HEIGHT : ENTRY_ESTIMATE),
+    getItemKey: (index) => {
+      const item = items[index];
+      return item?.kind === 'entry' ? `${item.record.path}:${item.record.range.start}` : `group:${item?.kind === 'header' ? item.group : index}`;
+    },
     overscan: OVERSCAN,
+    scrollPaddingStart: HEADER_HEIGHT,
     observeElementRect: (instance, cb) =>
       observeElementRect(instance, (rect) => cb(rect.height > 0 ? rect : FALLBACK_VIEWPORT)),
-    // The tab stop must always exist in the DOM, even when scrolled far away from it.
+    // A hidden panel (or jsdom) measures 0: keep the estimate instead of collapsing the rows.
+    measureElement: (element, entry) => {
+      const height = entry?.borderBoxSize?.[0]?.blockSize ?? element.getBoundingClientRect().height;
+      if (height > 0) return Math.round(height);
+      return element.getAttribute('data-kind') === 'header' ? HEADER_HEIGHT : ENTRY_ESTIMATE;
+    },
     rangeExtractor: (range: Range) => {
-      const indexes = defaultRangeExtractor(range);
-      if (active < count && !indexes.includes(active)) indexes.push(active);
-      return indexes.sort((a, b) => a - b);
+      const indexes = new Set(defaultRangeExtractor(range));
+      const sticky = stickyFor(range.startIndex);
+      if (sticky !== undefined) indexes.add(sticky);
+      // The tab stop must always exist in the DOM, even when scrolled far away from it.
+      const tabStop = entryAt[active];
+      if (tabStop !== undefined) indexes.add(tabStop);
+      return [...indexes].sort((a, b) => a - b);
     },
   });
-  const rowHeight = multipleFiles ? ROW_HEIGHT_WITH_PATH : ROW_HEIGHT;
+  const stickyIndex = stickyFor(virtualizer.range?.startIndex ?? 0);
 
   // Moves the roving focus; the row may not be rendered yet, so focus is applied after the render.
-  const focusRow = (index: number) => {
-    const next = Math.max(0, Math.min(count - 1, index));
+  const focusRow = (position: number) => {
+    const next = Math.max(0, Math.min(count - 1, position));
     pendingFocus.current = next;
     setActiveRow(next);
-    virtualizer.scrollToIndex(next, { align: 'auto' });
+    virtualizer.scrollToIndex(entryAt[next]!, { align: 'auto' });
   };
   useLayoutEffect(() => {
     if (pendingFocus.current === null) return;
-    const row = listRef.current?.querySelector<HTMLElement>(`[data-bib-open="${pendingFocus.current}"]`);
+    const row = listRef.current?.querySelector<HTMLElement>(`[data-bib-row="${pendingFocus.current}"]`);
     if (!row) return;
     pendingFocus.current = null;
     row.focus();
   });
 
   const onListKeyDown = (event: React.KeyboardEvent<HTMLUListElement>) => {
-    // Only the "open" buttons take part (the citation menu and its portal keep their own keys).
+    // Only the entries' main buttons take part (the hover actions keep their own keys).
     const target = event.target as HTMLElement;
-    if (!target.hasAttribute('data-bib-open') || event.altKey || event.ctrlKey || event.metaKey) return;
-    const index = Number(target.getAttribute('data-bib-open'));
+    if (!target.hasAttribute('data-bib-row') || event.altKey || event.ctrlKey || event.metaKey) return;
+    const position = Number(target.getAttribute('data-bib-row'));
     const viewport = scrollRef.current?.clientHeight ?? 0;
-    const page = viewport > 0 ? Math.max(1, Math.floor(viewport / rowHeight) - 1) : DEFAULT_PAGE_STEP;
+    const page = viewport > 0 ? Math.max(1, Math.floor(viewport / ENTRY_ESTIMATE) - 1) : DEFAULT_PAGE_STEP;
     const targets: Record<string, number> = {
-      ArrowDown: index + 1,
-      ArrowUp: index - 1,
-      PageDown: index + page,
-      PageUp: index - page,
+      ArrowDown: position + 1,
+      ArrowUp: position - 1,
+      PageDown: position + page,
+      PageUp: position - page,
       Home: 0,
       End: count - 1,
     };
@@ -140,6 +186,11 @@ export function BibliographyPanel({ projectId }: { projectId: string }) {
     if (next === undefined) return;
     event.preventDefault();
     focusRow(next);
+  };
+
+  const resetScroll = () => {
+    setActiveRow(0);
+    scrollRef.current?.scrollTo?.({ top: 0 });
   };
 
   const report = (result: { ok: boolean; reason?: ActionFailure }, success: string) =>
@@ -164,46 +215,46 @@ export function BibliographyPanel({ projectId }: { projectId: string }) {
     <div className="flex h-full min-h-0 flex-col">
       <PanelHeader title={t('workspace.bibliography.title')}>
         <IconButton label={t('workspace.bibliography.refresh')} onClick={data.refetch}>
-          <RefreshCwIcon />
+          <RefreshCwIcon strokeWidth={1.5} />
         </IconButton>
         <IconButton label={t('workspace.bibliography.newEntry')} onClick={() => setDialogOpen(true)}>
-          <PlusIcon />
+          <PlusIcon strokeWidth={1.5} />
         </IconButton>
       </PanelHeader>
-      <div className="px-3 pb-2">
-        <label className="relative flex items-center">
-          <span className="sr-only">{t('workspace.bibliography.search')}</span>
-          <SearchIcon aria-hidden className="pointer-events-none absolute left-2 size-3.5 text-muted-foreground" />
+      <div className="shrink-0 space-y-2 border-b border-border p-2">
+        <label className="flex h-7 items-center gap-2 border border-border bg-background px-2 focus-within:border-foreground/50">
+          <SearchIcon aria-hidden strokeWidth={1.5} className="size-3.5 shrink-0 text-muted-foreground" />
           <input
             type="search"
             value={query}
             onChange={(event) => {
               setQuery(event.target.value);
-              setActiveRow(0);
-              scrollRef.current?.scrollTo?.({ top: 0 });
+              resetScroll();
             }}
-            placeholder={t('workspace.bibliography.search')}
-            className="h-7 w-full rounded-sm border border-input bg-background pr-2 pl-7 text-[12px]"
+            placeholder={t('workspace.bibliography.searchPlaceholder')}
+            aria-label={t('workspace.bibliography.search')}
+            className="min-w-0 flex-1 bg-transparent text-[12px] outline-none"
           />
         </label>
-        {hasEntries && (
-          <p className="mt-1 text-[11px] text-muted-foreground">
-            {t('workspace.bibliography.count', { count: filtered.length })}
-            {!canCite && <span> · {t('workspace.bibliography.citeUnavailable')}</span>}
-          </p>
-        )}
+        <FilterChips
+          value={filter}
+          onChange={(next) => {
+            setFilter(next);
+            resetScroll();
+          }}
+        />
       </div>
 
       {data.issues.length > 0 && (
         <IssuesList issues={data.issues} open={warningsOpen} onToggle={() => setWarningsOpen((v) => !v)} onOpen={(issue) => void openRange(issue.path, issue.range ?? { start: 0, end: 0 })} />
       )}
 
-      <div ref={scrollRef} className="min-h-0 flex-1 overflow-y-auto">
+      <div ref={scrollRef} className="scroll-fade-y min-h-0 flex-1 overflow-y-auto">
         {data.error && !hasEntries ? (
           <Empty className="p-4">
             <EmptyHeader>
               <EmptyMedia variant="icon">
-                <TriangleAlertIcon />
+                <TriangleAlertIcon strokeWidth={1.5} />
               </EmptyMedia>
               <EmptyTitle className="text-[13px]">{t('workspace.bibliography.loadFailed')}</EmptyTitle>
             </EmptyHeader>
@@ -219,13 +270,13 @@ export function BibliographyPanel({ projectId }: { projectId: string }) {
           <Empty className="p-4">
             <EmptyHeader>
               <EmptyMedia variant="icon">
-                <BookOpenIcon />
+                <BookOpenIcon strokeWidth={1.5} />
               </EmptyMedia>
               <EmptyTitle className="text-[13px]">{t('workspace.bibliography.empty')}</EmptyTitle>
               <EmptyDescription className="text-[12px]">{t('workspace.bibliography.emptyDescription')}</EmptyDescription>
             </EmptyHeader>
           </Empty>
-        ) : filtered.length === 0 ? (
+        ) : count === 0 ? (
           <Empty className="p-4">
             <EmptyHeader>
               <EmptyTitle className="text-[13px]">{t('workspace.bibliography.noMatches')}</EmptyTitle>
@@ -241,23 +292,31 @@ export function BibliographyPanel({ projectId }: { projectId: string }) {
             style={{ height: virtualizer.getTotalSize() }}
             className="relative m-0 list-none p-0"
           >
-            {virtualizer.getVirtualItems().map((item) => {
-              const record = filtered[item.index]!;
+            {virtualizer.getVirtualItems().map((virtual) => {
+              const item = items[virtual.index]!;
+              const placement = {
+                index: virtual.index,
+                start: virtual.start,
+                sticky: item.kind === 'header' && virtual.index === stickyIndex,
+              };
+              if (item.kind === 'header') return <GroupHeader key={virtual.key} group={item.group} count={item.count} placement={placement} measure={virtualizer.measureElement} />;
+              const record = item.record;
               return (
-                <EntryRow
-                  key={`${record.path}:${record.range.start}`}
+                <BibliographyEntry
+                  key={virtual.key}
                   record={record}
-                  index={item.index}
-                  count={count}
-                  top={item.start}
-                  height={rowHeight}
-                  tabStop={item.index === active}
+                  ordinal={item.ordinal}
+                  total={count}
+                  uses={item.uses}
+                  placement={placement}
+                  measure={virtualizer.measureElement}
+                  tabStop={item.ordinal - 1 === active}
                   onFocusRow={setActiveRow}
                   showPath={multipleFiles}
                   canCite={canCite}
-                  citeOptions={actions.citeOptions}
-                  onOpen={() => void openRange(record.path, record.range)}
+                  variants={variants}
                   onCite={(command) => cite(record, command)}
+                  onOpen={() => void openRange(record.path, record.range)}
                 />
               );
             })}
@@ -265,9 +324,14 @@ export function BibliographyPanel({ projectId }: { projectId: string }) {
         )}
       </div>
 
-      <p role="status" aria-live="polite" className={`min-h-0 px-3 py-1 text-[11px] ${notice?.kind === 'error' ? 'text-destructive' : 'text-muted-foreground'}`}>
+      <p role="status" aria-live="polite" className={cn('min-h-0 shrink-0 px-3 text-[11px]', notice && 'py-1', notice?.kind === 'error' ? 'text-destructive' : 'text-muted-foreground')}>
         {notice?.text}
       </p>
+      {hasEntries && (
+        <p className="shrink-0 border-t border-border px-3 py-1.5 text-[11px] text-muted-foreground">
+          <span className="tabular-nums">{t('workspace.bibliography.count', { count })}</span> · <span>{canCite ? t('workspace.bibliography.hint') : t('workspace.bibliography.citeUnavailable')}</span>
+        </p>
+      )}
 
       {dialogOpen && (
         <NewEntryDialog
@@ -289,76 +353,39 @@ export function BibliographyPanel({ projectId }: { projectId: string }) {
   );
 }
 
-interface EntryRowProps {
-  record: BibRecord;
-  /** 0-based position in the (filtered) list and the list size: the DOM only holds a window. */
-  index: number;
-  count: number;
-  /** Absolute offset and fixed height of the row inside the virtual list. */
-  top: number;
-  height: number;
-  /** Roving tabindex: whether this row holds the list's tab stop. */
-  tabStop: boolean;
-  onFocusRow: (index: number) => void;
-  showPath: boolean;
-  canCite: boolean;
-  citeOptions: () => CitationOptions;
-  onOpen: () => void;
-  onCite: (command: CitationOptions['ordered'][number]) => void;
-}
-
-function EntryRow({ record, index, count, top, height, tabStop, onFocusRow, showPath, canCite, citeOptions, onOpen, onCite }: EntryRowProps) {
+/** "Todas / En uso / Sin usar": a radiogroup of square chips (arrow keys move the selection). */
+function FilterChips({ value, onChange }: { value: Filter; onChange: (next: Filter) => void }) {
   const { t } = useTranslation();
-  const [options, setOptions] = useState(() => citationOptions(CITE_STYLE.NONE));
-  const meta = [record.author, record.year].filter(Boolean).join(' · ');
+  const groupRef = useRef<HTMLDivElement>(null);
+  const onKeyDown = (event: React.KeyboardEvent<HTMLDivElement>) => {
+    const step = event.key === 'ArrowRight' || event.key === 'ArrowDown' ? 1 : event.key === 'ArrowLeft' || event.key === 'ArrowUp' ? -1 : 0;
+    if (step === 0) return;
+    event.preventDefault();
+    const at = FILTERS.findIndex((f) => f.id === value);
+    const next = FILTERS[(at + step + FILTERS.length) % FILTERS.length]!;
+    onChange(next.id);
+    groupRef.current?.querySelector<HTMLElement>(`[data-filter="${next.id}"]`)?.focus();
+  };
   return (
-    <li
-      aria-posinset={index + 1}
-      aria-setsize={count}
-      style={{ position: 'absolute', top: 0, left: 0, width: '100%', height, transform: `translateY(${top}px)` }}
-      className="group overflow-hidden border-b border-border/60"
-    >
-      <button
-        type="button"
-        data-bib-open={index}
-        tabIndex={tabStop ? 0 : -1}
-        onClick={onOpen}
-        onFocus={() => onFocusRow(index)}
-        title={t('workspace.bibliography.openInEditor')}
-        className="flex h-full w-full flex-col gap-0.5 px-3 py-1.5 pr-10 text-left outline-none hover:bg-muted focus-visible:bg-muted focus-visible:ring-2 focus-visible:ring-ring/50 focus-visible:ring-inset"
-      >
-        <span className="flex min-w-0 items-center gap-1.5">
-          <span className="truncate font-mono text-[12px] font-medium">{record.key}</span>
-          <Badge variant="outline" className="h-4 px-1 text-[10px]">
-            {record.type}
-          </Badge>
-          {record.live && <span className="text-[10px] text-muted-foreground italic">{t('workspace.bibliography.unsaved')}</span>}
-        </span>
-        <span className="truncate text-[12px]">{record.title ?? t('workspace.bibliography.untitled')}</span>
-        {meta && <span className="truncate text-[11px] text-muted-foreground">{meta}</span>}
-        {showPath && <span className="truncate font-mono text-[10px] text-muted-foreground">{record.path}</span>}
-      </button>
-      <div className="absolute top-1 right-1">
-        <DropdownMenu onOpenChange={(open) => open && setOptions(citeOptions())}>
-          <DropdownMenuTrigger asChild>
-            <IconButton label={t('workspace.bibliography.insertCitation', { key: record.key })} disabled={!canCite} side="left" tabIndex={tabStop ? 0 : -1}>
-              <QuoteIcon />
-            </IconButton>
-          </DropdownMenuTrigger>
-          <DropdownMenuContent align="end">
-            <DropdownMenuLabel>{t('workspace.bibliography.citeMenu')}</DropdownMenuLabel>
-            {options.ordered.map((command) => (
-              <DropdownMenuItem key={command} onSelect={() => onCite(command)}>
-                <code className="font-mono">{`\\${command}`}</code>
-                {options.suggested.includes(command) && options.style !== CITE_STYLE.NONE && (
-                  <span className="ml-auto text-xs text-muted-foreground">{t('workspace.bibliography.suggested')}</span>
-                )}
-              </DropdownMenuItem>
-            ))}
-          </DropdownMenuContent>
-        </DropdownMenu>
-      </div>
-    </li>
+    <div ref={groupRef} role="radiogroup" aria-label={t('workspace.bibliography.filter.label')} onKeyDown={onKeyDown} className="flex gap-1">
+      {FILTERS.map((f) => (
+        <button
+          key={f.id}
+          type="button"
+          role="radio"
+          data-filter={f.id}
+          aria-checked={value === f.id}
+          tabIndex={value === f.id ? 0 : -1}
+          onClick={() => onChange(f.id)}
+          className={cn(
+            'h-6 border px-2 text-[11px] outline-none focus-visible:ring-2 focus-visible:ring-ring/50 active:scale-[0.96]',
+            value === f.id ? 'border-foreground bg-foreground text-background' : 'border-border text-muted-foreground hover:text-foreground',
+          )}
+        >
+          {t(f.label)}
+        </button>
+      ))}
+    </div>
   );
 }
 
@@ -385,8 +412,8 @@ function IssuesList({ issues, open, onToggle, onOpen }: { issues: BibIssue[]; op
         onClick={onToggle}
         className="flex w-full items-center gap-1 text-left text-[12px] text-amber-700 dark:text-amber-400"
       >
-        {open ? <ChevronDownIcon aria-hidden className="size-3.5" /> : <ChevronRightIcon aria-hidden className="size-3.5" />}
-        <TriangleAlertIcon aria-hidden className="size-3.5" />
+        {open ? <ChevronDownIcon aria-hidden strokeWidth={1.5} className="size-3.5" /> : <ChevronRightIcon aria-hidden strokeWidth={1.5} className="size-3.5" />}
+        <TriangleAlertIcon aria-hidden strokeWidth={1.5} className="size-3.5" />
         <span className="sr-only">{t('workspace.bibliography.warningsToggle')}: </span>
         {t('workspace.bibliography.warnings', { count: issues.length })}
       </button>
@@ -394,7 +421,7 @@ function IssuesList({ issues, open, onToggle, onOpen }: { issues: BibIssue[]; op
         <ul id="bibliography-warnings" className="m-0 max-h-40 list-none overflow-y-auto p-0 pt-1">
           {issues.map((issue, index) => (
             <li key={`${issue.path}:${issue.kind}:${issue.range?.start ?? index}:${index}`}>
-              <button type="button" onClick={() => onOpen(issue)} className="w-full rounded-sm px-1 py-0.5 text-left text-[11px] hover:bg-muted focus-visible:ring-2 focus-visible:ring-ring/50 focus-visible:outline-none">
+              <button type="button" onClick={() => onOpen(issue)} className="w-full px-1 py-0.5 text-left text-[11px] hover:bg-muted focus-visible:ring-2 focus-visible:ring-ring/50 focus-visible:outline-none">
                 <span className="font-mono text-muted-foreground">
                   {issue.path}
                   {issue.line !== null && ` · ${t('workspace.bibliography.warningLine', { line: issue.line })}`}

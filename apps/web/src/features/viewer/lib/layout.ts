@@ -108,3 +108,58 @@ export function anchorToScrollTop(layout: PageLayout, anchor: ScrollAnchor): num
   const fraction = index === anchor.pageIndex ? anchor.fraction : 0;
   return Math.max(0, top + fraction * height);
 }
+
+/**
+ * The document point under the pointer while zooming: the page it is on, where inside that page
+ * (fractions of the page size, unclamped so the gaps map to themselves) and where the pointer is
+ * inside the scroll viewport. After the new layout is committed, `zoomAnchorToScroll` gives the
+ * scroll offsets that put the same document point back under the pointer.
+ */
+export interface ZoomAnchor {
+  pageIndex: number;
+  fx: number;
+  fy: number;
+  px: number;
+  py: number;
+}
+
+export interface ScrollMetrics {
+  scrollLeft: number;
+  scrollTop: number;
+  /** Width of the scrollable content (pages are centred inside it). */
+  scrollWidth: number;
+}
+
+export function captureZoomAnchor(layout: PageLayout, scroll: ScrollMetrics, pointer: { x: number; y: number }): ZoomAnchor | null {
+  if (layout.offsets.length === 0) return null;
+  const docY = scroll.scrollTop + pointer.y;
+  const pageIndex = pageIndexAt(layout, docY);
+  const width = layout.widths[pageIndex] ?? 0;
+  const height = layout.heights[pageIndex] ?? 0;
+  if (width <= 0 || height <= 0) return null;
+  const pageLeft = (scroll.scrollWidth - width) / 2;
+  return {
+    pageIndex,
+    fx: (scroll.scrollLeft + pointer.x - pageLeft) / width,
+    fy: (docY - (layout.offsets[pageIndex] ?? 0)) / height,
+    px: pointer.x,
+    py: pointer.y,
+  };
+}
+
+export function zoomAnchorToScroll(layout: PageLayout, anchor: ZoomAnchor, scrollWidth: number): { left: number; top: number } {
+  const index = clampPageIndex(anchor.pageIndex, layout.offsets.length);
+  const width = layout.widths[index] ?? 0;
+  const height = layout.heights[index] ?? 0;
+  const pageLeft = (scrollWidth - width) / 2;
+  return {
+    left: Math.max(0, pageLeft + anchor.fx * width - anchor.px),
+    top: Math.max(0, (layout.offsets[index] ?? 0) + anchor.fy * height - anchor.py),
+  };
+}
+
+/** Multiplicative wheel/pinch zoom (Chrome reports pinch as ctrl+wheel): notches step ~10 %, pinch sends many small deltas. */
+export function wheelZoomScale(current: number, deltaY: number): number {
+  const k = Math.abs(deltaY) >= 50 ? 0.001 : 0.01;
+  return clampZoom(current * Math.exp(-deltaY * k));
+}

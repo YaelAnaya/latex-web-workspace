@@ -12,7 +12,15 @@ const TAGS = ['wcag2a', 'wcag2aa', 'wcag21a', 'wcag21aa'];
 
 async function expectNoSeriousViolations(page: Page, label: string): Promise<void> {
   // Contrast is computed on the rendered colours: let enter animations / transitions finish first.
-  await page.evaluate(() => Promise.all(document.getAnimations().filter((a) => a.effect?.getComputedTiming().iterations !== Infinity).map((a) => a.finished.catch(() => undefined))));
+  // Only time-based ones: scroll-driven animations (scroll fades) finish only when scrolled to the end.
+  await page.evaluate(() =>
+    Promise.all(
+      document
+        .getAnimations()
+        .filter((a) => a.timeline instanceof DocumentTimeline && a.effect?.getComputedTiming().iterations !== Infinity)
+        .map((a) => a.finished.catch(() => undefined)),
+    ),
+  );
   const results = await new AxeBuilder({ page }).withTags(TAGS).analyze();
   const blocking = results.violations.filter((v) => v.impact === 'serious' || v.impact === 'critical');
   const report = blocking
@@ -46,7 +54,7 @@ test.describe('a11y', () => {
     await openFile(page, 'main.tex');
     await page.getByRole('toolbar').getByRole('button', { name: 'Build', exact: true }).click();
     await expect(page.locator('section[aria-label="PDF"] canvas').first()).toBeVisible({ timeout: 120_000 });
-    await expect(page.getByRole('contentinfo', { name: 'Status bar' })).toContainText('Built');
+    await expect(page.getByRole('group', { name: 'Compiler options' })).toContainText('Built');
     await expectNoSeriousViolations(page, 'workspace');
 
     // Other side panels.

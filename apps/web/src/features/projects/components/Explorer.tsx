@@ -734,8 +734,9 @@ function DeleteDialog({
 
 export function PanelHeader({ title, children }: { title: string; children?: React.ReactNode }) {
   return (
-    <div className="flex h-9 shrink-0 items-center gap-1 px-3">
-      <h2 className="mr-auto text-[12px] font-semibold tracking-wide text-muted-foreground uppercase">{title}</h2>
+    // Section header (Línea): 40px with a bottom border, aligned with the editor and PDF headers.
+    <div className="flex h-10 shrink-0 items-center gap-1 border-b border-border pr-1.5 pl-3">
+      <h2 className="mr-auto text-[12px] font-medium text-foreground">{title}</h2>
       {children}
     </div>
   );

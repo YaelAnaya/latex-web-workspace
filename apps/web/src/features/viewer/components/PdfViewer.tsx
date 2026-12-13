@@ -1,30 +1,41 @@
 import type { PDFDocumentProxy, PageViewport } from 'pdfjs-dist';
 import { AlertTriangleIcon, FileIcon } from 'lucide-react';
-import { useCallback, useEffect, useImperativeHandle, useLayoutEffect, useMemo, useRef, useState } from 'react';
+import { useCallback, useEffect, useEffectEvent, useImperativeHandle, useLayoutEffect, useMemo, useRef, useState } from 'react';
 import { useTranslation } from 'react-i18next';
+import { PANEL_MOTION, Resizer } from '@/components/app/Resizer';
 import { Alert, AlertAction, AlertDescription } from '@/components/ui/alert';
 import { Button } from '@/components/ui/button';
 import { Empty, EmptyDescription, EmptyHeader, EmptyMedia, EmptyTitle } from '@/components/ui/empty';
 import { Spinner } from '@/components/ui/spinner';
 import type { SyncBox } from '@/lib/api-contract';
+import { cn } from '@/lib/utils';
 import { useElementSize } from '@/lib/use-element-size';
+import { useLayoutStore } from '@/stores/layout-store';
 import { pdfBoxToCssRect, type PdfPagePoint } from '../lib/coordinates';
 import {
   anchorToScrollTop,
   captureAnchor,
+  captureZoomAnchor,
   clampPageIndex,
   computeLayout,
   FIT,
   pageIndexAt,
   resolveScale,
+  stepZoom,
   visibleRange,
+  wheelZoomScale,
+  zoomAnchorToScroll,
   type PageSize,
   type ScrollAnchor,
+  type ZoomAnchor,
   type ZoomSetting,
 } from '../lib/layout';
 import { beginCandidate, candidateAborted, candidateFailed, candidateLoaded, initialSwapState, needsLoad, type SwapState } from '../lib/pdf-swap';
 import { loadCandidatePdf, type PdfSource } from '../lib/pdfjs';
+import { inverseRequestFromClick } from '../lib/sync';
+import { PdfContextMenu } from './PdfContextMenu';
 import { PdfPage } from './PdfPage';
+import { PdfThumbnails } from './PdfThumbnails';
 import { PdfToolbar } from './PdfToolbar';
 import './pdf-viewer.css';
 
@@ -56,6 +67,7 @@ export interface PdfViewerProps {
 }
 
 const EMPTY_BOXES: readonly SyncBox[] = [];
+const THUMBNAILS = { MIN: 88, MAX: 200, DEFAULT: 112, COLLAPSE_AT: 64 } as const;
 
 export function PdfViewer({
   source,
@@ -71,6 +83,7 @@ export function PdfViewer({
   ref,
 }: PdfViewerProps) {
   const { t } = useTranslation();
+  const rootRef = useRef<HTMLElement>(null);
   const scrollRef = useRef<HTMLDivElement>(null);
   const size = useElementSize(scrollRef);
 
@@ -85,14 +98,34 @@ export function PdfViewer({
   const [currentIndex, setCurrentIndex] = useState(0);
   const [searchQuery, setSearchQuery] = useState('');
   const [searchMiss, setSearchMiss] = useState(false);
+  const [searchOpen, setSearchOpen] = useState(false);
+  const thumbnailsOpen = useLayoutStore((s) => s.pdfThumbnails);
+  const [thumbSize, setThumbSize] = useState<number>(THUMBNAILS.DEFAULT);
+  const [thumbDragging, setThumbDragging] = useState(false);
+  // Thumbnails stay mounted while the strip animates closed, then unmount (frees the canvases).
+  const [thumbsMounted, setThumbsMounted] = useState(thumbnailsOpen);
+  const [menu, setMenu] = useState<{ point: PdfPagePoint | null; text: string }>({ point: null, text: '' });
 
   const pendingAnchor = useRef<ScrollAnchor | null>(null);
+  /** Pointer-anchored (wheel/pinch) zoom: applied in the layout effect once the new scale is laid out. */
+  const zoomAnchor = useRef<ZoomAnchor | null>(null);
+  /** Scale requested by wheel events not yet committed (several can arrive per frame). */
+  const requestedScale = useRef<number | null>(null);
   const viewports = useRef(new Map<number, PageViewport>());
   const textCache = useRef(new Map<number, string>());
 
   const scale = resolveScale(zoom, pageSizes[currentIndex] ?? pageSizes[0], size);
   const layout = useMemo(() => computeLayout(pageSizes, scale), [pageSizes, scale]);
   const layoutRef = useRef(layout);
+  const scaleRef = useRef(scale);
+  const showThumbnails = thumbnailsOpen && !!doc;
+
+  if (showThumbnails && !thumbsMounted) setThumbsMounted(true);
+  useEffect(() => {
+    if (showThumbnails || !thumbsMounted) return;
+    const timer = window.setTimeout(() => setThumbsMounted(false), 300);
+    return () => window.clearTimeout(timer);
+  }, [showThumbnails, thumbsMounted]);
 
   /* ----- candidate loading: swap only if PDF.js opens the new PDF (FR-07) ----- */
   const sourceKey = source?.key ?? null;
@@ -157,13 +190,21 @@ export function PdfViewer({
 
   useLayoutEffect(() => {
     layoutRef.current = layout;
+    scaleRef.current = scale;
+    requestedScale.current = null;
     const el = scrollRef.current;
-    if (el && pendingAnchor.current) {
+    if (el && zoomAnchor.current) {
+      const target = zoomAnchorToScroll(layout, zoomAnchor.current, el.scrollWidth);
+      el.scrollLeft = target.left;
+      el.scrollTop = target.top;
+      zoomAnchor.current = null;
+      pendingAnchor.current = null;
+    } else if (el && pendingAnchor.current) {
       el.scrollTop = anchorToScrollTop(layout, pendingAnchor.current);
       pendingAnchor.current = null;
     }
     updateRange();
-  }, [layout, updateRange, size.height]);
+  }, [layout, scale, updateRange, size.height]);
 
   const frame = useRef(0);
   const onScroll = () => {
@@ -176,6 +217,49 @@ export function PdfViewer({
     if (el && layout.offsets.length) pendingAnchor.current = captureAnchor(layout, el.scrollTop);
     setZoom(next);
   };
+
+  const setThumbnails = (open: boolean) => useLayoutStore.setState({ pdfThumbnails: open });
+
+  /* ----- ⌘/Ctrl + wheel and trackpad pinch (Chrome sends pinch as ctrl+wheel): zoom around the pointer ----- */
+  const onWheel = useEffectEvent((event: WheelEvent) => {
+    if (!event.ctrlKey && !event.metaKey) return;
+    event.preventDefault(); // never let the browser zoom the whole page
+    const el = scrollRef.current;
+    if (!el || layoutRef.current.offsets.length === 0) return;
+    const base = requestedScale.current ?? scaleRef.current;
+    const next = wheelZoomScale(base, event.deltaY);
+    if (Math.abs(next - base) < 1e-6) return;
+    const rect = el.getBoundingClientRect();
+    zoomAnchor.current = captureZoomAnchor(layoutRef.current, el, { x: event.clientX - rect.left, y: event.clientY - rect.top });
+    requestedScale.current = next;
+    setZoom(next);
+  });
+  useEffect(() => {
+    const el = scrollRef.current;
+    if (!el) return;
+    const listener = (event: WheelEvent) => onWheel(event);
+    el.addEventListener('wheel', listener, { passive: false });
+    return () => el.removeEventListener('wheel', listener);
+  }, []);
+
+  /* ----- ⌘= ⌘+ ⌘− ⌘0 / ⌘F only while the pointer or focus is in this pane (they must not hijack the editor) ----- */
+  const onKeyDown = useEffectEvent((event: KeyboardEvent) => {
+    const root = rootRef.current;
+    if (!root || !(event.metaKey || event.ctrlKey) || event.altKey) return;
+    const focused = root.contains(document.activeElement);
+    if (!focused && !root.matches(':hover')) return;
+    if (event.key === '=' || event.key === '+') changeZoom(stepZoom(scaleRef.current, 1));
+    else if (event.key === '-' || event.key === '−') changeZoom(stepZoom(scaleRef.current, -1));
+    else if (event.key === '0') changeZoom(FIT.WIDTH);
+    else if (event.key.toLowerCase() === 'f' && focused && doc) setSearchOpen(true);
+    else return;
+    event.preventDefault();
+  });
+  useEffect(() => {
+    const listener = (event: KeyboardEvent) => onKeyDown(event);
+    window.addEventListener('keydown', listener);
+    return () => window.removeEventListener('keydown', listener);
+  }, []);
 
   const goToIndex = useCallback((index: number) => {
     const el = scrollRef.current;
@@ -282,8 +366,34 @@ export function PdfViewer({
     }
   }
 
+  /* ----- context menu: remember the clicked point and selection before the menu takes focus ----- */
+  const onContextMenu = (event: React.MouseEvent) => {
+    const pageEl = (event.target as Element).closest<HTMLElement>('[data-page-number]');
+    let point: PdfPagePoint | null = null;
+    if (pageEl && onInverseSync) {
+      const pageNumber = Number(pageEl.dataset.pageNumber);
+      const viewport = viewports.current.get(pageNumber);
+      if (viewport && Math.abs(viewport.scale - scale) < 1e-6) {
+        const { page, x, y } = inverseRequestFromClick(viewport, pageEl.getBoundingClientRect(), pageNumber, event.clientX, event.clientY);
+        point = { page, x, y };
+      }
+    }
+    const selection = window.getSelection();
+    const anchor = selection?.anchorNode;
+    const text = selection && anchor && scrollRef.current?.contains(anchor) ? selection.toString() : '';
+    setMenu({ point, text });
+  };
+
+  const download = () => {
+    if (!downloadUrl) return;
+    const link = document.createElement('a');
+    link.href = downloadUrl;
+    link.download = '';
+    link.click();
+  };
+
   return (
-    <section aria-label={t('workspace.pdf.title')} className="flex h-full min-h-0 flex-col bg-pdf-canvas">
+    <section ref={rootRef} aria-label={t('workspace.pdf.title')} className="flex h-full min-h-0 flex-col bg-pdf-canvas">
       <PdfToolbar
         pageIndex={currentIndex}
         numPages={numPages}
@@ -293,6 +403,10 @@ export function PdfViewer({
         loading={loading && !!doc}
         downloadUrl={doc ? downloadUrl : undefined}
         searchMiss={searchMiss}
+        searchOpen={searchOpen}
+        thumbnailsOpen={thumbnailsOpen}
+        onSearchOpenChange={setSearchOpen}
+        onToggleThumbnails={() => setThumbnails(!thumbnailsOpen)}
         onGoToPage={(p) => goToIndex(p - 1)}
         onZoom={changeZoom}
         onSearch={(q) => void findNext(q)}
@@ -312,35 +426,84 @@ export function PdfViewer({
         </Alert>
       )}
       {banner}
-      <div
-        ref={scrollRef}
-        onScroll={onScroll}
-        tabIndex={0}
-        aria-label={t('workspace.pdf.title')}
-        className="relative min-h-0 flex-1 overflow-auto outline-none focus-visible:outline-2 focus-visible:-outline-offset-2 focus-visible:outline-ring"
-      >
-        {doc ? (
-          <div className="relative mx-auto" style={{ height: layout.totalHeight, minWidth: (layout.widths[currentIndex] ?? 0) + 32 }}>
-            {pages}
+      <div className="flex min-h-0 flex-1">
+        <aside
+          aria-label={t('workspace.pdf.thumbnails')}
+          inert={!showThumbnails}
+          onTransitionEnd={(event) => {
+            if (event.target === event.currentTarget && event.propertyName === 'width' && !showThumbnails) setThumbsMounted(false);
+          }}
+          className={cn('shrink-0 overflow-hidden bg-surface', !thumbDragging && cn('transition-[width]', PANEL_MOTION))}
+          style={{ width: showThumbnails ? thumbSize : 0 }}
+        >
+          <div className="h-full" style={{ width: thumbSize }}>
+            {doc && thumbsMounted && <PdfThumbnails doc={doc} pageSizes={pageSizes} currentIndex={currentIndex} onGoToPage={goToIndex} />}
           </div>
-        ) : loading ? (
-          <div role="status" className="flex h-full items-center justify-center gap-2 text-muted-foreground">
-            <Spinner />
-            {t('workspace.pdf.loading')}
-          </div>
-        ) : (
-          (empty ?? (
-            <Empty className="h-full">
-              <EmptyHeader>
-                <EmptyMedia variant="icon">
-                  <FileIcon />
-                </EmptyMedia>
-                <EmptyTitle>{t('workspace.pdf.empty')}</EmptyTitle>
-                <EmptyDescription>{t('workspace.pdf.emptyDescription')}</EmptyDescription>
-              </EmptyHeader>
-            </Empty>
-          ))
+        </aside>
+        {showThumbnails && (
+          <Resizer
+            orientation="vertical"
+            sign={1}
+            label={t('workspace.pdf.thumbnailsResize')}
+            value={thumbSize}
+            min={THUMBNAILS.MIN}
+            max={THUMBNAILS.MAX}
+            defaultValue={THUMBNAILS.DEFAULT}
+            onChange={setThumbSize}
+            onDraggingChange={setThumbDragging}
+            collapseAt={THUMBNAILS.COLLAPSE_AT}
+            onCollapse={() => {
+              setThumbnails(false);
+              setThumbSize(THUMBNAILS.DEFAULT);
+            }}
+          />
         )}
+        <PdfContextMenu
+          canGoToSource={menu.point !== null}
+          hasSelection={menu.text.length > 0}
+          thumbnailsOpen={thumbnailsOpen}
+          hasDownload={!!doc && !!downloadUrl}
+          onGoToSource={() => menu.point && onInverseSync?.(menu.point)}
+          onCopy={() => void navigator.clipboard?.writeText(menu.text).catch(() => undefined)}
+          onZoomIn={() => changeZoom(stepZoom(scale, 1))}
+          onZoomOut={() => changeZoom(stepZoom(scale, -1))}
+          onFitWidth={() => changeZoom(FIT.WIDTH)}
+          onToggleThumbnails={() => setThumbnails(!thumbnailsOpen)}
+          onSearch={() => setSearchOpen(true)}
+          onDownload={download}
+        >
+          <div
+            ref={scrollRef}
+            onScroll={onScroll}
+            onContextMenu={onContextMenu}
+            tabIndex={0}
+            aria-label={t('workspace.pdf.title')}
+            className="relative min-h-0 min-w-0 flex-1 overflow-auto outline-none focus-visible:outline-2 focus-visible:-outline-offset-2 focus-visible:outline-ring"
+          >
+            {doc ? (
+              <div className="relative mx-auto" style={{ height: layout.totalHeight, minWidth: (layout.widths[currentIndex] ?? 0) + 32 }}>
+                {pages}
+              </div>
+            ) : loading ? (
+              <div role="status" className="flex h-full items-center justify-center gap-2 text-muted-foreground">
+                <Spinner />
+                {t('workspace.pdf.loading')}
+              </div>
+            ) : (
+              (empty ?? (
+                <Empty className="h-full">
+                  <EmptyHeader>
+                    <EmptyMedia variant="icon">
+                      <FileIcon />
+                    </EmptyMedia>
+                    <EmptyTitle>{t('workspace.pdf.empty')}</EmptyTitle>
+                    <EmptyDescription>{t('workspace.pdf.emptyDescription')}</EmptyDescription>
+                  </EmptyHeader>
+                </Empty>
+              ))
+            )}
+          </div>
+        </PdfContextMenu>
       </div>
     </section>
   );

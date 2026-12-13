@@ -16,6 +16,7 @@ import { BuilderDialogs } from '@/features/builders/components/BuilderDialogs';
 import { BUILDER_KIND, useBuilders } from '@/features/builders/use-builders';
 import { BibliographyPanel } from '@/features/bibliography/components/BibliographyPanel';
 import { BottomPanel } from '@/features/build/components/BottomPanel';
+import { EngineMenu } from '@/features/build/components/EngineMenu';
 import { BuildControls } from '@/features/build/components/BuildControls';
 import { BuildDialogs } from '@/features/build/components/BuildDialogs';
 import { BuildStatusSegment } from '@/features/build/components/BuildStatusSegment';
@@ -44,7 +45,7 @@ import { StatusBar } from '@/features/workspace/components/StatusBar';
 import { COMPACT_BREAKPOINT, WorkspaceLayout } from '@/features/workspace/components/WorkspaceLayout';
 import { WorkspaceToolbar } from '@/features/workspace/components/WorkspaceToolbar';
 import { useWorkspaceShortcuts } from '@/features/workspace/use-workspace-shortcuts';
-import { ENGINES, type Project } from '@/lib/api-contract';
+import type { Project } from '@/lib/api-contract';
 import { ACTIVITIES, useLayoutStore, type Activity } from '@/stores/layout-store';
 import { useSelectionStore } from '@/stores/selection-store';
 
@@ -159,6 +160,28 @@ function Workspace({ project }: { project: Project }) {
     } else selectActivity(next);
   };
 
+  /** Opens (never toggles) a sidebar activity, e.g. "Cite" from the editor. */
+  const showActivity = (next: Activity) => {
+    if (compact) {
+      useLayoutStore.setState({ activity: next });
+      setCompactSidebarOpen(true);
+    } else useLayoutStore.setState({ activity: next, sidebarVisible: true });
+  };
+  const editorTools = { canEdit: builders.canInsert, onEquation: openEquationBuilder, onTable: openTableBuilder, onCite: () => showActivity(ACTIVITIES.BIBLIOGRAPHY) };
+
+  // ⌃1–⌃4: layout presets (Escribir, Enfoque, Depurar, Leer).
+  useEffect(() => {
+    const onKey = (e: KeyboardEvent) => {
+      if (!e.ctrlKey || e.metaKey || e.altKey || e.shiftKey) return;
+      const preset = (['write', 'focus', 'debug', 'read'] as const)[Number(e.key) - 1];
+      if (!preset) return;
+      e.preventDefault();
+      useLayoutStore.getState().applyPreset(preset);
+    };
+    window.addEventListener('keydown', onKey);
+    return () => window.removeEventListener('keydown', onKey);
+  }, []);
+
   /* ----- open files ----- */
   const openFile = (path: string) => void documents.open(path);
 
@@ -221,8 +244,9 @@ function Workspace({ project }: { project: Project }) {
           sidebarOpen={sidebarOpen}
           onToggleSidebar={onToggleSidebar}
           buildControls={<BuildControls controller={buildUi.build} />}
+          engineMenu={<EngineMenu project={project} onError={setNotice} />}
           rootMenu={<RootTexMenuItems project={project} onError={setNotice} />}
-          builders={{ canInsert: builders.canInsert, onEquation: openEquationBuilder, onTable: openTableBuilder }}
+          buildStatus={<BuildStatusSegment status={buildUi.build.status} />}
         />
         <LeaseBanner lease={docs.lease} onTakeover={docs.takeover} />
         <RecoveryBanner recovery={recovery} />
@@ -233,19 +257,12 @@ function Workspace({ project }: { project: Project }) {
             sidebarOpen={sidebarOpen}
             rail={<ActivityRail sidebarOpen={sidebarOpen} onSelect={onSelectActivity} badges={{ [ACTIVITIES.PROPOSALS]: pendingProposals }} />}
             sidebar={sidebar}
-            editor={<EditorPane onRequestClose={requestClose} recoveryPending={recovery.pendingPaths} />}
+            editor={<EditorPane onRequestClose={requestClose} recoveryPending={recovery.pendingPaths} tools={editorTools} onForwardSync={forwardSync} />}
             pdf={<PdfPane projectId={project.id} build={buildUi.build} sync={buildUi.sync} viewerRef={buildUi.viewerRef} />}
             panel={<BottomPanel projectId={project.id} build={buildUi.build.build} dirtyPaths={buildUi.dirtyPaths} notify={setNotice} references={<ReferencesPanel workspace={workspace} />} />}
           />
         </main>
-        <StatusBar
-          projectId={project.id}
-          engine={project.settings?.engine ?? ENGINES.PDFLATEX}
-          texlab={texlabStatus(docs.lsp, project.trusted)}
-          onTexlabRetry={docs.retryLsp}
-          buildSegment={<BuildStatusSegment status={buildUi.build.status} />}
-          notice={notice}
-        />
+        <StatusBar projectId={project.id} texlab={texlabStatus(docs.lsp, project.trusted)} onTexlabRetry={docs.retryLsp} dirtyPaths={buildUi.dirtyPaths} notice={notice} />
       </div>
 
       <BuilderDialogs controller={builders} />

@@ -133,6 +133,11 @@ export function statusBar(page: Page): Locator {
   return page.getByRole('contentinfo', { name: 'Status bar' });
 }
 
+/** Build phase and PDF freshness: they live with the compiler options in the editor top bar. */
+export function buildStatus(page: Page): Locator {
+  return page.getByRole('group', { name: 'Compiler options' });
+}
+
 export async function selectActivity(page: Page, name: 'Explorer' | 'Outline' | 'Bibliography' | 'Source control' | RegExp): Promise<void> {
   const button = page.getByRole('navigation', { name: 'Activity bar' }).getByRole('button', { name: typeof name === 'string' ? new RegExp(`^${name}`) : name });
   if ((await button.getAttribute('aria-pressed')) !== 'true') await button.click();

@@ -140,14 +140,15 @@ test.describe('bibliography panel (FR-11)', () => {
     await openFile(page, INTRO);
     await placeCursor(page, 'Este documento es un fixture', 0);
     await selectActivity(page, 'Bibliography');
-    await entry(page, 'smith2021').getByRole('button', { name: 'Insert citation for smith2021' }).click();
-    await page.getByRole('menuitem', { name: /^\\citep\b/ }).click();
+    // Row hover reveals \citep / \citet (the row click itself inserts \cite).
+    await entry(page, 'smith2021').hover();
+    await entry(page, 'smith2021').getByRole('button', { name: 'Insert \\citep{smith2021}' }).click();
     await expect(page.getByText('Inserted \\citep{smith2021}')).toBeVisible();
     await expect.poll(() => editorText(page)).toContain('\\citep{smith2021}Este documento es un fixture');
     await expectDirty(page, INTRO);
 
-    await entry(page, 'Smith2022:Book').getByRole('button', { name: 'Insert citation for Smith2022:Book' }).click();
-    await page.getByRole('menuitem', { name: /^\\citep\b/ }).click();
+    await entry(page, 'Smith2022:Book').hover();
+    await entry(page, 'Smith2022:Book').getByRole('button', { name: 'Insert \\citep{Smith2022:Book}' }).click();
     await expect.poll(() => editorText(page)).toContain('\\citep{Smith2022:Book}');
 
     /* --- save all, then the build resolves every citation --- */

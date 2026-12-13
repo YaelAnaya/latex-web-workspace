@@ -1,4 +1,4 @@
-import { ChevronDownIcon, LinkIcon, XIcon } from 'lucide-react';
+import { LinkIcon, XIcon } from 'lucide-react';
 import { useTranslation } from 'react-i18next';
 import { IconButton } from '@/components/app/IconButton';
 import { Badge } from '@/components/ui/badge';
@@ -45,8 +45,8 @@ export function BottomPanel({ projectId, build, dirtyPaths, notify, references }
       aria-label={t('workspace.panel.label')}
       className="flex h-full min-h-0 flex-col gap-0 bg-background"
     >
-      <div className="flex h-8 shrink-0 items-center border-b border-border px-1">
-        <TabsList variant="line" className="h-8">
+      <div className="flex h-10 shrink-0 items-center border-b border-border px-1">
+        <TabsList variant="line" className="h-10">
           <TabsTrigger value={PANEL_TABS.PROBLEMS} className="text-[12px]">
             {t('workspace.panel.problems')}
             <Badge
@@ -65,10 +65,7 @@ export function BottomPanel({ projectId, build, dirtyPaths, notify, references }
           </TabsTrigger>
         </TabsList>
         <div className="ml-auto flex items-center">
-          <IconButton label={t('workspace.panel.collapse')} size="icon-xs" shortcut={SHORTCUT_LABELS.togglePanel()} onClick={togglePanel}>
-            <ChevronDownIcon />
-          </IconButton>
-          <IconButton label={t('workspace.panel.close')} size="icon-xs" onClick={togglePanel}>
+          <IconButton label={t('workspace.panel.close')} size="icon-xs" shortcut={SHORTCUT_LABELS.togglePanel()} onClick={togglePanel}>
             <XIcon />
           </IconButton>
         </div>

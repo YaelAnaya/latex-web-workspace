@@ -81,6 +81,7 @@ test.describe('synctex', () => {
     const pane = pdfPane(page);
     await openFile(page, 'main.tex');
     // Scroll the PDF to a page of body text, then use the toolbar action (centre of the visible page).
+    await pane.getByRole('button', { name: /^Search PDF/ }).click();
     await pane.getByRole('searchbox', { name: 'Search PDF' }).fill('número 7 para generar');
     await pane.getByRole('searchbox', { name: 'Search PDF' }).press('Enter');
     await expect(pane.locator('.pdf-search-hit').first()).toBeVisible();
@@ -137,6 +138,7 @@ test.describe('synctex', () => {
 async function findPdfSpan(page: Page, text: string) {
   const pane = pdfPane(page);
   const search = pane.getByRole('searchbox', { name: 'Search PDF' });
+  if (!(await search.isVisible())) await pane.getByRole('button', { name: /^Search PDF/ }).click();
   await search.fill(text);
   await search.press('Enter');
   const span = pane.locator('.pdf-text-layer span', { hasText: text }).first();

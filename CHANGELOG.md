@@ -24,9 +24,29 @@ Redesign, phase 1 (of 3): structure and visual base.
 - API: `GET /projects?status=&workspace=`, `PUT /projects/{id}/archive|trash`, `/workspaces`
   CRUD and membership; migration `0003_workspaces`.
 
+### Added (redesign phase 3: editor)
+
+- **Top bar:** logo back to Projects, breadcrumb (Projects › project › file) and the compiler options
+  in one place: Build, engine, root file, Auto and the build status; the layout menu holds the
+  presets (Write, Focus, Debug, Read; ⌃1–⌃4) and one switch per pane.
+- **Animated, resizable panes:** a hairline splitter that lights up on hover, shows the size while
+  dragging, snaps (⅓, ½, ⅔), hides a pane when released below its minimum and resets on
+  double-click; opening, closing, snapping and presets animate, the drag itself tracks the pointer.
+- **Editor toolbar** only as wide as the editor (undo/redo, Insert, Cite, formatting; the rest behind
+  "⋯") and an **editor context menu** (clipboard, format, insert, cite, definition, references,
+  show in PDF, TODO, comment).
+- **PDF pane:** thumbnails (toggle, resizable), sticky fit modes (width, full page, 1:1), ⌘/pinch
+  zoom anchored at the pointer, ⌘= ⌘− ⌘0, search on demand and a context menu.
+- **Citations panel:** bibliography-style entries (`[n] Authors (year). Title. Venue.`), filters
+  (All, In use, Unused), "in this file" / "rest" groups and `\citep`/`\citet` on hover.
+- **Word-like status bar:** words of the active file, errors/warnings (open Problems), Git, TexLab,
+  position and encoding.
+
 ### Changed
 
 - Square UI: no rounded corners anywhere (status dots stay round).
+- Every section header (sidebar panels, tabs, PDF, bottom panel) is 40px with a bottom border, so
+  they line up; each option has a single home (no duplicated toggles or zoom controls).
 - **Ledger tables** (chosen from the round-2 prototypes): saved-view tabs with a count (All, Recent,
   No workspace), bordered search focused with ⌘K or the sidebar "Search" button, sort and refresh;
   32px rows with actions on hover; a footer with the selection count, rows per page and pagination;

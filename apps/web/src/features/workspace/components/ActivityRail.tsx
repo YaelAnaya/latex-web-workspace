@@ -43,12 +43,19 @@ export function ActivityRail({
                 aria-controls="workspace-sidebar"
                 onClick={() => onSelect(id)}
                 className={cn(
-                  'relative grid size-9 place-items-center rounded-md text-muted-foreground outline-none hover:bg-muted hover:text-foreground focus-visible:outline-2 focus-visible:outline-ring',
-                  selected && 'bg-muted text-foreground',
+                  'relative grid size-9 place-items-center text-muted-foreground outline-none transition-transform duration-150 ease-out hover:text-foreground focus-visible:outline-2 focus-visible:outline-ring active:scale-[0.96]',
+                  selected && 'text-foreground',
                 )}
               >
-                {selected && <span aria-hidden className="absolute top-1.5 bottom-1.5 -left-1 w-0.5 bg-primary" />}
-                <Icon aria-hidden className="size-[18px]" />
+                {/* Always mounted so selection animates (scale-y from the center), not pops. */}
+                <span
+                  aria-hidden
+                  className={cn(
+                    'absolute top-1.5 bottom-1.5 -left-1 w-0.5 bg-foreground transition-transform duration-200 ease-[cubic-bezier(0.23,1,0.32,1)] motion-reduce:transition-none',
+                    selected ? 'scale-y-100' : 'scale-y-0',
+                  )}
+                />
+                <Icon aria-hidden strokeWidth={1.5} className="size-[18px]" />
                 {badge > 0 && (
                   <span
                     aria-hidden

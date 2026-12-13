@@ -2,6 +2,7 @@ import { describe, expect, it } from 'vitest';
 import {
   anchorToScrollTop,
   captureAnchor,
+  captureZoomAnchor,
   clampPageIndex,
   computeLayout,
   FIT,
@@ -11,6 +12,9 @@ import {
   resolveScale,
   stepZoom,
   visibleRange,
+  wheelZoomScale,
+  zoomAnchorToScroll,
+  ZOOM,
 } from './layout';
 
 const letter = { width: 612, height: 792 };
@@ -82,5 +86,36 @@ describe('scroll position across reloads', () => {
     expect(clampPageIndex(-2, 3)).toBe(0);
     expect(clampPageIndex(1.7, 3)).toBe(1);
     expect(clampPageIndex(5, 0)).toBe(0);
+  });
+});
+
+describe('pointer-anchored zoom', () => {
+  const pages = Array.from({ length: 5 }, () => letter);
+
+  it('keeps the document point under the pointer fixed across a scale change', () => {
+    const before = computeLayout(pages, 1);
+    const scrollWidth = 900;
+    const scroll = { scrollLeft: 120, scrollTop: 1500, scrollWidth };
+    const pointer = { x: 300, y: 200 };
+    const anchor = captureZoomAnchor(before, scroll, pointer)!;
+    const after = computeLayout(pages, 2);
+    const next = zoomAnchorToScroll(after, anchor, 612 * 2 + 32);
+    // The same fraction of the same page sits under the pointer again.
+    const index = anchor.pageIndex;
+    const docY = next.top + pointer.y;
+    expect((docY - after.offsets[index]!) / after.heights[index]!).toBeCloseTo(anchor.fy, 2);
+    const pageLeft = (612 * 2 + 32 - after.widths[index]!) / 2;
+    expect((next.left + pointer.x - pageLeft) / after.widths[index]!).toBeCloseTo(anchor.fx, 2);
+  });
+
+  it('returns null without pages', () => {
+    expect(captureZoomAnchor(computeLayout([], 1), { scrollLeft: 0, scrollTop: 0, scrollWidth: 0 }, { x: 0, y: 0 })).toBeNull();
+  });
+
+  it('multiplies the scale by exp(-deltaY * k) and clamps', () => {
+    expect(wheelZoomScale(1, -100)).toBeCloseTo(Math.exp(0.1), 5); // notch
+    expect(wheelZoomScale(1, -4)).toBeCloseTo(Math.exp(0.04), 5); // pinch
+    expect(wheelZoomScale(1, 10_000)).toBe(ZOOM.MIN);
+    expect(wheelZoomScale(3.9, -400)).toBe(ZOOM.MAX);
   });
 });

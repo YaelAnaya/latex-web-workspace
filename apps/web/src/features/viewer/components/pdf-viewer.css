@@ -70,3 +70,45 @@
     animation: none;
   }
 }
+
+/* Scroll fade: only the edge that still has content behind it fades (thumbnail strip). */
+@property --pdf-fade-start {
+  syntax: '<length>';
+  inherits: false;
+  initial-value: 0px;
+}
+@property --pdf-fade-end {
+  syntax: '<length>';
+  inherits: false;
+  initial-value: 0px;
+}
+@keyframes pdf-fade-start {
+  from {
+    --pdf-fade-start: 0px;
+  }
+  to {
+    --pdf-fade-start: 2rem;
+  }
+}
+@keyframes pdf-fade-end {
+  from {
+    --pdf-fade-end: 2rem;
+  }
+  to {
+    --pdf-fade-end: 0px;
+  }
+}
+.scroll-fade-y {
+  mask-image: linear-gradient(to bottom, transparent, black var(--pdf-fade-start), black calc(100% - var(--pdf-fade-end)), transparent);
+}
+@supports (animation-timeline: scroll()) {
+  .scroll-fade-y {
+    animation:
+      pdf-fade-start 1ms linear both,
+      pdf-fade-end 1ms linear both;
+    animation-range:
+      0 3rem,
+      calc(100% - 3rem) 100%;
+    animation-timeline: scroll(self), scroll(self);
+  }
+}
