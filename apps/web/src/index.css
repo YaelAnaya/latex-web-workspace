@@ -52,7 +52,8 @@
   --code-citation: #b45309;
   --code-keyword: #be185d;
   --editor-selection: #dbeafe;
-  --editor-active-line: #f8fafc;
+  /* Translucent: an opaque line background would paint over a selection on the same line. */
+  --editor-active-line: rgb(15 23 42 / 0.03);
   --editor-search-match: #fef08a;
 
   /* PDF pages stay white even in dark mode (§2 PDF row). */
@@ -90,7 +91,7 @@
   --code-citation: #fcd34d;
   --code-keyword: #f9a8d4;
   --editor-selection: #1e3a8a;
-  --editor-active-line: #1f1f23;
+  --editor-active-line: rgb(255 255 255 / 0.03);
   --editor-search-match: #713f12;
 
   --pdf-canvas: #111113;

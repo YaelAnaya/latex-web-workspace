@@ -352,6 +352,26 @@ test.describe('explorer file operations (FR-01)', () => {
 });
 
 test.describe('editor behaviour (FR-02)', () => {
+  test('a selection on the active line stays visible (the line highlight is translucent)', async ({ page }) => {
+    const { project } = await fixtureProject('thesis');
+    await openWorkspace(page, project.id);
+    await openFile(page, 'main.tex');
+    await placeCursor(page, '\\author{Fixture Author}', 0);
+    await page.keyboard.press('Shift+End');
+
+    const active = page.locator('.cm-activeLine');
+    await expect(active).toHaveCount(1);
+    await expect(active).toContainText('Fixture Author');
+    await expect(page.locator('.cm-selectionBackground').first()).toBeVisible();
+    // The selection layer sits behind the text, so the active-line background must let it through.
+    const alpha = await active.evaluate((el) => {
+      const bg = getComputedStyle(el).backgroundColor;
+      const parts = bg.match(/[\d.]+/g)?.map(Number) ?? [];
+      return bg.startsWith('rgba') || bg.includes('/') ? (parts[3] ?? 1) : 1;
+    });
+    expect(alpha).toBeLessThan(0.2);
+  });
+
   test('search & replace replaces every match and a single undo restores the original text', async ({ page }) => {
     const { project } = await fixtureProject('thesis');
     await openWorkspace(page, project.id);
