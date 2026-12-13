@@ -11,6 +11,15 @@ DEBOUNCE_RANGE = (300, 3000)
 TIMEOUT_RANGE = (30, 600)
 
 
+class ProjectStatus(StrEnum):
+    """List filter. ``active`` = neither archived nor trashed; ``trashed`` wins over archived."""
+
+    ALL = "all"
+    ACTIVE = "active"
+    ARCHIVED = "archived"
+    TRASHED = "trashed"
+
+
 class Engine(StrEnum):
     PDFLATEX = "pdflatex"
     XELATEX = "xelatex"
@@ -40,6 +49,9 @@ class Project:
     created_at: datetime
     last_opened_at: datetime
     settings: ProjectSettings
+    archived_at: datetime | None = None
+    trashed_at: datetime | None = None
+    workspace_ids: tuple[str, ...] = ()
 
 
 def root_key_for(relative_path: str) -> str:

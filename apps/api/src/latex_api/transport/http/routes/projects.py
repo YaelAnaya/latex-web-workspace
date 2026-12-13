@@ -6,6 +6,8 @@ from typing import Annotated
 from fastapi import APIRouter, Path, Query, Request, Response, status
 from latexws_contracts import api as dto
 
+from latex_api.domain.projects import ProjectStatus
+
 from ..deps import Ctx, get_container
 from ..mappers import project_dto
 from ..problems import problem_responses
@@ -55,10 +57,16 @@ def list_projects(
     ctx: Ctx,
     cursor: Annotated[str | None, Query(max_length=2048)] = None,
     limit: Annotated[int, Query(ge=1, le=200)] = 50,
+    status: Annotated[dto.ProjectStatus, Query()] = "all",
+    workspace: Annotated[uuid.UUID | None, Query(description="Only members of a workspace")] = None,
 ) -> dto.ProjectList:
-    """Registered projects."""
+    """Registered projects. ``status=active`` excludes archived and trashed projects."""
     views, next_cursor = get_container(request).projects.list_projects(
-        ctx, cursor=cursor, limit=limit
+        ctx,
+        cursor=cursor,
+        limit=limit,
+        status=ProjectStatus(status),
+        workspace_id=str(workspace) if workspace else None,
     )
     return dto.ProjectList(items=[project_dto(v) for v in views], next_cursor=next_cursor)
 
@@ -117,6 +125,34 @@ def set_project_trust(
 ) -> dto.Project:
     """Web UI or CLI only (an explicit human action). Trust gates builds, LSP and Git."""
     view = get_container(request).projects.set_trust(ctx, str(project_id), body.trusted)
+    return project_dto(view)
+
+
+@router.put(
+    "/projects/{projectId}/archive",
+    operation_id="setProjectArchived",
+    response_model=dto.Project,
+    responses=problem_responses(403, 404, 422),
+)
+def set_project_archived(
+    project_id: ProjectId, body: dto.ProjectArchiveRequest, request: Request, ctx: Ctx
+) -> dto.Project:
+    """Archive (hide from active lists) or unarchive. The project keeps opening normally."""
+    view = get_container(request).projects.set_archived(ctx, str(project_id), body.archived)
+    return project_dto(view)
+
+
+@router.put(
+    "/projects/{projectId}/trash",
+    operation_id="setProjectTrashed",
+    response_model=dto.Project,
+    responses=problem_responses(403, 404, 422),
+)
+def set_project_trashed(
+    project_id: ProjectId, body: dto.ProjectTrashRequest, request: Request, ctx: Ctx
+) -> dto.Project:
+    """Move to the trash or restore. Emptying the trash is ``DELETE`` (unregister only)."""
+    view = get_container(request).projects.set_trashed(ctx, str(project_id), body.trashed)
     return project_dto(view)
 
 

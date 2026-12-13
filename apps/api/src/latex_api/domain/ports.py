@@ -9,8 +9,9 @@ from typing import Any, Protocol, Self
 
 from .builds import BuildRepository
 from .editor import DraftRepository, LeaseRepository, SessionRepository
-from .projects import Project, ProjectSettings
+from .projects import Project, ProjectSettings, ProjectStatus
 from .proposals import ActivityRepository, ProposalRepository
+from .workspaces import Workspace
 
 
 class Clock(Protocol):
@@ -19,12 +20,33 @@ class Clock(Protocol):
 
 class ProjectRepository(Protocol):
     def get(self, project_id: str) -> Project | None: ...
-    def list(self, *, limit: int, after: tuple[datetime, str] | None) -> Sequence[Project]: ...
+    def list(
+        self,
+        *,
+        limit: int,
+        after: tuple[datetime, str] | None,
+        status: ProjectStatus = ProjectStatus.ALL,
+        workspace_id: str | None = None,
+    ) -> Sequence[Project]: ...
     def all_root_keys(self) -> Mapping[str, str]: ...  # root_key -> project id
     def add(self, project: Project) -> None: ...
     def update_settings(self, project_id: str, settings: ProjectSettings) -> None: ...
     def set_trusted(self, project_id: str, trusted: bool) -> None: ...
     def delete(self, project_id: str) -> bool: ...
+    def set_lifecycle(
+        self, project_id: str, *, archived_at: datetime | None, trashed_at: datetime | None
+    ) -> None: ...
+
+
+class WorkspaceRepository(Protocol):
+    def list(self) -> Sequence[Workspace]: ...
+    def get(self, workspace_id: str) -> Workspace | None: ...
+    def find_by_name(self, name: str) -> Workspace | None: ...
+    def add(self, workspace: Workspace) -> None: ...
+    def rename(self, workspace_id: str, name: str, at: datetime) -> None: ...
+    def delete(self, workspace_id: str) -> bool: ...
+    def add_project(self, workspace_id: str, project_id: str, at: datetime) -> bool: ...
+    def remove_project(self, workspace_id: str, project_id: str) -> bool: ...
 
 
 class AuditRepository(Protocol):
@@ -44,6 +66,7 @@ class AuditRepository(Protocol):
 
 class UnitOfWork(Protocol):
     projects: ProjectRepository
+    workspaces: WorkspaceRepository
     audit: AuditRepository
     builds: BuildRepository
     leases: LeaseRepository

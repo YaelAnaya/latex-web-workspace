@@ -1,4 +1,4 @@
--- SQLite reference DDL at Alembic head (0002_local_access); tests/test_api_migrations.py
+-- SQLite reference DDL at Alembic head (0003_workspaces); tests/test_api_migrations.py
 -- checks the migrated sqlite_master against this file. No credentials are stored (ADR-0006).
 PRAGMA foreign_keys = ON;
 CREATE TABLE project (
@@ -132,3 +132,22 @@ CREATE TABLE audit_event (
 );
 CREATE INDEX idx_audit_project ON audit_event(project_id, created_at DESC);
 CREATE INDEX idx_proposal_pending ON patch_proposal(project_id, status, expires_at);
+CREATE TABLE workspace (
+  id TEXT PRIMARY KEY NOT NULL,
+  name TEXT NOT NULL CHECK (length(trim(name)) BETWEEN 1 AND 80),
+  created_at TEXT NOT NULL,
+  updated_at TEXT NOT NULL
+);
+CREATE UNIQUE INDEX idx_workspace_name ON workspace(name COLLATE NOCASE);
+CREATE TABLE workspace_project (
+  workspace_id TEXT NOT NULL REFERENCES workspace(id) ON DELETE CASCADE,
+  project_id TEXT NOT NULL REFERENCES project(id) ON DELETE CASCADE,
+  added_at TEXT NOT NULL,
+  PRIMARY KEY (workspace_id, project_id)
+);
+CREATE INDEX idx_workspace_project_project ON workspace_project(project_id);
+CREATE TABLE project_lifecycle (
+  project_id TEXT PRIMARY KEY REFERENCES project(id) ON DELETE CASCADE,
+  archived_at TEXT,
+  trashed_at TEXT
+);

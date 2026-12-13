@@ -69,6 +69,11 @@ class Project(CamelModel):
     last_opened_at: datetime
     root_available: bool = Field(description="Root directory currently present on disk")
     settings: ProjectSettings
+    archived_at: datetime | None = Field(default=None, description="Hidden from active lists")
+    trashed_at: datetime | None = Field(
+        default=None, description="In the trash (reversible); deleting only unregisters"
+    )
+    workspace_ids: list[str] = Field(default_factory=list, description="Workspaces it belongs to")
 
 
 class ProjectList(CamelModel):
@@ -96,3 +101,37 @@ class ProjectSettingsPatch(CamelRequest):
 
 class ProjectTrustRequest(CamelRequest):
     trusted: bool
+
+
+ProjectStatus = Literal["all", "active", "archived", "trashed"]
+
+
+class ProjectArchiveRequest(CamelRequest):
+    archived: bool
+
+
+class ProjectTrashRequest(CamelRequest):
+    trashed: bool
+
+
+# --- workspaces ------------------------------------------------------------------
+
+
+class Workspace(CamelModel):
+    id: str
+    name: str
+    created_at: datetime
+    updated_at: datetime
+    project_count: int = Field(ge=0, description="Member projects that are not in the trash")
+
+
+class WorkspaceList(CamelModel):
+    items: list[Workspace]
+
+
+class WorkspaceCreateRequest(CamelRequest):
+    name: str = Field(min_length=1, max_length=200)
+
+
+class WorkspaceUpdateRequest(CamelRequest):
+    name: str = Field(min_length=1, max_length=200)

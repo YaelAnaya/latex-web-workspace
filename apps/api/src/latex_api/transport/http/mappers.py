@@ -5,6 +5,7 @@ from __future__ import annotations
 from latexws_contracts import api as dto
 
 from latex_api.application.projects_service import ProjectView
+from latex_api.domain.workspaces import Workspace
 
 
 def project_dto(view: ProjectView) -> dto.Project:
@@ -26,4 +27,17 @@ def project_dto(view: ProjectView) -> dto.Project:
             debounce_ms=s.debounce_ms,
             timeout_seconds=s.timeout_seconds,
         ),
+        archived_at=p.archived_at,
+        trashed_at=p.trashed_at,
+        workspace_ids=list(p.workspace_ids),
+    )
+
+
+def workspace_dto(w: Workspace) -> dto.Workspace:
+    return dto.Workspace(
+        id=w.id,
+        name=w.name,
+        created_at=w.created_at,
+        updated_at=w.updated_at,
+        project_count=w.project_count,
     )

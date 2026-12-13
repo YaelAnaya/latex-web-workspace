@@ -19,6 +19,7 @@ from latex_api.domain.projects import (
     Engine,
     Project,
     ProjectSettings,
+    ProjectStatus,
     root_key_for,
     roots_overlap,
 )
@@ -106,7 +107,13 @@ class ProjectService:
         return parent, items, next_cursor
 
     def list_projects(
-        self, ctx: CallContext, *, cursor: str | None, limit: int
+        self,
+        ctx: CallContext,
+        *,
+        cursor: str | None,
+        limit: int,
+        status: ProjectStatus = ProjectStatus.ALL,
+        workspace_id: str | None = None,
     ) -> tuple[list[ProjectView], str | None]:
         after: tuple[datetime, str] | None = None
         if cursor:
@@ -117,7 +124,13 @@ class ProjectService:
                 raise InvalidInput("Invalid cursor", code="CURSOR_INVALID") from exc
         limit = max(1, min(limit, MAX_PAGE))
         with self._uow() as uow:
-            rows = list(uow.projects.list(limit=limit + 1, after=after))
+            if workspace_id is not None and uow.workspaces.get(workspace_id) is None:
+                raise NotFound("Workspace not found", code="WORKSPACE_NOT_FOUND")
+            rows = list(
+                uow.projects.list(
+                    limit=limit + 1, after=after, status=status, workspace_id=workspace_id
+                )
+            )
         has_more = len(rows) > limit
         rows = rows[:limit]
         next_cursor = None
@@ -240,6 +253,47 @@ class ProjectService:
             )
             uow.commit()
         self._events.publish(project_id, "project.changed", {"change": "trust"})
+        return self._view(self._load(project_id))
+
+    def set_archived(self, ctx: CallContext, project_id: str, archived: bool) -> ProjectView:
+        """Archive hides the project from the active lists; it still opens normally."""
+        return self._set_lifecycle(ctx, project_id, archived=archived)
+
+    def set_trashed(self, ctx: CallContext, project_id: str, trashed: bool) -> ProjectView:
+        """Trash is reversible; deleting from the trash only unregisters (files stay on disk)."""
+        return self._set_lifecycle(ctx, project_id, trashed=trashed)
+
+    def _set_lifecycle(
+        self,
+        ctx: CallContext,
+        project_id: str,
+        *,
+        archived: bool | None = None,
+        trashed: bool | None = None,
+    ) -> ProjectView:
+        action = "project.archive" if archived is not None else "project.trash"
+        self._guard.require_human(ctx, action=action, project_id=project_id)
+        now = self._clock.now()
+        with self._uow(write=True) as uow:
+            current = uow.projects.get(project_id)
+            if current is None:
+                raise NotFound("Project not found", code="PROJECT_NOT_FOUND")
+            archived_at = current.archived_at
+            trashed_at = current.trashed_at
+            if archived is not None:
+                archived_at = (archived_at or now) if archived else None
+            if trashed is not None:
+                trashed_at = (trashed_at or now) if trashed else None
+            uow.projects.set_lifecycle(project_id, archived_at=archived_at, trashed_at=trashed_at)
+            self._guard.record(
+                uow,
+                ctx,
+                action=action,
+                project_id=project_id,
+                metadata={"archived": archived_at is not None, "trashed": trashed_at is not None},
+            )
+            uow.commit()
+        self._events.publish(project_id, "project.changed", {"change": "lifecycle"})
         return self._view(self._load(project_id))
 
     def unregister(self, ctx: CallContext, project_id: str) -> None:

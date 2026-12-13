@@ -44,7 +44,9 @@ class EventEnvelope(CamelModel):
     data: dict[str, Any]
 
 
-ProjectChange = Literal["created", "registered", "settings", "trust", "unregistered"]
+ProjectChange = Literal[
+    "created", "registered", "settings", "trust", "unregistered", "lifecycle", "workspaces"
+]
 
 
 class ProjectChangedData(CamelModel):

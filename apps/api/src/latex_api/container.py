@@ -23,6 +23,7 @@ from .application.project_locks import ProjectLocks
 from .application.projects_service import ProjectService
 from .application.proposals_service import ProposalService
 from .application.recovery_service import RecoveryService
+from .application.workspaces_service import WorkspaceService
 from .config import Settings
 from .infrastructure.artifacts import LocalArtifactStore
 from .infrastructure.bibliography.parser import parse_bibtex
@@ -66,6 +67,7 @@ class Container:
     proposals: ProposalService = field(init=False)
     activity: ActivityService = field(init=False)
     git: GitService = field(init=False)
+    workspaces: WorkspaceService = field(init=False)
 
 
 def build_container(settings: Settings) -> Container:
@@ -93,6 +95,7 @@ def build_container(settings: Settings) -> Container:
     )
     health = HealthService(ready_probe=probe.database_ready, doctor_probe=probe.run)
     container = Container(settings, engine, bus, projects, health)
+    container.workspaces = WorkspaceService(uow_factory=uow, clock=clock, guard=guard, events=bus)
     container.ws_connections = ConnectionLimiter(
         {"events": settings.ws_max_event_connections, "lsp": settings.ws_max_lsp_connections}
     )

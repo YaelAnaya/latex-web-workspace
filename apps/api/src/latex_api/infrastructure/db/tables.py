@@ -34,6 +34,33 @@ project_settings = Table(
     Column("timeout_seconds", Integer, nullable=False),
 )
 
+# --- workspaces and project lifecycle (0003) ------------------------------------------
+
+workspace = Table(
+    "workspace",
+    metadata,
+    Column("id", Text, primary_key=True),
+    Column("name", Text, nullable=False),
+    Column("created_at", Text, nullable=False),
+    Column("updated_at", Text, nullable=False),
+)
+
+workspace_project = Table(
+    "workspace_project",
+    metadata,
+    Column("workspace_id", Text, primary_key=True),
+    Column("project_id", Text, primary_key=True),
+    Column("added_at", Text, nullable=False),
+)
+
+project_lifecycle = Table(
+    "project_lifecycle",
+    metadata,
+    Column("project_id", Text, primary_key=True),
+    Column("archived_at", Text),
+    Column("trashed_at", Text),
+)
+
 app_setting = Table(
     "app_setting",
     metadata,

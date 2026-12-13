@@ -30,6 +30,7 @@ from .transport.http.routes import editor as editor_routes
 from .transport.http.routes import files as files_routes
 from .transport.http.routes import git as git_routes
 from .transport.http.routes import proposals as proposals_routes
+from .transport.http.routes import workspaces as workspaces_routes
 from .transport.http.routes.activity import router as activity_router
 from .transport.ws import events
 from .transport.ws import lsp as lsp_ws
@@ -199,6 +200,7 @@ def create_app(settings: Settings | None = None) -> FastAPI:
     app.include_router(proposals_routes.router, prefix=API_PREFIX)
     app.include_router(activity_router, prefix=API_PREFIX)
     app.include_router(git_routes.router, prefix=API_PREFIX)
+    app.include_router(workspaces_routes.router, prefix=API_PREFIX)
     # add_middleware wraps: the last added is outermost.
     app.add_middleware(
         AccessGuardMiddleware,
