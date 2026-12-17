@@ -8,7 +8,7 @@ import { Kbd } from '@/components/ui/kbd';
 import { Spinner } from '@/components/ui/spinner';
 import { BUILD_PHASES, PDF_FRESHNESS } from '@/features/build/lib/build-state';
 import type { BuildController } from '@/features/build/use-build-controller';
-import { SHORTCUT_LABELS } from '@/features/workspace/shortcuts';
+import { SHORTCUT_LABELS } from '@/features/editor-shell/shortcuts';
 import { useDelayedFlag } from '@/lib/use-delayed-flag';
 import { cn } from '@/lib/utils';
 import { PANEL_TABS, useLayoutStore } from '@/stores/layout-store';

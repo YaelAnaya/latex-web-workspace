@@ -19,16 +19,32 @@ usePreferencesStore.subscribe((state, prev) => {
 });
 installThemeSync();
 
-const queryClient = createAppQueryClient();
-const router = createAppRouter({ queryClient, api });
+async function boot() {
+  // DEV ONLY, opt-in: break-ui worst-case datasets and their toggle appear only with ?data=worst|empty|one|huge
+  // (kept for the session); "Demo data" turns them off again.
+  if (import.meta.env.DEV) {
+    const { currentDataset, installWorstCase } = await import('@/dev/worst-case/install');
+    if (currentDataset() !== 'demo') {
+      installWorstCase();
+      const { DataToggle } = await import('@/dev/worst-case/DataToggle');
+      const host = document.body.appendChild(document.createElement('div'));
+      createRoot(host).render(<DataToggle />);
+    }
+  }
 
-const root = document.getElementById('root');
-if (!root) throw new Error('#root missing');
+  const queryClient = createAppQueryClient();
+  const router = createAppRouter({ queryClient, api });
 
-createRoot(root).render(
-  <StrictMode>
-    <QueryClientProvider client={queryClient}>
-      <RouterProvider router={router} />
-    </QueryClientProvider>
-  </StrictMode>,
-);
+  const root = document.getElementById('root');
+  if (!root) throw new Error('#root missing');
+
+  createRoot(root).render(
+    <StrictMode>
+      <QueryClientProvider client={queryClient}>
+        <RouterProvider router={router} />
+      </QueryClientProvider>
+    </StrictMode>,
+  );
+}
+
+void boot();

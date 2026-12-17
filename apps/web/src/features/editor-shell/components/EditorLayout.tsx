@@ -8,7 +8,7 @@ import { COMPACT_VIEWS, LAYOUT, useLayoutStore } from '@/stores/layout-store';
 /** Below this body width (excluding rail) editor and PDF cannot both keep 320 px + sidebar. */
 export const COMPACT_BREAKPOINT = LAYOUT.SIDEBAR.MIN + LAYOUT.PANE_MIN * 2 + 1;
 
-export interface WorkspaceLayoutProps {
+export interface EditorLayoutProps {
   rail: React.ReactNode;
   sidebar: React.ReactNode;
   editor: React.ReactNode;
@@ -25,7 +25,7 @@ export interface WorkspaceLayoutProps {
  * survive, and every size change animates (open, close, snap, reset, keys) except the drag itself,
  * which tracks the pointer 1:1.
  */
-export function WorkspaceLayout({ rail, sidebar, editor, pdf, panel, compact, sidebarOpen }: WorkspaceLayoutProps) {
+export function EditorLayout({ rail, sidebar, editor, pdf, panel, compact, sidebarOpen }: EditorLayoutProps) {
   const { t } = useTranslation();
   const splitRef = useRef<HTMLDivElement>(null);
   const splitWidth = useElementSize(splitRef).width;

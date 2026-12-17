@@ -15,7 +15,7 @@ const RECENT_MS = 7 * 24 * 60 * 60 * 1000;
 const TAB_TEST: Record<ProjectTab, (p: Project, now: number) => boolean> = {
   all: () => true,
   recent: (p, now) => now - Date.parse(p.lastOpenedAt) <= RECENT_MS,
-  unfiled: (p) => (p.workspaceIds ?? []).length === 0,
+  unfiled: (p) => !p.workspaceId,
 };
 
 function sortValue(p: Project, key: ProjectSortKey): string {

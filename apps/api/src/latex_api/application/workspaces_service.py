@@ -1,4 +1,4 @@
-"""Workspaces: named groups of projects (many-to-many). Projects are never moved on disk."""
+"""Workspaces: named groups of projects (a project is in at most one). Never moves files."""
 
 from __future__ import annotations
 
@@ -65,7 +65,7 @@ class WorkspaceService:
             return self._load(uow, workspace_id)
 
     def delete(self, ctx: CallContext, workspace_id: str) -> None:
-        """Deletes the group only; its projects stay registered (and in other workspaces)."""
+        """Deletes the group only; its projects stay registered, with no workspace."""
         self._guard.require_human(ctx, action="workspace.delete")
         with self._uow(write=True) as uow:
             workspace = self._load(uow, workspace_id)
@@ -79,9 +79,11 @@ class WorkspaceService:
             uow.commit()
 
     def add_project(self, ctx: CallContext, workspace_id: str, project_id: str) -> Workspace:
+        """Moves the project into the workspace, replacing its previous one. Idempotent."""
         return self._membership(ctx, workspace_id, project_id, add=True)
 
     def remove_project(self, ctx: CallContext, workspace_id: str, project_id: str) -> Workspace:
+        """Clears the project's workspace only if it is this one. Idempotent."""
         return self._membership(ctx, workspace_id, project_id, add=False)
 
     # -- helpers -----------------------------------------------------------------
@@ -93,16 +95,22 @@ class WorkspaceService:
         self._guard.require_human(ctx, action=action, project_id=project_id)
         with self._uow(write=True) as uow:
             self._load(uow, workspace_id)
-            if uow.projects.get(project_id) is None:
+            project = uow.projects.get(project_id)
+            if project is None:
                 raise NotFound("Project not found", code="PROJECT_NOT_FOUND")
+            previous = project.workspace_id
             changed = (
-                uow.workspaces.add_project(workspace_id, project_id, self._clock.now())
+                uow.workspaces.move_project(project_id, workspace_id, self._clock.now())
                 if add
                 else uow.workspaces.remove_project(workspace_id, project_id)
             )
             if changed:
                 self._guard.record(
-                    uow, ctx, action=action, project_id=project_id, metadata={"id": workspace_id}
+                    uow,
+                    ctx,
+                    action=action,
+                    project_id=project_id,
+                    metadata={"id": workspace_id, "from": previous},
                 )
             uow.commit()
             workspace = self._load(uow, workspace_id)

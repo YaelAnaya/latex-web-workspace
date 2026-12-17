@@ -34,7 +34,7 @@ project_settings = Table(
     Column("timeout_seconds", Integer, nullable=False),
 )
 
-# --- workspaces and project lifecycle (0003) ------------------------------------------
+# --- workspaces and project lifecycle (0003, single membership since 0004) ------------
 
 workspace = Table(
     "workspace",
@@ -45,6 +45,7 @@ workspace = Table(
     Column("updated_at", Text, nullable=False),
 )
 
+# A project is in at most one workspace: ``project_id`` is UNIQUE (idx_workspace_project_project).
 workspace_project = Table(
     "workspace_project",
     metadata,

@@ -1,11 +1,9 @@
 import { Link, useNavigate, useRouter, useRouterState } from '@tanstack/react-router';
 import {
   ArchiveIcon,
-  ArrowUpRightIcon,
   ChevronDownIcon,
   EllipsisIcon,
   ExternalLinkIcon,
-  FileTextIcon,
   FolderClosedIcon,
   FolderOpenIcon,
   LibraryBigIcon,
@@ -14,7 +12,7 @@ import {
   PencilIcon,
   PlusIcon,
   SearchIcon,
-  Settings2Icon,
+  SettingsIcon,
   Trash2Icon,
   type LucideIcon,
 } from 'lucide-react';
@@ -35,10 +33,10 @@ import {
   AlertDialogTitle,
 } from '@/components/ui/alert-dialog';
 import { Tooltip, TooltipContent, TooltipTrigger } from '@/components/ui/tooltip';
-import { useFilteredProjects, useHealth } from '@/features/projects/api';
-import { useProjectMenu } from '@/features/projects/use-project-menu';
+import { useFilteredProjects } from '@/features/projects/api';
 import { useCreateWorkspace, useDeleteWorkspace, useRenameWorkspace, useWorkspaces } from '@/features/workspaces/api';
 import type { Workspace } from '@/lib/api-contract';
+import { formatNumber } from '@/lib/format';
 import { useErrorMessage } from '@/lib/use-error-message';
 import { cn } from '@/lib/utils';
 import { useCommandStore } from '@/stores/command-store';
@@ -80,6 +78,7 @@ function useIsCurrent(to: ViewPath) {
 }
 
 function NavRow({ to, icon: Icon, label, collapsed, count }: { to: ViewPath; icon: LucideIcon; label: string; collapsed: boolean; count?: number }) {
+  const { i18n } = useTranslation();
   const current = useIsCurrent(to);
   const menu = useLinkMenu();
   return (
@@ -91,7 +90,7 @@ function NavRow({ to, icon: Icon, label, collapsed, count }: { to: ViewPath; ico
             <span className={cn('min-w-0 flex-1 truncate', collapsed && 'sr-only')}>{label}</span>
             {!collapsed && count !== undefined && (
               <span aria-hidden className="text-[12px] tabular-nums opacity-70">
-                {count}
+                {formatNumber(count, i18n.language)}
               </span>
             )}
           </Link>
@@ -181,7 +180,7 @@ function NameField({ initial, pending, error, onSubmit, onCancel }: { initial: s
 }
 
 function WorkspaceRow({ workspace, activeId, onRename, onDelete }: { workspace: Workspace; activeId: string | null; onRename: (w: Workspace) => void; onDelete: (w: Workspace) => void }) {
-  const { t } = useTranslation();
+  const { t, i18n } = useTranslation();
   const linkMenu = useLinkMenu();
   const setCreating = useCommandStore((s) => s.setCreatingWorkspace);
   const active = workspace.id === activeId;
@@ -202,9 +201,9 @@ function WorkspaceRow({ workspace, activeId, onRename, onDelete }: { workspace: 
           {workspace.name}
         </Link>
         {/* Count, replaced by ••• on hover / focus; both stay in the DOM so the menu is reachable by keyboard. */}
-        <span className="relative grid size-6 shrink-0 place-items-center">
+        <span className="relative grid h-6 min-w-6 shrink-0 place-items-center">
           <span aria-hidden className="text-[12px] tabular-nums opacity-70 transition-opacity duration-150 ease-out group-focus-within:opacity-0 group-hover:opacity-0 group-has-[[aria-expanded=true]]:opacity-0">
-            {workspace.projectCount}
+            {formatNumber(workspace.projectCount, i18n.language)}
           </span>
           <ActionsDropdown
             label={t('shell.workspaceActions', { name: workspace.name })}
@@ -220,7 +219,7 @@ function WorkspaceRow({ workspace, activeId, onRename, onDelete }: { workspace: 
 
 /** Overflow list ("N more"): every workspace, searchable. */
 function MoreWorkspaces({ workspaces, hidden, collapsed, activeId }: { workspaces: Workspace[]; hidden: number; collapsed: boolean; activeId: string | null }) {
-  const { t } = useTranslation();
+  const { t, i18n } = useTranslation();
   const navigate = useNavigate();
   const [open, setOpen] = useState(false);
   const [query, setQuery] = useState('');
@@ -265,7 +264,7 @@ function MoreWorkspaces({ workspaces, hidden, collapsed, activeId }: { workspace
                 >
                   <Monogram name={w.name} active={w.id === activeId} />
                   <span className="min-w-0 flex-1 truncate">{w.name}</span>
-                  <span className="text-[11px] text-muted-foreground tabular-nums">{w.projectCount}</span>
+                  <span className="text-[11px] text-muted-foreground tabular-nums">{formatNumber(w.projectCount, i18n.language)}</span>
                 </button>
               </li>
             ))}
@@ -420,76 +419,28 @@ function WorkspacesSection({ collapsed }: { collapsed: boolean }) {
   );
 }
 
-/** "Recent": last opened projects with their date, each with the project row's menu. */
-function RecentSection() {
-  const { t, i18n } = useTranslation();
-  const projects = useFilteredProjects('active');
-  const menu = useProjectMenu({ mode: 'active' });
-  const currentId = useRouterState({ select: (s) => /^\/projects\/([^/]+)$/.exec(s.location.pathname)?.[1] ?? null });
-  const [open, setOpen] = useState(true);
-  const recent = (projects.data ?? []).slice(0, 4);
-  const day = new Intl.DateTimeFormat(i18n.language, { day: '2-digit', month: '2-digit' });
-  if (!recent.length) return null;
+/** Archive, trash and settings: labelled rows at the foot of the sidebar (counts when non-empty). */
+function SystemRows({ collapsed }: { collapsed: boolean }) {
+  const { t } = useTranslation();
+  const archived = useFilteredProjects('archived').data?.length;
+  const trashed = useFilteredProjects('trashed').data?.length;
   return (
-    <section aria-labelledby="sidebar-recent" className="shrink-0 border-t border-border py-1">
-      <SectionHead id="sidebar-recent" label={t('shell.recent')} open={open} onToggle={() => setOpen((o) => !o)} />
-      {open && (
-        <ul className="flex flex-col gap-px">
-          {recent.map((p) => (
-            <RowContextMenu key={p.id} entries={() => menu(p)}>
-              <li>
-                <Link to="/projects/$projectId" params={{ projectId: p.id }} aria-current={p.id === currentId ? 'page' : undefined} className={cn(ROW, 'w-[calc(100%-1rem)]', p.id === currentId && CURRENT)}>
-                  <FileTextIcon aria-hidden strokeWidth={STROKE} className={ICON} />
-                  <span className="min-w-0 flex-1 truncate">{p.displayName}</span>
-                  <time dateTime={p.lastOpenedAt} className="text-[12px] tabular-nums opacity-80">
-                    {day.format(Date.parse(p.lastOpenedAt))}
-                  </time>
-                </Link>
-              </li>
-            </RowContextMenu>
-          ))}
-          <li>
-            <Link to="/projects" className={cn(ROW, 'w-[calc(100%-1rem)] text-foreground')}>
-              <ArrowUpRightIcon aria-hidden strokeWidth={STROKE} className={ICON} />
-              <span className="flex-1">{t('shell.allProjects')}</span>
-            </Link>
-          </li>
-        </ul>
-      )}
-    </section>
-  );
-}
-
-function FooterLink({ to, icon: Icon, label, collapsed }: { to: ViewPath; icon: LucideIcon; label: string; collapsed: boolean }) {
-  const current = useIsCurrent(to);
-  const menu = useLinkMenu();
-  return (
-    <RowContextMenu entries={() => menu(to)}>
-      <span className="inline-grid">
-        <WithTooltip show label={label} side={collapsed ? 'right' : 'top'}>
-          <Link
-            to={to}
-            aria-label={label}
-            aria-current={current ? 'page' : undefined}
-            className={cn('grid size-8 place-items-center transition-transform duration-150 ease-out active:scale-[0.96]', FOCUS, current ? 'bg-foreground/[0.06] text-foreground' : 'text-muted-foreground hover:bg-foreground/[0.04] hover:text-foreground')}
-          >
-            <Icon aria-hidden strokeWidth={STROKE} className={ICON} />
-          </Link>
-        </WithTooltip>
-      </span>
-    </RowContextMenu>
+    <nav aria-label={t('shell.nav.system')} className={cn('flex shrink-0 flex-col gap-px border-t border-border py-2', collapsed && 'items-center')}>
+      <NavRow to="/archive" icon={ArchiveIcon} label={t('shell.nav.archive')} collapsed={collapsed} count={archived || undefined} />
+      <NavRow to="/trash" icon={Trash2Icon} label={t('shell.nav.trash')} collapsed={collapsed} count={trashed || undefined} />
+      <NavRow to="/config" icon={SettingsIcon} label={t('shell.nav.config')} collapsed={collapsed} />
+    </nav>
   );
 }
 
 /**
- * App sidebar for the root views (chosen "Gris + Destacado"): logo, search (⌘K command menu),
- * views, workspaces; at the bottom, recent projects and the archive / trash / settings icons. Every
+ * App sidebar for the root views: logo, search (⌘K command menu), views, workspaces; at the foot,
+ * archive / trash / settings rows. Version, server and notifications live in the status bar. Every
  * row has a right-click menu; workspaces also have •••. The width animates on pointer toggles only.
  */
 export function Sidebar({ collapsed, instant, onToggle }: { collapsed: boolean; instant: boolean; onToggle: () => void }) {
   const { t } = useTranslation();
   const activeProjects = useFilteredProjects('active');
-  const version = useHealth().data?.version;
   const toggleLabel = collapsed ? t('shell.expand') : t('shell.collapse');
   const ToggleIcon = collapsed ? PanelLeftOpenIcon : PanelLeftCloseIcon;
   const toggle = (
@@ -535,13 +486,7 @@ export function Sidebar({ collapsed, instant, onToggle }: { collapsed: boolean; 
         <NavRow to="/library" icon={LibraryBigIcon} label={t('shell.nav.library')} collapsed={collapsed} />
         <WorkspacesSection collapsed={collapsed} />
       </nav>
-      {!collapsed && <RecentSection />}
-      <nav aria-label={t('shell.sidebar')} className={cn('flex shrink-0 items-center gap-1 border-t border-border', collapsed ? 'flex-col py-2' : 'h-12 px-2')}>
-        {!collapsed && <span className="min-w-0 flex-1 truncate px-1 text-[12px] text-muted-foreground">{version ? t('shell.version', { version }) : ''}</span>}
-        <FooterLink to="/archive" icon={ArchiveIcon} label={t('shell.nav.archive')} collapsed={collapsed} />
-        <FooterLink to="/trash" icon={Trash2Icon} label={t('shell.nav.trash')} collapsed={collapsed} />
-        <FooterLink to="/config" icon={Settings2Icon} label={t('shell.nav.config')} collapsed={collapsed} />
-      </nav>
+      <SystemRows collapsed={collapsed} />
     </aside>
   );
 }

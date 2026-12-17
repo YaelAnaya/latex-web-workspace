@@ -1,6 +1,6 @@
 import { isMacPlatform } from '@/lib/platform';
 
-/** Display labels for app shortcuts (UX brief §5). Bindings live in the editor keymap and useWorkspaceShortcuts. */
+/** Display labels for app shortcuts (UX brief §5). Bindings live in the editor keymap and useEditorShortcuts. */
 const mod = () => (isMacPlatform() ? '⌘' : 'Ctrl+');
 const shift = () => (isMacPlatform() ? '⇧' : 'Shift+');
 

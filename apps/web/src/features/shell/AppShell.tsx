@@ -2,8 +2,10 @@ import { Outlet } from '@tanstack/react-router';
 import { useEffect, useState } from 'react';
 import { useShellStore } from '@/stores/shell-store';
 import { Sidebar } from './Sidebar';
+import { ActivityStack } from './status/ActivityStack';
+import { AppStatusBar } from './status/AppStatusBar';
 
-/** Root views (projects, workspaces, library, archive, trash, settings): sidebar + content. */
+/** Root views (projects, workspaces, library, archive, trash, settings): sidebar + content + status bar. */
 export function AppShell() {
   const collapsed = useShellStore((s) => s.sidebarCollapsed);
   const toggle = useShellStore((s) => s.toggleSidebar);
@@ -35,7 +37,11 @@ export function AppShell() {
         }}
       />
       <div className="flex min-w-0 flex-1 flex-col">
-        <Outlet />
+        <div className="relative flex min-h-0 flex-1 flex-col">
+          <Outlet />
+          <ActivityStack />
+        </div>
+        <AppStatusBar />
       </div>
     </div>
   );

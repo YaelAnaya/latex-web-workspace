@@ -1,4 +1,4 @@
-import type { SocketLike } from '@/features/workspace/lib/events';
+import type { SocketLike } from '@/features/editor-shell/lib/events';
 
 /** In-memory WebSocket double for the events and LSP clients. */
 export class FakeSocket implements SocketLike {

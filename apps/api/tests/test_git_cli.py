@@ -44,7 +44,7 @@ def ws(tmp_path: Path) -> Path:
 @pytest.fixture
 def cli(ws: Path, tmp_path: Path) -> GitCli:
     assert GIT is not None
-    return GitCli(workspace_dir=ws, executable=Path(GIT), runtime_dir=tmp_path / "rt")
+    return GitCli(projects_root=ws, executable=Path(GIT), runtime_dir=tmp_path / "rt")
 
 
 @pytest.fixture

@@ -84,7 +84,7 @@ def delete_workspace(workspace_id: WorkspaceId, request: Request, ctx: Ctx) -> R
 def add_project(
     workspace_id: WorkspaceId, project_id: ProjectId, request: Request, ctx: Ctx
 ) -> dto.Workspace:
-    """Idempotent: adding a member twice is a no-op."""
+    """Moves the project into this workspace (replacing its current one). Idempotent."""
     view = get_container(request).workspaces.add_project(ctx, str(workspace_id), str(project_id))
     return workspace_dto(view)
 
@@ -98,6 +98,6 @@ def add_project(
 def remove_project(
     workspace_id: WorkspaceId, project_id: ProjectId, request: Request, ctx: Ctx
 ) -> dto.Workspace:
-    """Idempotent: removing a non-member is a no-op."""
+    """Clears the project's workspace only if it is this one. Idempotent: otherwise a no-op."""
     view = get_container(request).workspaces.remove_project(ctx, str(workspace_id), str(project_id))
     return workspace_dto(view)

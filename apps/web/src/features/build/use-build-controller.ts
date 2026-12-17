@@ -4,7 +4,7 @@ import { useEffect, useEffectEvent, useRef, useState } from 'react';
 import { useTranslation } from 'react-i18next';
 import { useSetTrust, useUpdateProjectSettings } from '@/features/projects/api';
 import { useLatestArtifact } from '@/features/viewer/api';
-import { EVENT_TYPES, useProjectEvents, useProjectResync } from '@/features/workspace/lib/events';
+import { EVENT_TYPES, useProjectEvents, useProjectResync } from '@/features/editor-shell/lib/events';
 import type { Build, BuildCreateRequest, BuildStatus, LatestArtifact, Project } from '@/lib/api-contract';
 import { queryKeys } from '@/lib/query-keys';
 import { useErrorMessage } from '@/lib/use-error-message';
@@ -75,7 +75,7 @@ export function useBuildController({ project, dirtyPaths, saveAll }: BuildContro
 
   /* ----- messages: every build notice and outcome is a toast (success / warning / error / info) ----- */
 
-  const notify = (tone: ToastTone, title: string, extra?: Pick<ToastInput, 'description' | 'action' | 'key'>) => toast({ tone, title, ...extra });
+  const notify = (tone: ToastTone, title: string, extra?: Pick<ToastInput, 'description' | 'action' | 'key'>) => toast({ tone, title, scope: project.displayName, ...extra });
   const viewProblems = { label: t('build.pdf.viewProblems'), run: () => useLayoutStore.getState().showPanelTab(PANEL_TABS.PROBLEMS) };
 
   /** Announces a build that just finished; warnings come from the fresh build diagnostics. */

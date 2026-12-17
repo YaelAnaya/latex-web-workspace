@@ -7,14 +7,21 @@ import json
 import threading
 import uuid
 from collections.abc import Mapping, Sequence
-from dataclasses import dataclass
+from dataclasses import dataclass, replace
 from datetime import datetime
 from typing import Any
 
 from latex_api.domain.errors import Conflict, DomainError, InvalidInput, NotFound
-from latex_api.domain.ports import Clock, EventPublisher, UnitOfWorkFactory, WorkspaceFilesystem
+from latex_api.domain.ports import (
+    Clock,
+    EventPublisher,
+    ProjectsRootFilesystem,
+    UnitOfWork,
+    UnitOfWorkFactory,
+)
 from latex_api.domain.projects import (
     DEBOUNCE_RANGE,
+    NO_WORKSPACE,
     TIMEOUT_RANGE,
     Engine,
     Project,
@@ -37,6 +44,7 @@ Hello, \\LaTeX!
 """
 TEMPLATES: Mapping[str, Mapping[str, bytes]] = {"minimal": {"main.tex": MINIMAL_TEMPLATE}}
 MAX_PAGE = 200
+MAX_BATCH = 500
 
 
 @dataclass(frozen=True, slots=True)
@@ -72,7 +80,7 @@ class ProjectService:
         uow_factory: UnitOfWorkFactory,
         clock: Clock,
         guard: Guard,
-        fs: WorkspaceFilesystem,
+        fs: ProjectsRootFilesystem,
         events: EventPublisher,
     ) -> None:
         self._uow = uow_factory
@@ -87,7 +95,7 @@ class ProjectService:
     def list_directories(
         self, ctx: CallContext, *, parent: str, cursor: str | None, limit: int
     ) -> tuple[str, list[DirectoryView], str | None]:
-        self._guard.require_human(ctx, action="workspace.list_directories")
+        self._guard.require_human(ctx, action="projects_root.list_directories")
         self._fs.ensure_available()
         parent = self._fs.normalize(parent, allow_empty=True)
         after = None
@@ -115,6 +123,7 @@ class ProjectService:
         status: ProjectStatus = ProjectStatus.ALL,
         workspace_id: str | None = None,
     ) -> tuple[list[ProjectView], str | None]:
+        """``workspace_id`` is a workspace id or :data:`NO_WORKSPACE` (projects in none)."""
         after: tuple[datetime, str] | None = None
         if cursor:
             decoded = _decode_cursor(cursor)
@@ -123,12 +132,19 @@ class ProjectService:
             except (TypeError, ValueError, IndexError, KeyError) as exc:
                 raise InvalidInput("Invalid cursor", code="CURSOR_INVALID") from exc
         limit = max(1, min(limit, MAX_PAGE))
+        unassigned = workspace_id == NO_WORKSPACE
+        if unassigned:
+            workspace_id = None
         with self._uow() as uow:
-            if workspace_id is not None and uow.workspaces.get(workspace_id) is None:
-                raise NotFound("Workspace not found", code="WORKSPACE_NOT_FOUND")
+            if workspace_id is not None:
+                self._require_workspace(uow, workspace_id)
             rows = list(
                 uow.projects.list(
-                    limit=limit + 1, after=after, status=status, workspace_id=workspace_id
+                    limit=limit + 1,
+                    after=after,
+                    status=status,
+                    workspace_id=workspace_id,
+                    unassigned=unassigned,
                 )
             )
         has_more = len(rows) > limit
@@ -155,7 +171,10 @@ class ProjectService:
         root_relative_path: str,
         display_name: str | None,
         template: str | None,
+        workspace_id: str | None = None,
     ) -> ProjectView:
+        """Create or register a project; with ``workspace_id`` it joins that workspace in the
+        same unit of work (an unknown workspace means the project is not created)."""
         self._guard.require_human(ctx, action="project.create")
         if template is not None and template not in TEMPLATES:
             raise InvalidInput("Unknown template", code="TEMPLATE_UNKNOWN")
@@ -168,6 +187,8 @@ class ProjectService:
 
         with self._registry_lock:
             with self._uow() as uow:
+                if workspace_id is not None:
+                    self._require_workspace(uow, workspace_id)  # before touching the disk
                 self._check_overlap(key, uow.projects.all_root_keys())
 
             created_dir = False
@@ -196,14 +217,21 @@ class ProjectService:
             change = "created" if template else "registered"
             try:
                 with self._uow(write=True) as uow:
+                    if workspace_id is not None:
+                        self._require_workspace(uow, workspace_id)
                     self._check_overlap(key, uow.projects.all_root_keys())
                     uow.projects.add(project)
+                    metadata: dict[str, Any] = {"rootRelativePath": rel, "template": template}
+                    if workspace_id is not None:
+                        uow.workspaces.move_project(project.id, workspace_id, now)
+                        metadata["workspaceId"] = workspace_id
+                        project = replace(project, workspace_id=workspace_id)
                     self._guard.record(
                         uow,
                         ctx,
                         action=f"project.{change}",
                         project_id=project.id,
-                        metadata={"rootRelativePath": rel, "template": template},
+                        metadata=metadata,
                     )
                     uow.commit()
             except BaseException:
@@ -278,23 +306,102 @@ class ProjectService:
             current = uow.projects.get(project_id)
             if current is None:
                 raise NotFound("Project not found", code="PROJECT_NOT_FOUND")
-            archived_at = current.archived_at
-            trashed_at = current.trashed_at
-            if archived is not None:
-                archived_at = (archived_at or now) if archived else None
-            if trashed is not None:
-                trashed_at = (trashed_at or now) if trashed else None
-            uow.projects.set_lifecycle(project_id, archived_at=archived_at, trashed_at=trashed_at)
-            self._guard.record(
-                uow,
-                ctx,
-                action=action,
-                project_id=project_id,
-                metadata={"archived": archived_at is not None, "trashed": trashed_at is not None},
+            self._apply_lifecycle(
+                uow, ctx, current, action, now, archived=archived, trashed=trashed
             )
             uow.commit()
         self._events.publish(project_id, "project.changed", {"change": "lifecycle"})
         return self._view(self._load(project_id))
+
+    def _apply_lifecycle(
+        self,
+        uow: UnitOfWork,
+        ctx: CallContext,
+        current: Project,
+        action: str,
+        now: datetime,
+        *,
+        archived: bool | None,
+        trashed: bool | None,
+    ) -> None:
+        archived_at = current.archived_at
+        trashed_at = current.trashed_at
+        if archived is not None:
+            archived_at = (archived_at or now) if archived else None
+        if trashed is not None:
+            trashed_at = (trashed_at or now) if trashed else None
+        uow.projects.set_lifecycle(current.id, archived_at=archived_at, trashed_at=trashed_at)
+        self._guard.record(
+            uow,
+            ctx,
+            action=action,
+            project_id=current.id,
+            metadata={"archived": archived_at is not None, "trashed": trashed_at is not None},
+        )
+
+    # -- batch commands (one unit of work, all or nothing) -----------------------------
+
+    def set_workspace_batch(
+        self,
+        ctx: CallContext,
+        project_ids: Sequence[str],
+        workspace_id: str | None,
+    ) -> list[ProjectView]:
+        """Move every project into ``workspace_id`` (replacing its workspace), or clear their
+        workspace with ``None``. An unknown project or workspace changes nothing."""
+        self._guard.require_human(
+            ctx,
+            action="workspace.add_project" if workspace_id else "workspace.remove_project",
+        )
+        ids = self._valid_batch(project_ids)
+        now = self._clock.now()
+        changed: list[str] = []
+        with self._uow(write=True) as uow:
+            if workspace_id is not None:
+                self._require_workspace(uow, workspace_id)
+            for current in self._load_all(uow, ids):
+                previous = current.workspace_id
+                if not uow.workspaces.move_project(current.id, workspace_id, now):
+                    continue
+                changed.append(current.id)
+                self._guard.record(
+                    uow,
+                    ctx,
+                    action="workspace.add_project" if workspace_id else "workspace.remove_project",
+                    project_id=current.id,
+                    metadata={"id": workspace_id or previous, "from": previous},
+                )
+            uow.commit()
+        for project_id in changed:
+            self._events.publish(project_id, "project.changed", {"change": "workspaces"})
+        return self._views(ids)
+
+    def set_lifecycle_batch(
+        self, ctx: CallContext, project_ids: Sequence[str], *, change: str, value: bool
+    ) -> list[ProjectView]:
+        """Archive/unarchive or trash/restore every project; same semantics as the single-item
+        operations, all or nothing."""
+        if change not in ("archive", "trash"):
+            raise InvalidInput("change must be 'archive' or 'trash'", code="INVALID_INPUT")
+        action = f"project.{change}"
+        self._guard.require_human(ctx, action=action)
+        ids = self._valid_batch(project_ids)
+        now = self._clock.now()
+        with self._uow(write=True) as uow:
+            for current in self._load_all(uow, ids):
+                self._apply_lifecycle(
+                    uow,
+                    ctx,
+                    current,
+                    action,
+                    now,
+                    archived=value if change == "archive" else None,
+                    trashed=value if change == "trash" else None,
+                )
+            uow.commit()
+        for project_id in ids:
+            self._events.publish(project_id, "project.changed", {"change": "lifecycle"})
+        return self._views(ids)
 
     def unregister(self, ctx: CallContext, project_id: str) -> None:
         """Remove the project from the registry. Never deletes files on disk."""
@@ -323,6 +430,35 @@ class ProjectService:
         if project is None:
             raise NotFound("Project not found", code="PROJECT_NOT_FOUND")
         return project
+
+    @staticmethod
+    def _require_workspace(uow: UnitOfWork, workspace_id: str) -> None:
+        if uow.workspaces.get(workspace_id) is None:
+            raise NotFound("Workspace not found", code="WORKSPACE_NOT_FOUND")
+
+    @staticmethod
+    def _valid_batch(project_ids: Sequence[str]) -> list[str]:
+        ids = list(project_ids)
+        if not 1 <= len(ids) <= MAX_BATCH:
+            raise InvalidInput(
+                f"projectIds must have between 1 and {MAX_BATCH} items", code="BATCH_SIZE_INVALID"
+            )
+        if len(set(ids)) != len(ids):
+            raise InvalidInput("projectIds must be unique", code="BATCH_DUPLICATE_IDS")
+        return ids
+
+    @staticmethod
+    def _load_all(uow: UnitOfWork, ids: Sequence[str]) -> list[Project]:
+        """The projects in request order; ``404 PROJECT_NOT_FOUND`` if any is unknown."""
+        found = {p.id: p for p in uow.projects.get_many(ids)}
+        if len(found) != len(ids):
+            raise NotFound("Project not found", code="PROJECT_NOT_FOUND")
+        return [found[i] for i in ids]
+
+    def _views(self, ids: Sequence[str]) -> list[ProjectView]:
+        with self._uow() as uow:
+            found = {p.id: p for p in uow.projects.get_many(ids)}
+        return [self._view(found[i]) for i in ids if i in found]
 
     def _view(self, project: Project) -> ProjectView:
         return ProjectView(project, self._fs.root_available(project.root_relative_path))

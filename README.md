@@ -191,7 +191,7 @@ The default dev workspace is inside this repository's own Git work tree, so **`g
 UI is refused there by design**. To exercise the Git features use a workspace outside any Git
 repository: `uv run python scripts/dev.py --web --workspace ~/latex-dev-projects`
 (`dev.py` prints a warning when the workspace is inside a repository; the underlying setting is
-`LATEXWS_WORKSPACE_DIR`).
+`LATEXWS_PROJECTS_ROOT`; the old name `LATEXWS_WORKSPACE_DIR` still works).
 
 ## Running the tests
 

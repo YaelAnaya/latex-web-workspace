@@ -80,14 +80,14 @@
         }
       }
     },
-    "/api/v1/workspace/directories": {
+    "/api/v1/projects-root/directories": {
       "get": {
         "tags": [
           "projects"
         ],
-        "summary": "List Workspace Directories",
-        "description": "Subdirectories of the workspace root (no symlinks, no reserved names).",
-        "operationId": "listWorkspaceDirectories",
+        "summary": "List Projects Root Directories",
+        "description": "Subdirectories of the projects root (no symlinks, no reserved names).",
+        "operationId": "listProjectsRootDirectories",
         "parameters": [
           {
             "name": "parent",
@@ -136,7 +136,7 @@
             "content": {
               "application/json": {
                 "schema": {
-                  "$ref": "#/components/schemas/WorkspaceDirectoryList"
+                  "$ref": "#/components/schemas/ProjectsRootDirectoryList"
                 }
               }
             }
@@ -190,7 +190,7 @@
           "projects"
         ],
         "summary": "List Projects",
-        "description": "Registered projects. ``status=active`` excludes archived and trashed projects.",
+        "description": "Registered projects. ``status=active`` excludes archived and trashed projects.\n\n``workspace=<id>`` lists one workspace's members (404 ``WORKSPACE_NOT_FOUND`` if unknown);\n``workspace=none`` lists the projects that are in no workspace.",
         "operationId": "listProjects",
         "parameters": [
           {
@@ -246,16 +246,16 @@
               "anyOf": [
                 {
                   "type": "string",
-                  "format": "uuid"
+                  "pattern": "^(none|[0-9a-fA-F-]{32,36})$"
                 },
                 {
                   "type": "null"
                 }
               ],
-              "description": "Only members of a workspace",
+              "description": "Only members of this workspace (id), or `none` for projects that are in no workspace. Omit for all projects.",
               "title": "Workspace"
             },
-            "description": "Only members of a workspace"
+            "description": "Only members of this workspace (id), or `none` for projects that are in no workspace. Omit for all projects."
           }
         ],
         "responses": {
@@ -361,6 +361,150 @@
           },
           "503": {
             "description": "Service unavailable",
+            "content": {
+              "application/problem+json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ProblemDetails"
+                }
+              }
+            }
+          },
+          "415": {
+            "description": "Content-Type must be application/json",
+            "content": {
+              "application/problem+json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ProblemDetails"
+                }
+              }
+            }
+          }
+        }
+      }
+    },
+    "/api/v1/projects/batch/workspace": {
+      "post": {
+        "tags": [
+          "projects"
+        ],
+        "summary": "Set Projects Workspace",
+        "description": "Move every listed project into a workspace (replacing its current one), or clear their\nworkspace with ``workspaceId: null``. One unit of work: an unknown project\n(404 ``PROJECT_NOT_FOUND``) or workspace (404 ``WORKSPACE_NOT_FOUND``) changes nothing.",
+        "operationId": "setProjectsWorkspace",
+        "requestBody": {
+          "content": {
+            "application/json": {
+              "schema": {
+                "$ref": "#/components/schemas/ProjectBatchWorkspaceRequest"
+              }
+            }
+          },
+          "required": true
+        },
+        "responses": {
+          "200": {
+            "description": "Successful Response",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ProjectBatchResult"
+                }
+              }
+            }
+          },
+          "403": {
+            "description": "Forbidden",
+            "content": {
+              "application/problem+json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ProblemDetails"
+                }
+              }
+            }
+          },
+          "404": {
+            "description": "Not found",
+            "content": {
+              "application/problem+json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ProblemDetails"
+                }
+              }
+            }
+          },
+          "422": {
+            "description": "Invalid input",
+            "content": {
+              "application/problem+json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ProblemDetails"
+                }
+              }
+            }
+          },
+          "415": {
+            "description": "Content-Type must be application/json",
+            "content": {
+              "application/problem+json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ProblemDetails"
+                }
+              }
+            }
+          }
+        }
+      }
+    },
+    "/api/v1/projects/batch/lifecycle": {
+      "post": {
+        "tags": [
+          "projects"
+        ],
+        "summary": "Set Projects Lifecycle",
+        "description": "Archive/unarchive (``change: archive``) or trash/restore (``change: trash``) every listed\nproject, like ``PUT /projects/{id}/archive|trash``. All or nothing: an unknown project\n(404 ``PROJECT_NOT_FOUND``) changes nothing.",
+        "operationId": "setProjectsLifecycle",
+        "requestBody": {
+          "content": {
+            "application/json": {
+              "schema": {
+                "$ref": "#/components/schemas/ProjectBatchLifecycleRequest"
+              }
+            }
+          },
+          "required": true
+        },
+        "responses": {
+          "200": {
+            "description": "Successful Response",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ProjectBatchResult"
+                }
+              }
+            }
+          },
+          "403": {
+            "description": "Forbidden",
+            "content": {
+              "application/problem+json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ProblemDetails"
+                }
+              }
+            }
+          },
+          "404": {
+            "description": "Not found",
+            "content": {
+              "application/problem+json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ProblemDetails"
+                }
+              }
+            }
+          },
+          "422": {
+            "description": "Invalid input",
             "content": {
               "application/problem+json": {
                 "schema": {
@@ -5554,7 +5698,7 @@
           "workspaces"
         ],
         "summary": "Add Project",
-        "description": "Idempotent: adding a member twice is a no-op.",
+        "description": "Moves the project into this workspace (replacing its current one). Idempotent.",
         "operationId": "addProjectToWorkspace",
         "parameters": [
           {
@@ -5636,7 +5780,7 @@
           "workspaces"
         ],
         "summary": "Remove Project",
-        "description": "Idempotent: removing a non-member is a no-op.",
+        "description": "Clears the project's workspace only if it is this one. Idempotent: otherwise a no-op.",
         "operationId": "removeProjectFromWorkspace",
         "parameters": [
           {
@@ -8032,13 +8176,17 @@
             "title": "Trashedat",
             "description": "In the trash (reversible); deleting only unregisters"
           },
-          "workspaceIds": {
-            "items": {
-              "type": "string"
-            },
-            "type": "array",
-            "title": "Workspaceids",
-            "description": "Workspaces it belongs to"
+          "workspaceId": {
+            "anyOf": [
+              {
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Workspaceid",
+            "description": "The workspace it belongs to (at most one); null for none"
           }
         },
         "type": "object",
@@ -8067,6 +8215,92 @@
           "archived"
         ],
         "title": "ProjectArchiveRequest"
+      },
+      "ProjectBatchLifecycleRequest": {
+        "properties": {
+          "projectIds": {
+            "items": {
+              "type": "string"
+            },
+            "type": "array",
+            "maxItems": 500,
+            "minItems": 1,
+            "title": "Projectids",
+            "description": "Unique project ids (1 to 500)"
+          },
+          "change": {
+            "type": "string",
+            "enum": [
+              "archive",
+              "trash"
+            ],
+            "title": "Change",
+            "description": "Which flag to set: archived or trashed"
+          },
+          "value": {
+            "type": "boolean",
+            "title": "Value",
+            "description": "true to archive/trash, false to unarchive/restore"
+          }
+        },
+        "additionalProperties": false,
+        "type": "object",
+        "required": [
+          "projectIds",
+          "change",
+          "value"
+        ],
+        "title": "ProjectBatchLifecycleRequest"
+      },
+      "ProjectBatchResult": {
+        "properties": {
+          "items": {
+            "items": {
+              "$ref": "#/components/schemas/Project"
+            },
+            "type": "array",
+            "title": "Items",
+            "description": "The updated projects, in request order"
+          }
+        },
+        "type": "object",
+        "required": [
+          "items"
+        ],
+        "title": "ProjectBatchResult"
+      },
+      "ProjectBatchWorkspaceRequest": {
+        "properties": {
+          "projectIds": {
+            "items": {
+              "type": "string"
+            },
+            "type": "array",
+            "maxItems": 500,
+            "minItems": 1,
+            "title": "Projectids",
+            "description": "Unique project ids (1 to 500)"
+          },
+          "workspaceId": {
+            "anyOf": [
+              {
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Workspaceid",
+            "description": "Workspace to move every listed project into (replacing its current one); null clears their workspace. Required: send null explicitly."
+          }
+        },
+        "additionalProperties": false,
+        "type": "object",
+        "required": [
+          "projectIds",
+          "workspaceId"
+        ],
+        "title": "ProjectBatchWorkspaceRequest"
       },
       "ProjectCreateRequest": {
         "properties": {
@@ -8101,6 +8335,18 @@
             ],
             "title": "Template",
             "description": "Create from template in a new or empty directory; omit to register"
+          },
+          "workspaceId": {
+            "anyOf": [
+              {
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Workspaceid",
+            "description": "Put the new project in this workspace, in the same unit of work as its creation (an unknown workspace means the project is not created: 404 WORKSPACE_NOT_FOUND)"
           }
         },
         "additionalProperties": false,
@@ -8297,6 +8543,69 @@
           "trusted"
         ],
         "title": "ProjectTrustRequest"
+      },
+      "ProjectsRootDirectory": {
+        "properties": {
+          "name": {
+            "type": "string",
+            "title": "Name"
+          },
+          "relativePath": {
+            "type": "string",
+            "title": "Relativepath"
+          },
+          "projectId": {
+            "anyOf": [
+              {
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Projectid",
+            "description": "Set when this directory is a registered root"
+          }
+        },
+        "type": "object",
+        "required": [
+          "name",
+          "relativePath",
+          "projectId"
+        ],
+        "title": "ProjectsRootDirectory"
+      },
+      "ProjectsRootDirectoryList": {
+        "properties": {
+          "parent": {
+            "type": "string",
+            "title": "Parent"
+          },
+          "items": {
+            "items": {
+              "$ref": "#/components/schemas/ProjectsRootDirectory"
+            },
+            "type": "array",
+            "title": "Items"
+          },
+          "nextCursor": {
+            "anyOf": [
+              {
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Nextcursor"
+          }
+        },
+        "type": "object",
+        "required": [
+          "parent",
+          "items"
+        ],
+        "title": "ProjectsRootDirectoryList"
       },
       "Proposal": {
         "properties": {
@@ -9084,7 +9393,7 @@
             "type": "integer",
             "minimum": 0.0,
             "title": "Projectcount",
-            "description": "Member projects that are not in the trash"
+            "description": "Active member projects (not archived, not trashed)"
           }
         },
         "type": "object",
@@ -9101,7 +9410,7 @@
         "properties": {
           "name": {
             "type": "string",
-            "maxLength": 200,
+            "maxLength": 80,
             "minLength": 1,
             "title": "Name"
           }
@@ -9112,69 +9421,6 @@
           "name"
         ],
         "title": "WorkspaceCreateRequest"
-      },
-      "WorkspaceDirectory": {
-        "properties": {
-          "name": {
-            "type": "string",
-            "title": "Name"
-          },
-          "relativePath": {
-            "type": "string",
-            "title": "Relativepath"
-          },
-          "projectId": {
-            "anyOf": [
-              {
-                "type": "string"
-              },
-              {
-                "type": "null"
-              }
-            ],
-            "title": "Projectid",
-            "description": "Set when this directory is a registered root"
-          }
-        },
-        "type": "object",
-        "required": [
-          "name",
-          "relativePath",
-          "projectId"
-        ],
-        "title": "WorkspaceDirectory"
-      },
-      "WorkspaceDirectoryList": {
-        "properties": {
-          "parent": {
-            "type": "string",
-            "title": "Parent"
-          },
-          "items": {
-            "items": {
-              "$ref": "#/components/schemas/WorkspaceDirectory"
-            },
-            "type": "array",
-            "title": "Items"
-          },
-          "nextCursor": {
-            "anyOf": [
-              {
-                "type": "string"
-              },
-              {
-                "type": "null"
-              }
-            ],
-            "title": "Nextcursor"
-          }
-        },
-        "type": "object",
-        "required": [
-          "parent",
-          "items"
-        ],
-        "title": "WorkspaceDirectoryList"
       },
       "WorkspaceList": {
         "properties": {
@@ -9196,7 +9442,7 @@
         "properties": {
           "name": {
             "type": "string",
-            "maxLength": 200,
+            "maxLength": 80,
             "minLength": 1,
             "title": "Name"
           }

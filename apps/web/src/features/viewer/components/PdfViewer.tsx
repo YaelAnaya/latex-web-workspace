@@ -489,7 +489,7 @@ export function PdfViewer({
             onContextMenu={onContextMenu}
             tabIndex={0}
             aria-label={t('workspace.pdf.title')}
-            className="relative min-h-0 min-w-0 flex-1 overflow-auto outline-none focus-visible:outline-2 focus-visible:-outline-offset-2 focus-visible:outline-ring"
+            className="relative min-h-0 min-w-0 flex-1 overflow-auto overscroll-contain outline-none focus-visible:outline-2 focus-visible:-outline-offset-2 focus-visible:outline-ring"
           >
             {doc ? (
               // A replacement PDF (after a build) arrives with a short blur cross-fade; the first one does not animate.

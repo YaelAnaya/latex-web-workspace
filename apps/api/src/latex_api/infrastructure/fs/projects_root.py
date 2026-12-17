@@ -1,4 +1,4 @@
-"""Workspace filesystem adapter (project roots, directory browsing, templates)."""
+"""Projects-root filesystem adapter (project roots, directory browsing, templates)."""
 
 from __future__ import annotations
 
@@ -14,9 +14,9 @@ from latex_api.domain.ports import DirectoryEntry, RootInspection
 from .safe_paths import SafeRoot, UnsafePath, join_parts, validate_relative_path
 
 
-class LocalWorkspaceFilesystem:
-    def __init__(self, workspace_dir: Path) -> None:
-        self._root = SafeRoot(workspace_dir)
+class LocalProjectsRootFilesystem:
+    def __init__(self, projects_root: Path) -> None:
+        self._root = SafeRoot(projects_root)
 
     @property
     def safe_root(self) -> SafeRoot:

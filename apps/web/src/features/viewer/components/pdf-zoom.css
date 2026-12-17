@@ -7,13 +7,29 @@
     grid-template-columns 150ms cubic-bezier(0.23, 1, 0.32, 1),
     opacity 120ms ease-out;
 }
-.pdf-zoom:hover .pdf-zoom-reveal,
 .pdf-zoom:focus-within .pdf-zoom-reveal {
   grid-template-columns: 1fr;
   opacity: 1;
   transition:
     grid-template-columns 200ms cubic-bezier(0.23, 1, 0.32, 1),
     opacity 180ms ease-out;
+}
+/* Hover reveal only with a real pointer: a tap would leave it stuck open. */
+@media (hover: hover) and (pointer: fine) {
+  .pdf-zoom:hover .pdf-zoom-reveal {
+    grid-template-columns: 1fr;
+    opacity: 1;
+    transition:
+      grid-template-columns 200ms cubic-bezier(0.23, 1, 0.32, 1),
+      opacity 180ms ease-out;
+  }
+}
+/* No hover at all (touch): the controls stay out. */
+@media (hover: none) {
+  .pdf-zoom-reveal {
+    grid-template-columns: 1fr;
+    opacity: 1;
+  }
 }
 
 /* The mode glyph swaps with scale 0.25 → 1, opacity and a short blur. */

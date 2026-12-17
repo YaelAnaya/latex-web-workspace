@@ -1,6 +1,6 @@
 # Backend Schema · v0.2.0
 
-Versioned REST contract and WebSocket events, Pydantic models, reference DDL [schema.sql](schema.sql) (head, after migration `0002_local_access`, see [ADR-0006](adr/ADR-0006-local-no-auth.md)). Alembic migrations and SQLAlchemy 2 repositories to be implemented. Do not expose the DB to CLI/MCP/worker.
+Versioned REST contract and WebSocket events, Pydantic models, reference DDL [schema.sql](schema.sql) (head, after migration `0004_single_workspace`; `0002_local_access` is described in [ADR-0006](adr/ADR-0006-local-no-auth.md), workspaces in [ADR-0007](adr/ADR-0007-projects-workspaces-library.md)). Alembic migrations and SQLAlchemy 2 repositories to be implemented. Do not expose the DB to CLI/MCP/worker.
 
 ## 1. Data model
 
@@ -16,6 +16,9 @@ erDiagram
   ARTIFACT ||--o| LAST_GOOD_ARTIFACT : selected
   PROJECT ||--o| EDITOR_LEASE : locks
   PROJECT ||--o{ PATCH_PROPOSAL : contains
+  WORKSPACE ||--o{ WORKSPACE_PROJECT : groups
+  PROJECT ||--o| WORKSPACE_PROJECT : "belongs to at most one"
+  PROJECT ||--o| PROJECT_LIFECYCLE : "archived / trashed"
 ```
 
 | Entity | Responsibility / constraints |
@@ -30,11 +33,16 @@ erDiagram
 | last_good_artifact | pointer to the last valid artifact of the same project |
 | editor_lease | generation and expiration, known dirty paths; keyed by generation, no principal |
 | patch_proposal | one file, hash, diff, digest, status, approval and expiry; proposer: `client_id TEXT NOT NULL` (client key), `client_kind` (web/cli/mcp), `client_label`; approver: `approved_by_kind`, `approved_by_label`; `UNIQUE(project_id, client_id, idempotency_key)` |
+| workspace | UUID, name (1..80 characters after trimming, unique ignoring case), timestamps. A named group of projects; deleting it leaves its projects registered with no workspace |
+| workspace_project | `(workspace_id, project_id)` link with `added_at`; `UNIQUE(project_id)` (a project is in at most one workspace); both foreign keys cascade |
+| project_lifecycle | optional `archived_at` / `trashed_at` per project; no row means active. Archive and trash keep the workspace membership |
 | audit_event | action, outcome, `client_kind`, `client_label` (self-declared, not an identity), project, request ID, metadata without secrets |
 
 SQLite local volume, WAL, foreign_keys=ON per connection, busy_timeout=5000, single writer/short operations; timestamps UTC RFC3339, UUID text, SHA256 hex. SQLAlchemy session per use case, avoid external I/O inside a transaction; filesystem/DB state reconciled. Migrations and backup with SQLite backup API, do not copy the active DB without WAL. Do not store data in the container's ephemeral layer. The .tex/.bib/assets files and Git remain on the filesystem. Patch approval requires verifying `status=pending`, an approver client key different from the proposer's and not declared `mcp`, digest/hash, TTL; apply CAS transition to `applying`, persist the expected result hash before rename, reconcile on restart against disk hash, mark interrupted if ambiguous. Do not automatically re-run changes after a crash. Audit retention configurable at 30 days, expired proposals purge patch content per policy. Quotas, cleanup and artifact pin in TRD.
 
 Migration `0002_local_access` (down revision `0001_initial`): drops `browser_login_code` and `principal`; renames `build.principal_id` to `client_id`; drops `editor_lease.principal_id`; `patch_proposal.proposer_id` becomes `client_id` plus `client_kind` and `client_label`, and `approved_by` becomes `approved_by_kind` and `approved_by_label`; `audit_event.principal_id` becomes `client_kind` and `client_label`. Data is preserved: kind and label are copied from the old principal and kind `browser` maps to `web`.
+
+Migration `0004_single_workspace` (down revision `0003_workspaces`): collapses multi-memberships keeping, per project, the membership with the earliest `added_at` (ties: lowest `workspace_id`) and makes `idx_workspace_project_project` UNIQUE. Downgrade only relaxes the index (collapsed rows are not restored).
 
 ## 2. API conventions
 
@@ -46,8 +54,15 @@ In tables, `P` = `/api/v1/projects/{projectId}`; `A` = `/api/v1`. Permission voc
 |---|---|---|
 | GET A/health | version and basic readiness | local |
 | GET A/doctor | services and versions (no secrets) | local (public) |
-| GET A/workspace/directories | relative parent, cursor → folders | local |
-| GET/POST A/projects | filters / register or create, template, rootRelativePath → project | list: local; create: human (not mcp) |
+| GET A/projects-root/directories | relative parent, cursor → folders of the projects root | human (not mcp) |
+| GET/POST A/projects | list: `status` (all\|active\|archived\|trashed), `workspace` (workspace id, or `none` for projects in no workspace; unknown id → 404 `WORKSPACE_NOT_FOUND`), cursor, limit. Create: `rootRelativePath`, optional `displayName`, `template`, `workspaceId` (joins that workspace in the same unit of work; unknown → 404 `WORKSPACE_NOT_FOUND`, nothing created) → project | list: local; create: human (not mcp) |
+| POST A/projects/batch/workspace | `{projectIds: string[1..500 unique], workspaceId: string\|null}` → `{items: Project[]}` in request order; moves every project into the workspace (replacing its current one) or clears it with `null`; all or nothing (404 `PROJECT_NOT_FOUND` / `WORKSPACE_NOT_FOUND`, 422 on bad size, duplicates or missing `workspaceId`) | human (not mcp) |
+| POST A/projects/batch/lifecycle | `{projectIds: string[1..500 unique], change: "archive"\|"trash", value: boolean}` → `{items: Project[]}`; same semantics as `PUT P/archive` / `PUT P/trash`, all or nothing (404 `PROJECT_NOT_FOUND`) | human (not mcp) |
+| PUT P/archive, PUT P/trash | `{archived}` / `{trashed}` → project | human (not mcp) |
+| GET/POST A/workspaces | list (sorted by name, `projectCount` = active members) / `{name}` (1..80; 409 `WORKSPACE_EXISTS`, 422 `WORKSPACE_NAME_INVALID`) | list: local; create: human (not mcp) |
+| GET/PATCH/DELETE A/workspaces/{workspaceId} | workspace / rename / delete the group only (projects stay, with no workspace) | read: local; write: human (not mcp) |
+| PUT A/workspaces/{workspaceId}/projects/{projectId} | moves the project into the workspace, replacing any previous one; idempotent → workspace | human (not mcp) |
+| DELETE A/workspaces/{workspaceId}/projects/{projectId} | clears the project's workspace only if it is this one; idempotent → workspace | human (not mcp) |
 | GET P | metadata, revision state | local |
 | PATCH P/settings | root, engine, auto, timeout | human (not mcp) |
 | PUT P/trust | trusted boolean | human (not mcp) |
@@ -84,7 +99,7 @@ In tables, `P` = `/api/v1/projects/{projectId}`; `A` = `/api/v1`. Permission voc
 
 Removed with ADR-0006: `/auth/*` (bootstrap, browser codes, session) and `/tokens*`.
 
-Text file create uses PUT with `If-None-Match`; POST files restricted to new directories/assets, no overwrite. `GET /projects` returns all registered projects to any client; the MCP adapter itself is bound to one project with `--project`. `build` validates configured root and engine, not free paths or shell arguments. The bibliography parser for the active buffer may run in the frontend; the API indexes saved disk content.
+Text file create uses PUT with `If-None-Match`; POST files restricted to new directories/assets, no overwrite. `GET /projects` returns all registered projects to any client (each carries `workspaceId`, nullable: the one workspace it belongs to); the MCP adapter itself is bound to one project with `--project`. `build` validates configured root and engine, not free paths or shell arguments. The bibliography parser for the active buffer may run in the frontend; the API indexes saved disk content.
 
 ## 3. Reference DTO
 

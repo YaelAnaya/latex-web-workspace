@@ -1,0 +1,24 @@
+/* Activity stack: cards rise in like the toasts, lightly staggered, only when the stack opens
+   (occasional). Switching filters inside it is frequent, so cards then appear instantly. */
+.activity-stack:not([data-settled]) .activity-card {
+  animation: activity-up 220ms cubic-bezier(0.23, 1, 0.32, 1) both;
+  animation-delay: calc(min(var(--i, 0), 6) * 30ms);
+}
+@keyframes activity-up {
+  from {
+    opacity: 0;
+    transform: translateY(8px);
+  }
+}
+
+@media (prefers-reduced-motion: reduce) {
+  .activity-stack:not([data-settled]) .activity-card {
+    animation: activity-fade 150ms ease-out both;
+    animation-delay: 0ms;
+  }
+  @keyframes activity-fade {
+    from {
+      opacity: 0;
+    }
+  }
+}

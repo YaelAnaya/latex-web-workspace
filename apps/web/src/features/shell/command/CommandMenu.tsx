@@ -14,7 +14,7 @@ import { formatRelativeTime } from '@/lib/format';
 import { cn } from '@/lib/utils';
 import { useCommandStore } from '@/stores/command-store';
 import { useLayoutStore } from '@/stores/layout-store';
-import { PRESET_ICONS, PRESET_ORDER } from '@/features/workspace/layout-presets';
+import { PRESET_ICONS, PRESET_ORDER } from '@/features/editor-shell/layout-presets';
 import { ACTION_COMMANDS, fold, useRunCommand, VIEW_COMMANDS } from './commands';
 
 /* ---------- model ---------- */
@@ -108,7 +108,7 @@ function StatusLabel({ projectId }: { projectId: string }) {
 }
 
 function workspaceNames(project: Project, workspaces: Workspace[], fallback: string) {
-  const names = workspaces.filter((w) => project.workspaceIds?.includes(w.id)).map((w) => w.name);
+  const names = workspaces.filter((w) => w.id === project.workspaceId).map((w) => w.name);
   return names.length ? names.join(', ') : fallback;
 }
 

@@ -55,7 +55,7 @@ def spool_env(workspace: Path = DATA / "workspace") -> dict[str, str]:
     env.update(
         {
             "LATEXWS_DEV_MODE": "true",
-            "LATEXWS_WORKSPACE_DIR": str(workspace),
+            "LATEXWS_PROJECTS_ROOT": str(workspace),
             "LATEXWS_STATE_DIR": str(DATA / "state"),
             "LATEXWS_ARTIFACTS_DIR": str(DATA / "artifacts"),
             "LATEXWS_REQUESTS_DIR": str(DATA / "requests"),

@@ -37,7 +37,7 @@ def test_doctor_is_public_and_hides_paths(client: TestClient, tmp_path, settings
     assert checks["worker"]["status"] == "unknown"
     assert str(tmp_path) not in r.text
     for directory in (
-        settings.workspace_dir,
+        settings.projects_root,
         settings.state_dir,
         settings.artifacts_dir,
         settings.requests_dir,
@@ -72,7 +72,7 @@ def test_doctor_reads_worker_heartbeat(client: TestClient, settings) -> None:
 
 
 def test_doctor_reports_missing_workspace(client, settings) -> None:
-    settings.workspace_dir.rmdir()
+    settings.projects_root.rmdir()
     r = client.get("/api/v1/doctor").json()
     assert r["status"] == "error"
     assert {c["name"]: c["status"] for c in r["checks"]}["workspace"] == "error"
@@ -157,7 +157,7 @@ def test_openapi_operation_ids_and_committed_file() -> None:
     assert {
         "getHealth",
         "getDoctor",
-        "listWorkspaceDirectories",
+        "listProjectsRootDirectories",
         "listProjects",
         "createProject",
         "getProject",

@@ -38,8 +38,9 @@ import {
   DropdownMenuTrigger,
 } from '@/components/ui/dropdown-menu';
 import { toolbarButton } from '@/features/shell/ViewHeader';
-import { useWorkspaceMembership, useWorkspaces } from '@/features/workspaces/api';
+import { useMoveProjects, useWorkspaces } from '@/features/workspaces/api';
 import type { Project, Workspace } from '@/lib/api-contract';
+import { MiddleTruncate } from '@/components/app/MiddleTruncate';
 import { formatDateTime, formatRelativeTime } from '@/lib/format';
 import { cn } from '@/lib/utils';
 import { useProjectLifecycle, useUnregisterProjects } from '../api';
@@ -49,21 +50,19 @@ export type { ProjectSortKey, ProjectViewMode } from './use-project-table';
 const ENGINE_LABEL: Record<string, string> = { pdflatex: 'pdfLaTeX', xelatex: 'XeLaTeX', lualatex: 'LuaLaTeX' };
 const STROKE = 1.5;
 
-function WorkspaceTags({ ids, workspaces }: { ids: readonly string[]; workspaces: readonly Workspace[] }) {
-  const names = ids.map((id) => workspaces.find((w) => w.id === id)?.name).filter((n): n is string => !!n);
-  if (!names.length) return <span className="text-muted-foreground">—</span>;
-  const shown = names.slice(0, 2);
-  const rest = names.length - shown.length;
-  // One line per row: the first two tags, then "+N" (the full list is in the title).
+/** The project's workspace (at most one, ADR-0007) as a link, or "—". */
+function WorkspaceCell({ id, workspaces }: { id: string | null | undefined; workspaces: readonly Workspace[] }) {
+  const workspace = id ? workspaces.find((w) => w.id === id) : undefined;
+  if (!workspace) return <span className="text-muted-foreground">—</span>;
   return (
-    <span className="flex w-40 min-w-0 items-center gap-1 overflow-hidden" title={names.join(', ')}>
-      {shown.map((n) => (
-        <span key={n} className="max-w-32 shrink truncate bg-muted px-1.5 py-0.5 text-[12px] whitespace-nowrap text-foreground/80">
-          {n}
-        </span>
-      ))}
-      {rest > 0 && <span className="shrink-0 text-[12px] text-muted-foreground tabular-nums">+{rest}</span>}
-    </span>
+    <Link
+      to="/workspaces/$workspaceId"
+      params={{ workspaceId: workspace.id }}
+      title={workspace.name}
+      className="block w-40 truncate text-foreground/80 hover:text-foreground hover:underline focus-visible:underline"
+    >
+      {workspace.name}
+    </Link>
   );
 }
 
@@ -87,7 +86,7 @@ function useColumns(mode: ProjectViewMode): DataColumn<Project>[] {
     icon: FolderClosedIcon,
     cell: (p) => (
       <span className="flex w-48 min-w-0 items-center gap-2">
-        <Link to="/projects/$projectId" params={{ projectId: p.id }} className="truncate font-medium hover:underline focus-visible:underline">
+        <Link to="/projects/$projectId" params={{ projectId: p.id }} title={p.displayName} className="truncate font-medium hover:underline focus-visible:underline">
           {p.displayName}
         </Link>
         {!p.rootAvailable && (
@@ -103,9 +102,7 @@ function useColumns(mode: ProjectViewMode): DataColumn<Project>[] {
     header: t('views.columns.path'),
     icon: FolderTreeIcon,
     cell: (p) => (
-      <span className="block w-32 truncate font-mono text-[12px] text-muted-foreground" title={p.rootRelativePath}>
-        {p.rootRelativePath}
-      </span>
+      <MiddleTruncate text={p.rootRelativePath} tail={12} className="w-32 font-mono text-[12px] text-muted-foreground" />
     ),
   };
   if (mode === 'archived' || mode === 'trashed') {
@@ -113,17 +110,17 @@ function useColumns(mode: ProjectViewMode): DataColumn<Project>[] {
     return [
       name,
       path,
-      { id: 'workspaces', header: t('views.columns.workspaces'), icon: FolderInputIcon, cell: (p) => <WorkspaceTags ids={p.workspaceIds ?? []} workspaces={workspaces} /> },
+      { id: 'workspaces', header: t('views.columns.workspaces'), icon: FolderInputIcon, cell: (p) => <WorkspaceCell id={p.workspaceId} workspaces={workspaces} /> },
       { id: key, header: t(`views.columns.${key}`), icon: CalendarClockIcon, align: 'right', className: 'w-44', cell: (p) => <When iso={p[key]} /> },
       { id: 'lastOpened', header: t('views.columns.lastOpened'), icon: CalendarClockIcon, align: 'right', className: 'w-40', cell: (p) => <When iso={p.lastOpenedAt} /> },
     ];
   }
   return [
     name,
-    { id: 'workspaces', header: t('views.columns.workspaces'), icon: FolderInputIcon, cell: (p) => <WorkspaceTags ids={p.workspaceIds ?? []} workspaces={workspaces} /> },
+    { id: 'workspaces', header: t('views.columns.workspaces'), icon: FolderInputIcon, cell: (p) => <WorkspaceCell id={p.workspaceId} workspaces={workspaces} /> },
     path,
     { id: 'engine', header: t('views.columns.engine'), icon: CogIcon, className: 'w-28', cell: (p) => ENGINE_LABEL[p.settings.engine] ?? p.settings.engine },
-    { id: 'rootTex', header: t('views.columns.rootTex'), icon: FileCode2Icon, className: 'w-36', cell: (p) => <span className="font-mono text-[12px]">{p.settings.rootTex ?? '—'}</span> },
+    { id: 'rootTex', header: t('views.columns.rootTex'), icon: FileCode2Icon, className: 'w-36', cell: (p) => (p.settings.rootTex ? <MiddleTruncate text={p.settings.rootTex} tail={10} className="w-36 font-mono text-[12px]" /> : '—') },
     {
       id: 'autoBuild',
       header: t('views.columns.autoBuild'),
@@ -147,26 +144,21 @@ function useColumns(mode: ProjectViewMode): DataColumn<Project>[] {
   ];
 }
 
-function MembershipItems({ projects }: { projects: readonly Project[] }) {
+/** Bulk "Move to workspace": one choice for every selected project, "No workspace" included. */
+function MoveItems({ projects, onDone }: { projects: readonly Project[]; onDone: () => void }) {
   const { t } = useTranslation();
   const workspaces = useWorkspaces().data ?? [];
-  const membership = useWorkspaceMembership();
+  const move = useMoveProjects();
   if (!workspaces.length) return <DropdownMenuItem disabled>{t('shell.noWorkspaces')}</DropdownMenuItem>;
-  return workspaces.map((w) => {
-    const all = projects.every((p) => p.workspaceIds?.includes(w.id));
-    return (
-      <DropdownMenuItem
-        key={w.id}
-        onSelect={(e) => {
-          e.preventDefault();
-          membership.mutate({ workspaceId: w.id, projectIds: projects.map((p) => p.id), member: !all });
-        }}
-      >
-        <CheckIcon aria-hidden className={cn('size-3.5', !all && 'invisible')} />
-        <span className="truncate">{w.name}</span>
-      </DropdownMenuItem>
-    );
-  });
+  const current = new Set(projects.map((p) => p.workspaceId ?? null));
+  const only = current.size === 1 ? [...current][0] : undefined;
+  const options: { id: string | null; label: string }[] = [{ id: null, label: t('views.tabs.unfiled') }, ...workspaces.map((w) => ({ id: w.id, label: w.name }))];
+  return options.map((o) => (
+    <DropdownMenuItem key={o.id ?? 'none'} disabled={move.isPending} onSelect={() => o.id !== only && move.mutate({ projectIds: projects.map((p) => p.id), workspaceId: o.id }, { onSuccess: onDone })}>
+      <CheckIcon aria-hidden className={cn('size-3.5', o.id !== only && 'invisible')} />
+      <span className="truncate">{o.label}</span>
+    </DropdownMenuItem>
+  ));
 }
 
 /** Confirmation for "delete permanently" (unregister only; files stay on disk). */
@@ -196,10 +188,10 @@ export function ConfirmUnregister({ projects, onClose }: { projects: Project[] |
 export function ProjectBulkActions({ mode, selected, workspaceId, onDone, onDelete }: { mode: ProjectViewMode; selected: Project[]; workspaceId?: string; onDone: () => void; onDelete: (p: Project[]) => void }) {
   const { t } = useTranslation();
   const lifecycle = useProjectLifecycle();
-  const membership = useWorkspaceMembership();
+  const move = useMoveProjects();
   const ids = selected.map((p) => p.id);
   const run = (change: 'archive' | 'trash', value: boolean) => lifecycle.mutate({ projectIds: ids, change, value }, { onSuccess: onDone });
-  const busy = lifecycle.isPending || membership.isPending;
+  const busy = lifecycle.isPending || move.isPending;
   if (mode === 'trashed') {
     return (
       <>
@@ -220,15 +212,15 @@ export function ProjectBulkActions({ mode, selected, workspaceId, onDone, onDele
         <DropdownMenu>
           <DropdownMenuTrigger disabled={busy} className={toolbarButton}>
             <FolderInputIcon aria-hidden strokeWidth={STROKE} className="size-4" />
-            {t('views.actions.addToWorkspace')}
+            {t('views.actions.moveToWorkspace')}
           </DropdownMenuTrigger>
           <DropdownMenuContent align="start" className="w-52">
-            <MembershipItems projects={selected} />
+            <MoveItems projects={selected} onDone={onDone} />
           </DropdownMenuContent>
         </DropdownMenu>
       )}
       {mode === 'workspace' && workspaceId && (
-        <button type="button" disabled={busy} onClick={() => membership.mutate({ workspaceId, projectIds: ids, member: false }, { onSuccess: onDone })} className={toolbarButton}>
+        <button type="button" disabled={busy} onClick={() => move.mutate({ projectIds: ids, workspaceId: null }, { onSuccess: onDone })} className={toolbarButton}>
           <FolderMinusIcon aria-hidden strokeWidth={STROKE} className="size-4" />
           {t('views.actions.removeFromWorkspace')}
         </button>

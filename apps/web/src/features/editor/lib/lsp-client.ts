@@ -1,6 +1,6 @@
 import type { DocVersion } from '@/lib/api-contract';
 import { projectPath } from '@/lib/api';
-import { websocketUrl, type SocketFactory, type SocketLike } from '@/features/workspace/lib/events';
+import { websocketUrl, type SocketFactory, type SocketLike } from '@/features/editor-shell/lib/events';
 import {
   LSP_MAX_IN_FLIGHT,
   LSP_METHODS,

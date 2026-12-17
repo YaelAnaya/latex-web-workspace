@@ -34,8 +34,8 @@ from .infrastructure.db.repositories import SqlUnitOfWorkFactory
 from .infrastructure.diagnostics import DoctorProbe
 from .infrastructure.events.bus import EventBus
 from .infrastructure.fs.project_files import LocalProjectFiles
+from .infrastructure.fs.projects_root import LocalProjectsRootFilesystem
 from .infrastructure.fs.watcher import WatcherSupervisor
-from .infrastructure.fs.workspace import LocalWorkspaceFilesystem
 from .infrastructure.git.cli import GitCli
 from .infrastructure.lsp.paths import LspProjectPaths
 from .infrastructure.lsp.supervisor import TexLabSupervisor
@@ -83,14 +83,14 @@ def build_container(settings: Settings) -> Container:
         artifacts_dir=settings.artifacts_dir,
         requests_dir=settings.requests_dir,
         results_dir=settings.results_dir,
-        workspace_dir=settings.workspace_dir,
+        projects_root=settings.projects_root,
         texlab_path=settings.texlab_path,
     )
     projects = ProjectService(
         uow_factory=uow,
         clock=clock,
         guard=guard,
-        fs=LocalWorkspaceFilesystem(settings.workspace_dir),
+        fs=LocalProjectsRootFilesystem(settings.projects_root),
         events=bus,
     )
     health = HealthService(ready_probe=probe.database_ready, doctor_probe=probe.run)
@@ -113,7 +113,7 @@ def _wire_files(
     """Files, documents, watcher, lease/drafts/session (M2-02/04/05)."""
     s = container.settings
     locks = ProjectLocks()
-    fs = LocalProjectFiles(s.workspace_dir)
+    fs = LocalProjectFiles(s.projects_root)
     watcher = WatcherSupervisor(
         fs=fs,
         bus=container.bus,
@@ -161,7 +161,7 @@ def _wire_proposals(
         uow_factory=uow,
         clock=clock,
         guard=guard,
-        fs=LocalProjectFiles(container.settings.workspace_dir),
+        fs=LocalProjectFiles(container.settings.projects_root),
         events=container.bus,
         locks=container.project_locks,
         tracker=container.watcher,
@@ -185,7 +185,7 @@ def _wire_git(
         clock=clock,
         guard=guard,
         git=GitCli(
-            workspace_dir=s.workspace_dir,
+            projects_root=s.projects_root,
             executable=s.resolved_git_path(),
             runtime_dir=s.state_dir / "git-runtime",
         ),
@@ -207,7 +207,7 @@ def _wire_lsp(
         uow_factory=uow,
         guard=guard,
         server=supervisor,
-        paths=LspProjectPaths(s.workspace_dir),
+        paths=LspProjectPaths(s.projects_root),
         events=container.bus,
     )
     probe.texlab_probe = supervisor.doctor_check
@@ -219,7 +219,7 @@ def _wire_builds(
     """Build scheduler, spool gateway and artifact cache (M4/M5)."""
     s = container.settings
     store = LocalArtifactStore(s.artifacts_dir)
-    scanner = ProjectScanner(s.workspace_dir, max_entries=s.snapshot_max_entries)
+    scanner = ProjectScanner(s.projects_root, max_entries=s.snapshot_max_entries)
     spool = FileSpoolGateway(
         requests_dir=s.requests_dir,
         results_dir=s.results_dir,
@@ -266,8 +266,8 @@ def prepare_runtime(container: Container) -> None:
         directory.mkdir(parents=True, exist_ok=True, mode=0o700)
     if s.dev_mode:
         s.results_dir.mkdir(parents=True, exist_ok=True, mode=0o700)
-        s.workspace_dir.mkdir(parents=True, exist_ok=True)
-    elif not s.workspace_dir.is_dir():
-        # Never create the workspace mount implicitly outside dev mode.
-        log.warning("workspace directory is missing; project endpoints will return 503")
+        s.projects_root.mkdir(parents=True, exist_ok=True)
+    elif not s.projects_root.is_dir():
+        # Never create the projects root implicitly outside dev mode.
+        log.warning("projects root is missing; project endpoints will return 503")
     migrate.upgrade(container.engine)

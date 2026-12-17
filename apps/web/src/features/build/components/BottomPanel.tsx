@@ -3,7 +3,7 @@ import { useTranslation } from 'react-i18next';
 import { IconButton } from '@/components/app/IconButton';
 import { Badge } from '@/components/ui/badge';
 import { Tabs, TabsContent, TabsList, TabsTrigger } from '@/components/ui/tabs';
-import { SHORTCUT_LABELS } from '@/features/workspace/shortcuts';
+import { SHORTCUT_LABELS } from '@/features/editor-shell/shortcuts';
 import type { Build } from '@/lib/api-contract';
 import { cn } from '@/lib/utils';
 import { PANEL_TABS, useLayoutStore, type PanelTab } from '@/stores/layout-store';

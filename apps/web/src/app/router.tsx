@@ -101,20 +101,20 @@ export const projectSettingsRoute = createRoute({
   component: lazyRouteComponent(() => import('@/routes/project-settings'), 'ProjectSettingsPage'),
 });
 
-export const workspaceRoute = createRoute({
+export const editorRoute = createRoute({
   getParentRoute: () => appRoute,
   path: '/projects/$projectId',
   loader: ({ context, params }) => context.queryClient.ensureQueryData(projectQueryOptions(params.projectId, context.api)),
   pendingComponent: RoutePending,
-  errorComponent: lazyRouteComponent(() => import('@/routes/workspace-error'), 'WorkspaceError'),
-  component: lazyRouteComponent(() => import('@/routes/workspace'), 'WorkspacePage'),
+  errorComponent: lazyRouteComponent(() => import('@/routes/editor-error'), 'EditorError'),
+  component: lazyRouteComponent(() => import('@/routes/editor'), 'EditorPage'),
 });
 
 export const routeTree = rootRoute.addChildren([
   indexRoute,
   appRoute.addChildren([
     shellRoute.addChildren([projectsRoute, workspaceViewRoute, libraryRoute, archiveRoute, trashRoute, configRoute, projectSettingsRoute]),
-    workspaceRoute,
+    editorRoute,
     settingsRedirectRoute,
   ]),
 ]);

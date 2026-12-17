@@ -55,7 +55,7 @@ export function stackEnv(dirs: StackDirs): NodeJS.ProcessEnv {
     LATEXWS_DEV_MODE: 'true',
     LATEXWS_PORT: String(API_PORT),
     LATEXWS_HOST: '127.0.0.1',
-    LATEXWS_WORKSPACE_DIR: dirs.workspace,
+    LATEXWS_PROJECTS_ROOT: dirs.workspace,
     LATEXWS_STATE_DIR: dirs.state,
     LATEXWS_ARTIFACTS_DIR: dirs.artifacts,
     LATEXWS_REQUESTS_DIR: dirs.requests,

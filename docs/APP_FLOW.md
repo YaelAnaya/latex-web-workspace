@@ -4,12 +4,15 @@
 
 | Route | Screen | Entry/exit |
 |---|---|---|
-| `/projects` | Recent, new, open registered folder; the app opens here (no login) | Choose server directory, not arbitrary host path |
-| `/projects/$projectId` | Workspace, Explorer, editor and PDF | Save/compile/recover; switching project releases lease |
-| `/settings` | Editor, appearance, build, toolchain, Agents (MCP) | Installation config and Agents (MCP) |
+| `/projects` | Active projects (tabs: All, Recent, No workspace), new, open registered folder; the app opens here (no login) | Choose a folder of the projects root, not an arbitrary host path |
+| `/workspaces/$workspaceId` | Active projects of one workspace; add/move projects, create a project inside it, rename, delete | Deleting leaves its projects without a workspace |
+| `/library` | Global reference bank: import, edit, use in projects ([ADR-0007](adr/ADR-0007-projects-workspaces-library.md)) | Using a reference regenerates the project's `pliego.bib` |
+| `/archive`, `/trash` | Archived and trashed projects; restore, empty trash (unregisters, files stay) | — |
+| `/projects/$projectId` | Editor: explorer, editor and PDF | Save/compile/recover; switching project releases lease |
+| `/config` (`/settings` redirects) | Editor, appearance, build, toolchain, Agents (MCP) | Installation config and Agents (MCP) |
 | `/projects/$projectId/settings` | Root, engine, trust, auto build | Trust only by human, validation before executing |
 
-Tabs, PDF, builders, outline, Git and proposals are workspace panels/dialogs, not independent routes. Recent and project selector have empty/loading/error states. Deep links contain ID, never absolute path. Save state in backend and UI; browser back/forward does not delete draft.
+Tabs, PDF, builders, outline, Git and proposals are editor panels/dialogs, not independent routes. Recent and project selector have empty/loading/error states. Deep links contain ID, never absolute path. Save state in backend and UI; browser back/forward does not delete draft.
 
 ```mermaid
 flowchart TD

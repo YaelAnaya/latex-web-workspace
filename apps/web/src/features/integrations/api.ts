@@ -3,7 +3,7 @@ import { api } from '@/lib/api';
 import type { ActivityList, Proposal, ProposalApproveRequest, ProposalList } from '@/lib/api-contract';
 import { queryKeys } from '@/lib/query-keys';
 import { fetchManifest } from '@/features/projects/api';
-import { EVENT_TYPES, useProjectEvents, useProjectResync } from '@/features/workspace/lib/events';
+import { EVENT_TYPES, useProjectEvents, useProjectResync } from '@/features/editor-shell/lib/events';
 import { ALL_PROPOSALS, PROPOSAL_STATUS } from './lib/proposals';
 
 /** Rows per page of the panel lists (server maximum is 200). */

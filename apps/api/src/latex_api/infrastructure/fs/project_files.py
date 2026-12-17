@@ -106,8 +106,8 @@ def _lstat(dir_fd: int, name: str) -> os.stat_result | None:
 class LocalProjectFiles:
     """Implements :class:`latex_api.domain.files.ProjectFilesystem`."""
 
-    def __init__(self, workspace_dir: Path) -> None:
-        self._safe = SafeRoot(workspace_dir)
+    def __init__(self, projects_root: Path) -> None:
+        self._safe = SafeRoot(projects_root)
 
     @property
     def safe_root(self) -> SafeRoot:

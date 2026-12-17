@@ -156,6 +156,49 @@
   #root {
     height: 100%;
   }
+  /* The app shell tracks the visible viewport as the browser chrome shows / hides. */
+  #root {
+    height: 100dvh;
+  }
+  html {
+    -webkit-tap-highlight-color: transparent; /* controls have their own :active feedback */
+    -webkit-text-size-adjust: 100%;
+    /* The shell never scrolls as a page: no rubber band / pull-to-refresh. Horizontal stays default so
+       the trackpad back-swipe still works; scrollers that pan sideways contain it themselves. */
+    overscroll-behavior-y: none;
+  }
+  /* Controls: immediate taps (no double-tap-zoom wait) and no text selection on long-press /
+     double-click. Content inside a control that people copy (Problems rows) opts back in with
+     select-text. */
+  button,
+  a,
+  summary,
+  [role="button"],
+  [role="tab"],
+  [role="menuitem"],
+  [role="option"] {
+    touch-action: manipulation;
+  }
+  button,
+  summary,
+  [role="button"],
+  [role="tab"],
+  [role="menuitem"] {
+    -webkit-user-select: none;
+    user-select: none;
+  }
+  /* iOS zooms into inputs under 16px; desktop keeps the 13px UI. */
+  @media (pointer: coarse) {
+    input,
+    textarea,
+    select {
+      font-size: 16px;
+    }
+  }
+  /* Editor and PDF pan sideways: reaching their edge must not trigger browser back navigation. */
+  .cm-scroller {
+    overscroll-behavior: contain;
+  }
   body {
     @apply bg-background text-foreground font-sans antialiased;
     font-size: 13px;

@@ -8,6 +8,8 @@ from datetime import datetime
 from enum import StrEnum
 
 DEBOUNCE_RANGE = (300, 3000)
+#: ``GET /projects?workspace=none``: projects that are in no workspace.
+NO_WORKSPACE = "none"
 TIMEOUT_RANGE = (30, 600)
 
 
@@ -51,7 +53,8 @@ class Project:
     settings: ProjectSettings
     archived_at: datetime | None = None
     trashed_at: datetime | None = None
-    workspace_ids: tuple[str, ...] = ()
+    #: The workspace (group) it belongs to; a project is in at most one.
+    workspace_id: str | None = None
 
 
 def root_key_for(relative_path: str) -> str:

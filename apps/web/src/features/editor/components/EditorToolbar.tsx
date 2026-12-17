@@ -33,7 +33,7 @@ import {
   DropdownMenuShortcut,
   DropdownMenuTrigger,
 } from '@/components/ui/dropdown-menu';
-import { SHORTCUT_LABELS } from '@/features/workspace/shortcuts';
+import { SHORTCUT_LABELS } from '@/features/editor-shell/shortcuts';
 import { cn } from '@/lib/utils';
 import { useEditorSessionInstance } from '../editor-context';
 import { editCommands } from '../lib/edit-commands';

@@ -1,4 +1,4 @@
-"""Workspaces: named groups of projects (many-to-many)."""
+"""Workspaces: named groups of projects (a project belongs to at most one)."""
 
 from __future__ import annotations
 
@@ -14,7 +14,7 @@ class Workspace:
     name: str
     created_at: datetime
     updated_at: datetime
-    #: Members that are not in the trash.
+    #: Active members only: neither archived nor trashed.
     project_count: int = 0
 
 

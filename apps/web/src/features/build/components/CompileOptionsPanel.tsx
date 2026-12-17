@@ -11,7 +11,7 @@ import { useUpdateProjectSettings } from '@/features/projects/api';
 import { artifactPdfUrl } from '@/features/viewer/api';
 import { PdfFirstPage } from '@/features/viewer/components/PdfFirstPage';
 import { useFirstPage } from '@/features/viewer/use-first-page';
-import { SHORTCUT_LABELS } from '@/features/workspace/shortcuts';
+import { SHORTCUT_LABELS } from '@/features/editor-shell/shortcuts';
 import { ENGINES, type Engine } from '@/lib/api-contract';
 import { formatRelativeTime } from '@/lib/format';
 import { useErrorMessage } from '@/lib/use-error-message';

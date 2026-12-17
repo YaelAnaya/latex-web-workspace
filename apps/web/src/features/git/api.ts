@@ -2,7 +2,7 @@ import { queryOptions, useMutation, useQuery, useQueryClient, type QueryClient }
 import { api } from '@/lib/api';
 import type { GitCommitRequest, GitCommitResult, GitDiff, GitIdentity, GitLog, GitStatus } from '@/lib/api-contract';
 import { queryKeys } from '@/lib/query-keys';
-import { EVENT_TYPES, useProjectEvents, useProjectResync } from '@/features/workspace/lib/events';
+import { EVENT_TYPES, useProjectEvents, useProjectResync } from '@/features/editor-shell/lib/events';
 import { isDefinitiveGitError } from './lib/errors';
 
 const LOG_LIMIT = 50;

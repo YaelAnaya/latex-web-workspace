@@ -1,7 +1,7 @@
 import { useQueryClient } from '@tanstack/react-query';
 import { useEffect, useEffectEvent, useLayoutEffect, useState, useSyncExternalStore } from 'react';
 import { useTranslation } from 'react-i18next';
-import { EVENT_TYPES, getEventsManager, useEventsConnection, useProjectEvents, useProjectResync, CONNECTION_STATES, type DocumentChangedData } from '@/features/workspace/lib/events';
+import { EVENT_TYPES, getEventsManager, useEventsConnection, useProjectEvents, useProjectResync, CONNECTION_STATES, type DocumentChangedData } from '@/features/editor-shell/lib/events';
 import { createLeaseApi, deleteDraft, putDraft } from '@/features/recovery/api';
 import { DraftPersister } from '@/features/recovery/lib/draft-persister';
 import { LeaseManager, LEASE_STATES, type LeaseSnapshot } from '@/features/recovery/lib/lease-manager';

@@ -5,7 +5,7 @@ from __future__ import annotations
 from datetime import datetime
 from typing import Literal
 
-from pydantic import Field
+from pydantic import Field, field_validator
 
 from ._base import CamelModel, CamelRequest
 
@@ -36,18 +36,18 @@ class DoctorResponse(CamelModel):
     checks: list[DoctorCheck]
 
 
-# --- workspace & projects ---------------------------------------------------
+# --- projects root & projects -----------------------------------------------
 
 
-class WorkspaceDirectory(CamelModel):
+class ProjectsRootDirectory(CamelModel):
     name: str
     relative_path: str
     project_id: str | None = Field(description="Set when this directory is a registered root")
 
 
-class WorkspaceDirectoryList(CamelModel):
+class ProjectsRootDirectoryList(CamelModel):
     parent: str
-    items: list[WorkspaceDirectory]
+    items: list[ProjectsRootDirectory]
     next_cursor: str | None = None
 
 
@@ -73,7 +73,9 @@ class Project(CamelModel):
     trashed_at: datetime | None = Field(
         default=None, description="In the trash (reversible); deleting only unregisters"
     )
-    workspace_ids: list[str] = Field(default_factory=list, description="Workspaces it belongs to")
+    workspace_id: str | None = Field(
+        default=None, description="The workspace it belongs to (at most one); null for none"
+    )
 
 
 class ProjectList(CamelModel):
@@ -87,6 +89,13 @@ class ProjectCreateRequest(CamelRequest):
     template: Literal["minimal"] | None = Field(
         default=None,
         description="Create from template in a new or empty directory; omit to register",
+    )
+    workspace_id: str | None = Field(
+        default=None,
+        description=(
+            "Put the new project in this workspace, in the same unit of work as its creation "
+            "(an unknown workspace means the project is not created: 404 WORKSPACE_NOT_FOUND)"
+        ),
     )
 
 
@@ -114,7 +123,47 @@ class ProjectTrashRequest(CamelRequest):
     trashed: bool
 
 
+BATCH_MAX = 500
+BatchLifecycleChange = Literal["archive", "trash"]
+
+
+def _unique_ids(value: list[str]) -> list[str]:
+    if len(set(value)) != len(value):
+        raise ValueError("projectIds must be unique")
+    return value
+
+
+class ProjectBatchWorkspaceRequest(CamelRequest):
+    project_ids: list[str] = Field(
+        min_length=1, max_length=BATCH_MAX, description="Unique project ids (1 to 500)"
+    )
+    workspace_id: str | None = Field(
+        description=(
+            "Workspace to move every listed project into (replacing its current one); "
+            "null clears their workspace. Required: send null explicitly."
+        )
+    )
+
+    check_ids = field_validator("project_ids")(_unique_ids)
+
+
+class ProjectBatchLifecycleRequest(CamelRequest):
+    project_ids: list[str] = Field(
+        min_length=1, max_length=BATCH_MAX, description="Unique project ids (1 to 500)"
+    )
+    change: BatchLifecycleChange = Field(description="Which flag to set: archived or trashed")
+    value: bool = Field(description="true to archive/trash, false to unarchive/restore")
+
+    check_ids = field_validator("project_ids")(_unique_ids)
+
+
+class ProjectBatchResult(CamelModel):
+    items: list[Project] = Field(description="The updated projects, in request order")
+
+
 # --- workspaces ------------------------------------------------------------------
+
+WORKSPACE_NAME_MAX = 80
 
 
 class Workspace(CamelModel):
@@ -122,7 +171,9 @@ class Workspace(CamelModel):
     name: str
     created_at: datetime
     updated_at: datetime
-    project_count: int = Field(ge=0, description="Member projects that are not in the trash")
+    project_count: int = Field(
+        ge=0, description="Active member projects (not archived, not trashed)"
+    )
 
 
 class WorkspaceList(CamelModel):
@@ -130,8 +181,8 @@ class WorkspaceList(CamelModel):
 
 
 class WorkspaceCreateRequest(CamelRequest):
-    name: str = Field(min_length=1, max_length=200)
+    name: str = Field(min_length=1, max_length=WORKSPACE_NAME_MAX)
 
 
 class WorkspaceUpdateRequest(CamelRequest):
-    name: str = Field(min_length=1, max_length=200)
+    name: str = Field(min_length=1, max_length=WORKSPACE_NAME_MAX)

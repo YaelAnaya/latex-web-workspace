@@ -415,7 +415,7 @@ def test_success_records_artifact_and_events(client, pid, fake, settings) -> Non
     assert diags["items"][0]["range"]["start"] == {"line": 3, "character": 0}
     assert diags["items"][0]["source"] == "build" and diags["items"][0]["stale"] is False
     # source changes make the artifact and the diagnostics of that file stale
-    (Path(settings.workspace_dir) / "thesis" / "main.tex").write_text("\\documentclass{article}")
+    (Path(settings.projects_root) / "thesis" / "main.tex").write_text("\\documentclass{article}")
     latest = client.get(url(pid, "/artifacts/latest"), headers=CLI).json()
     assert latest["stale"] is True and latest["changedPaths"] == ["main.tex"]
     diags = client.get(url(pid, "/diagnostics?path=main.tex"), headers=CLI).json()
@@ -944,7 +944,7 @@ def test_sync_roundtrip_with_fake_worker(client, pid, fake, settings) -> None:
         (directory / "result.json").write_bytes(raw)
         (directory / "complete").write_text(sha(raw))
 
-    ready_hash = sha((Path(settings.workspace_dir) / "thesis" / "main.tex").read_bytes())
+    ready_hash = sha((Path(settings.projects_root) / "thesis" / "main.tex").read_bytes())
     thread = threading.Thread(target=answer)
     thread.start()
     r = client.post(

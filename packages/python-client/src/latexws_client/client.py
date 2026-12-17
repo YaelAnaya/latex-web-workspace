@@ -330,22 +330,33 @@ class LatexwsClient:
     def doctor(self) -> api_dto.DoctorResponse:
         return self._model(api_dto.DoctorResponse, self._request("GET", "/doctor"))
 
-    # -- workspace and projects --------------------------------------------------------
+    # -- projects root and projects ----------------------------------------------------
 
-    def list_workspace_directories(
+    def list_projects_root_directories(
         self, parent: str = "", *, cursor: str | None = None, limit: int | None = None
-    ) -> api_dto.WorkspaceDirectoryList:
+    ) -> api_dto.ProjectsRootDirectoryList:
         resp = self._request(
             "GET",
-            "/workspace/directories",
+            "/projects-root/directories",
             params={"parent": parent or None, "cursor": cursor, "limit": limit},
         )
-        return self._model(api_dto.WorkspaceDirectoryList, resp)
+        return self._model(api_dto.ProjectsRootDirectoryList, resp)
 
     def list_projects(
-        self, *, cursor: str | None = None, limit: int | None = None
+        self,
+        *,
+        cursor: str | None = None,
+        limit: int | None = None,
+        status: str | None = None,
+        workspace: str | None = None,
     ) -> api_dto.ProjectList:
-        resp = self._request("GET", "/projects", params={"cursor": cursor, "limit": limit})
+        """``status``: all|active|archived|trashed. ``workspace``: a workspace id, or ``"none"``
+        for projects that are in no workspace."""
+        resp = self._request(
+            "GET",
+            "/projects",
+            params={"cursor": cursor, "limit": limit, "status": status, "workspace": workspace},
+        )
         return self._model(api_dto.ProjectList, resp)
 
     def iter_projects(self, *, page_size: int = 200) -> Iterator[api_dto.Project]:
@@ -366,14 +377,17 @@ class LatexwsClient:
         *,
         display_name: str | None = None,
         template: str | None = "minimal",
+        workspace_id: str | None = None,
     ) -> api_dto.Project:
         """Create from a template in a new/empty directory (default) or, with
-        ``template=None``, register an existing directory."""
+        ``template=None``, register an existing directory. ``workspace_id`` puts the project in
+        that workspace atomically."""
         body = api_dto.ProjectCreateRequest.model_validate(
             {
                 "rootRelativePath": root_relative_path,
                 "displayName": display_name,
                 "template": template,
+                "workspaceId": workspace_id,
             }
         )
         resp = self._request("POST", "/projects", json=body.model_dump(by_alias=True))
@@ -397,6 +411,30 @@ class LatexwsClient:
             "PUT", f"/projects/{_seg(project_id)}/trust", json={"trusted": bool(trusted)}
         )
         return self._model(api_dto.Project, resp)
+
+    def set_projects_workspace(
+        self, project_ids: list[str], workspace_id: str | None
+    ) -> list[api_dto.Project]:
+        """Move projects into a workspace (``None`` clears it); all or nothing."""
+        body = api_dto.ProjectBatchWorkspaceRequest.model_validate(
+            {"projectIds": project_ids, "workspaceId": workspace_id}
+        )
+        resp = self._request(
+            "POST", "/projects/batch/workspace", json=body.model_dump(by_alias=True)
+        )
+        return self._model(api_dto.ProjectBatchResult, resp).items
+
+    def set_projects_lifecycle(
+        self, project_ids: list[str], *, change: str, value: bool
+    ) -> list[api_dto.Project]:
+        """``change``: ``"archive"`` or ``"trash"``; all or nothing."""
+        body = api_dto.ProjectBatchLifecycleRequest.model_validate(
+            {"projectIds": project_ids, "change": change, "value": value}
+        )
+        resp = self._request(
+            "POST", "/projects/batch/lifecycle", json=body.model_dump(by_alias=True)
+        )
+        return self._model(api_dto.ProjectBatchResult, resp).items
 
     def delete_project(self, project_id: str) -> None:
         """Unregister the project; its files are left on disk."""

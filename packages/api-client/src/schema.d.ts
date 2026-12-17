@@ -44,7 +44,7 @@ export interface paths {
         patch?: never;
         trace?: never;
     };
-    "/api/v1/workspace/directories": {
+    "/api/v1/projects-root/directories": {
         parameters: {
             query?: never;
             header?: never;
@@ -52,10 +52,10 @@ export interface paths {
             cookie?: never;
         };
         /**
-         * List Workspace Directories
-         * @description Subdirectories of the workspace root (no symlinks, no reserved names).
+         * List Projects Root Directories
+         * @description Subdirectories of the projects root (no symlinks, no reserved names).
          */
-        get: operations["listWorkspaceDirectories"];
+        get: operations["listProjectsRootDirectories"];
         put?: never;
         post?: never;
         delete?: never;
@@ -74,6 +74,9 @@ export interface paths {
         /**
          * List Projects
          * @description Registered projects. ``status=active`` excludes archived and trashed projects.
+         *
+         *     ``workspace=<id>`` lists one workspace's members (404 ``WORKSPACE_NOT_FOUND`` if unknown);
+         *     ``workspace=none`` lists the projects that are in no workspace.
          */
         get: operations["listProjects"];
         put?: never;
@@ -82,6 +85,50 @@ export interface paths {
          * @description Register an existing directory, or create one from a template (new or empty dir).
          */
         post: operations["createProject"];
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
+    "/api/v1/projects/batch/workspace": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        get?: never;
+        put?: never;
+        /**
+         * Set Projects Workspace
+         * @description Move every listed project into a workspace (replacing its current one), or clear their
+         *     workspace with ``workspaceId: null``. One unit of work: an unknown project
+         *     (404 ``PROJECT_NOT_FOUND``) or workspace (404 ``WORKSPACE_NOT_FOUND``) changes nothing.
+         */
+        post: operations["setProjectsWorkspace"];
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
+    "/api/v1/projects/batch/lifecycle": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        get?: never;
+        put?: never;
+        /**
+         * Set Projects Lifecycle
+         * @description Archive/unarchive (``change: archive``) or trash/restore (``change: trash``) every listed
+         *     project, like ``PUT /projects/{id}/archive|trash``. All or nothing: an unknown project
+         *     (404 ``PROJECT_NOT_FOUND``) changes nothing.
+         */
+        post: operations["setProjectsLifecycle"];
         delete?: never;
         options?: never;
         head?: never;
@@ -964,13 +1011,13 @@ export interface paths {
         get?: never;
         /**
          * Add Project
-         * @description Idempotent: adding a member twice is a no-op.
+         * @description Moves the project into this workspace (replacing its current one). Idempotent.
          */
         put: operations["addProjectToWorkspace"];
         post?: never;
         /**
          * Remove Project
-         * @description Idempotent: removing a non-member is a no-op.
+         * @description Clears the project's workspace only if it is this one. Idempotent: otherwise a no-op.
          */
         delete: operations["removeProjectFromWorkspace"];
         options?: never;
@@ -1937,15 +1984,55 @@ export interface components {
              */
             trashedAt?: string | null;
             /**
-             * Workspaceids
-             * @description Workspaces it belongs to
+             * Workspaceid
+             * @description The workspace it belongs to (at most one); null for none
              */
-            workspaceIds?: string[];
+            workspaceId?: string | null;
         };
         /** ProjectArchiveRequest */
         ProjectArchiveRequest: {
             /** Archived */
             archived: boolean;
+        };
+        /** ProjectBatchLifecycleRequest */
+        ProjectBatchLifecycleRequest: {
+            /**
+             * Projectids
+             * @description Unique project ids (1 to 500)
+             */
+            projectIds: string[];
+            /**
+             * Change
+             * @description Which flag to set: archived or trashed
+             * @enum {string}
+             */
+            change: "archive" | "trash";
+            /**
+             * Value
+             * @description true to archive/trash, false to unarchive/restore
+             */
+            value: boolean;
+        };
+        /** ProjectBatchResult */
+        ProjectBatchResult: {
+            /**
+             * Items
+             * @description The updated projects, in request order
+             */
+            items: components["schemas"]["Project"][];
+        };
+        /** ProjectBatchWorkspaceRequest */
+        ProjectBatchWorkspaceRequest: {
+            /**
+             * Projectids
+             * @description Unique project ids (1 to 500)
+             */
+            projectIds: string[];
+            /**
+             * Workspaceid
+             * @description Workspace to move every listed project into (replacing its current one); null clears their workspace. Required: send null explicitly.
+             */
+            workspaceId: string | null;
         };
         /** ProjectCreateRequest */
         ProjectCreateRequest: {
@@ -1958,6 +2045,11 @@ export interface components {
              * @description Create from template in a new or empty directory; omit to register
              */
             template?: "minimal" | null;
+            /**
+             * Workspaceid
+             * @description Put the new project in this workspace, in the same unit of work as its creation (an unknown workspace means the project is not created: 404 WORKSPACE_NOT_FOUND)
+             */
+            workspaceId?: string | null;
         };
         /** ProjectList */
         ProjectList: {
@@ -2008,6 +2100,27 @@ export interface components {
         ProjectTrustRequest: {
             /** Trusted */
             trusted: boolean;
+        };
+        /** ProjectsRootDirectory */
+        ProjectsRootDirectory: {
+            /** Name */
+            name: string;
+            /** Relativepath */
+            relativePath: string;
+            /**
+             * Projectid
+             * @description Set when this directory is a registered root
+             */
+            projectId: string | null;
+        };
+        /** ProjectsRootDirectoryList */
+        ProjectsRootDirectoryList: {
+            /** Parent */
+            parent: string;
+            /** Items */
+            items: components["schemas"]["ProjectsRootDirectory"][];
+            /** Nextcursor */
+            nextCursor?: string | null;
         };
         /** Proposal */
         Proposal: {
@@ -2306,7 +2419,7 @@ export interface components {
             updatedAt: string;
             /**
              * Projectcount
-             * @description Member projects that are not in the trash
+             * @description Active member projects (not archived, not trashed)
              */
             projectCount: number;
         };
@@ -2314,27 +2427,6 @@ export interface components {
         WorkspaceCreateRequest: {
             /** Name */
             name: string;
-        };
-        /** WorkspaceDirectory */
-        WorkspaceDirectory: {
-            /** Name */
-            name: string;
-            /** Relativepath */
-            relativePath: string;
-            /**
-             * Projectid
-             * @description Set when this directory is a registered root
-             */
-            projectId: string | null;
-        };
-        /** WorkspaceDirectoryList */
-        WorkspaceDirectoryList: {
-            /** Parent */
-            parent: string;
-            /** Items */
-            items: components["schemas"]["WorkspaceDirectory"][];
-            /** Nextcursor */
-            nextCursor?: string | null;
         };
         /** WorkspaceList */
         WorkspaceList: {
@@ -2475,7 +2567,7 @@ export interface operations {
             };
         };
     };
-    listWorkspaceDirectories: {
+    listProjectsRootDirectories: {
         parameters: {
             query?: {
                 parent?: string;
@@ -2494,7 +2586,7 @@ export interface operations {
                     [name: string]: unknown;
                 };
                 content: {
-                    "application/json": components["schemas"]["WorkspaceDirectoryList"];
+                    "application/json": components["schemas"]["ProjectsRootDirectoryList"];
                 };
             };
             /** @description Forbidden */
@@ -2541,7 +2633,7 @@ export interface operations {
                 cursor?: string | null;
                 limit?: number;
                 status?: "all" | "active" | "archived" | "trashed";
-                /** @description Only members of a workspace */
+                /** @description Only members of this workspace (id), or `none` for projects that are in no workspace. Omit for all projects. */
                 workspace?: string | null;
             };
             header?: never;
@@ -2648,6 +2740,126 @@ export interface operations {
             };
             /** @description Service unavailable */
             503: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/problem+json": components["schemas"]["ProblemDetails"];
+                };
+            };
+        };
+    };
+    setProjectsWorkspace: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        requestBody: {
+            content: {
+                "application/json": components["schemas"]["ProjectBatchWorkspaceRequest"];
+            };
+        };
+        responses: {
+            /** @description Successful Response */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ProjectBatchResult"];
+                };
+            };
+            /** @description Forbidden */
+            403: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/problem+json": components["schemas"]["ProblemDetails"];
+                };
+            };
+            /** @description Not found */
+            404: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/problem+json": components["schemas"]["ProblemDetails"];
+                };
+            };
+            /** @description Content-Type must be application/json */
+            415: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/problem+json": components["schemas"]["ProblemDetails"];
+                };
+            };
+            /** @description Invalid input */
+            422: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/problem+json": components["schemas"]["ProblemDetails"];
+                };
+            };
+        };
+    };
+    setProjectsLifecycle: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        requestBody: {
+            content: {
+                "application/json": components["schemas"]["ProjectBatchLifecycleRequest"];
+            };
+        };
+        responses: {
+            /** @description Successful Response */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ProjectBatchResult"];
+                };
+            };
+            /** @description Forbidden */
+            403: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/problem+json": components["schemas"]["ProblemDetails"];
+                };
+            };
+            /** @description Not found */
+            404: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/problem+json": components["schemas"]["ProblemDetails"];
+                };
+            };
+            /** @description Content-Type must be application/json */
+            415: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/problem+json": components["schemas"]["ProblemDetails"];
+                };
+            };
+            /** @description Invalid input */
+            422: {
                 headers: {
                     [name: string]: unknown;
                 };

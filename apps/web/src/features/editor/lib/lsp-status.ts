@@ -1,4 +1,4 @@
-import { TEXLAB, type TexlabStatus } from '@/features/workspace/status';
+import { TEXLAB, type TexlabStatus } from '@/features/editor-shell/status';
 import { LSP_CONNECTION, type LspClientSnapshot } from './lsp-client';
 import { LSP_STATES } from './lsp-protocol';
 

@@ -150,7 +150,7 @@ export function ProblemsPanel({ state, activePath, notify }: ProblemsPanelProps)
                     <button
                       type="button"
                       onClick={() => void reveal(p)}
-                      className="flex w-full items-center gap-2 px-3 py-1 text-left hover:bg-muted focus-visible:bg-muted focus-visible:outline-2 focus-visible:-outline-offset-2 focus-visible:outline-ring"
+                      className="flex w-full items-center gap-2 px-3 py-1 text-left select-text hover:bg-muted focus-visible:bg-muted focus-visible:outline-2 focus-visible:-outline-offset-2 focus-visible:outline-ring"
                     >
                       {content}
                     </button>

@@ -2,6 +2,7 @@ import { ArrowDownWideNarrowIcon, CheckIcon, RefreshCwIcon, SearchIcon, XIcon, t
 import { Fragment, type ReactNode } from 'react';
 import { useTranslation } from 'react-i18next';
 import { DropdownMenu, DropdownMenuContent, DropdownMenuItem, DropdownMenuLabel, DropdownMenuSeparator, DropdownMenuTrigger } from '@/components/ui/dropdown-menu';
+import { formatNumber } from '@/lib/format';
 import { cn } from '@/lib/utils';
 
 const STROKE = 1.5;
@@ -43,13 +44,15 @@ export function ViewHeader({
           <Icon aria-hidden strokeWidth={STROKE} className="size-4 shrink-0 text-muted-foreground" />
           {parents.map((p, i) => (
             <Fragment key={i}>
-              <span className="truncate text-muted-foreground">{p}</span>
+              <span className="shrink-0 text-muted-foreground">{p}</span>
               <span aria-hidden className="text-muted-foreground/60">
                 /
               </span>
             </Fragment>
           ))}
-          <h1 className="truncate text-[14px] font-semibold text-balance">{title}</h1>
+          <h1 className="min-w-0 truncate text-[14px] font-semibold" title={title}>
+            {title}
+          </h1>
           {titleAddon}
         </nav>
         {actions && <div className="ml-auto flex shrink-0 items-center gap-2">{actions}</div>}
@@ -67,9 +70,9 @@ export interface ViewTab {
 
 /** Saved views of a table ("All 9", "Recent"…); the active one shows its count. */
 export function ViewTabs({ tabs, value, onChange }: { tabs: readonly ViewTab[]; value: string; onChange: (id: string) => void }) {
-  const { t } = useTranslation();
+  const { t, i18n } = useTranslation();
   return (
-    <div role="tablist" aria-label={t('views.savedViews')} className="flex min-w-0 items-center gap-0.5">
+    <div role="tablist" aria-label={t('views.savedViews')} className="flex min-w-0 items-center gap-0.5 overflow-x-auto [scrollbar-width:none]">
       {tabs.map((tab) => {
         const active = tab.id === value;
         return (
@@ -85,7 +88,7 @@ export function ViewTabs({ tabs, value, onChange }: { tabs: readonly ViewTab[]; 
             )}
           >
             {tab.label}
-            {active && <span className="text-[12px] font-normal text-muted-foreground tabular-nums">{tab.count}</span>}
+            {active && <span className="text-[12px] font-normal text-muted-foreground tabular-nums">{formatNumber(tab.count, i18n.language)}</span>}
           </button>
         );
       })}
@@ -96,7 +99,7 @@ export function ViewTabs({ tabs, value, onChange }: { tabs: readonly ViewTab[]; 
 export function FilterInput({ value, onChange, placeholder }: { value: string; onChange: (v: string) => void; placeholder?: string }) {
   const { t } = useTranslation();
   return (
-    <label className="ml-auto flex h-7 w-56 min-w-0 items-center gap-1.5 border border-border bg-background px-2 text-muted-foreground focus-within:border-ring">
+    <label className="ml-auto flex h-7 w-56 min-w-28 items-center gap-1.5 border border-border bg-background px-2 text-muted-foreground focus-within:border-ring">
       <SearchIcon aria-hidden strokeWidth={STROKE} className="size-4 shrink-0" />
       <span className="sr-only">{t('views.filter')}</span>
       <input

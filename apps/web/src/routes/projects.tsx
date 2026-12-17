@@ -4,7 +4,6 @@ import { useTranslation } from 'react-i18next';
 import { Button } from '@/components/ui/button';
 import { useFilteredProjects } from '@/features/projects/api';
 import { CreateProjectDialog } from '@/features/projects/components/CreateProjectDialog';
-import { HealthIndicator } from '@/features/projects/components/HealthIndicator';
 import { ProjectTableFooter, ProjectTableToolbar } from '@/features/projects/components/ProjectTableChrome';
 import { ConfirmUnregister, ProjectBulkActions, ProjectsTable } from '@/features/projects/components/ProjectViews';
 import { useEmptyCopy, useProjectTableState, type ProjectTab } from '@/features/projects/components/use-project-table';
@@ -58,12 +57,7 @@ export function ProjectsPage() {
         icon={FolderClosedIcon}
         title={t('views.projects.title')}
         titleAddon={
-          <>
-            <span className="ml-1 hidden text-[12px] text-muted-foreground lg:inline">
-              <HealthIndicator />
-            </span>
-            <QueryNoticeChip notice={notice} />
-          </>
+          <QueryNoticeChip notice={notice} />
         }
         actions={
           <>

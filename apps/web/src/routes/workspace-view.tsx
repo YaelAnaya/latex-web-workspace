@@ -26,9 +26,8 @@ import { useEmptyCopy, useProjectTableState, type ProjectTab } from '@/features/
 import { QueryNoticeChip, QueryNoticeToast } from '@/features/shell/QueryNotice';
 import { useQueryNotice } from '@/features/shell/use-query-notice';
 import { toolbarButton, ViewHeader } from '@/features/shell/ViewHeader';
-import { useDeleteWorkspace, useRenameWorkspace, useWorkspace, useWorkspaceMembership } from '@/features/workspaces/api';
+import { useDeleteWorkspace, useMoveProjects, useRenameWorkspace, useWorkspace, useWorkspaces } from '@/features/workspaces/api';
 import type { Project, Workspace } from '@/lib/api-contract';
-import { api } from '@/lib/api';
 import { useErrorMessage } from '@/lib/use-error-message';
 import { cn } from '@/lib/utils';
 
@@ -70,17 +69,18 @@ function RenameDialog({ workspace, open, onOpenChange }: { workspace: Workspace;
   );
 }
 
-/** Pick active projects that are not yet members. */
+/** Pick active projects from elsewhere; a project in another workspace moves here (one per project). */
 function AddProjectsDialog({ workspace, open, onOpenChange }: { workspace: Workspace; open: boolean; onOpenChange: (o: boolean) => void }) {
   const { t } = useTranslation();
   const active = useFilteredProjects('active');
-  const membership = useWorkspaceMembership();
+  const workspaces = useWorkspaces().data ?? [];
+  const move = useMoveProjects();
   const [picked, setPicked] = useState<Set<string>>(new Set());
   const [query, setQuery] = useState('');
   const candidates = useMemo(
     () =>
       (active.data ?? [])
-        .filter((p) => !p.workspaceIds?.includes(workspace.id))
+        .filter((p) => p.workspaceId !== workspace.id)
         .filter((p) => `${p.displayName} ${p.rootRelativePath}`.toLowerCase().includes(query.trim().toLowerCase())),
     [active.data, query, workspace.id],
   );
@@ -111,8 +111,13 @@ function AddProjectsDialog({ workspace, open, onOpenChange }: { workspace: Works
                     setPicked(next);
                   }}
                 />
-                <span className="min-w-0 flex-1 truncate font-medium">{p.displayName}</span>
-                <span className="truncate font-mono text-[12px] text-muted-foreground">{p.rootRelativePath}</span>
+                <span className="min-w-0 flex-1 truncate font-medium" title={p.displayName}>
+                  {p.displayName}
+                </span>
+                {/* Where it lives now: picking it moves it here. */}
+                <span className="max-w-40 shrink-0 truncate text-[12px] text-muted-foreground">
+                  {p.workspaceId ? t('views.workspace.movesFrom', { name: workspaces.find((w) => w.id === p.workspaceId)?.name ?? '…' }) : t('views.tabs.unfiled')}
+                </span>
               </label>
             </li>
           ))}
@@ -123,8 +128,8 @@ function AddProjectsDialog({ workspace, open, onOpenChange }: { workspace: Works
             {t('common.cancel')}
           </Button>
           <Button
-            disabled={picked.size === 0 || membership.isPending}
-            onClick={() => membership.mutate({ workspaceId: workspace.id, projectIds: [...picked], member: true }, { onSuccess: () => onOpenChange(false) })}
+            disabled={picked.size === 0 || move.isPending}
+            onClick={() => move.mutate({ projectIds: [...picked], workspaceId: workspace.id }, { onSuccess: () => onOpenChange(false) })}
           >
             {t('views.workspace.addSelected', { count: picked.size })}
           </Button>
@@ -188,9 +193,6 @@ export function WorkspaceViewPage() {
   const [adding, setAdding] = useState(false);
   const selected = table.rows.filter((p) => table.selection.has(p.id));
   const ws = workspace.data;
-  // A project created here joins this workspace before the editor opens.
-  const joinOnCreate = (p: Project) =>
-    api.typed.PUT('/api/v1/workspaces/{workspaceId}/projects/{projectId}', { params: { path: { workspaceId, projectId: p.id } } });
 
   const notice = useQueryNotice(projects);
   const emptyCopy = useEmptyCopy(table.total, table.query, {
@@ -204,7 +206,7 @@ export function WorkspaceViewPage() {
           {t('views.workspace.addExisting')}
         </Button>
         <CreateProjectDialog
-          onCreated={joinOnCreate}
+          workspaceId={workspaceId}
           trigger={
             <Button size="sm" variant="outline">
               <PlusIcon data-icon="inline-start" />
@@ -239,7 +241,7 @@ export function WorkspaceViewPage() {
                 <FolderPlusIcon data-icon="inline-start" />
                 {t('views.workspace.addProjects')}
               </Button>
-              <CreateProjectDialog onCreated={joinOnCreate} />
+              <CreateProjectDialog workspaceId={workspaceId} />
             </>
           )
         }

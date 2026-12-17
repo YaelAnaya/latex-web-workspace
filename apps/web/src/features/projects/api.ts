@@ -66,16 +66,13 @@ export function filteredProjectsQueryOptions(status: ProjectStatus, workspaceId:
 export const useFilteredProjects = (status: ProjectStatus, workspaceId: string | null = null) =>
   useQuery(filteredProjectsQueryOptions(status, workspaceId));
 
-/** Archive/trash several projects; each change is one request (audited server-side). */
+/** Archive/trash several projects in one all-or-nothing request (audited per project server-side). */
 export function useProjectLifecycle() {
   const queryClient = useQueryClient();
   return useMutation({
     mutationFn: async ({ projectIds, change, value }: { projectIds: string[]; change: 'archive' | 'trash'; value: boolean }) => {
-      for (const projectId of projectIds) {
-        const params = { params: { path: { projectId } } };
-        if (change === 'archive') await api.typed.PUT('/api/v1/projects/{projectId}/archive', { ...params, body: { archived: value } });
-        else await api.typed.PUT('/api/v1/projects/{projectId}/trash', { ...params, body: { trashed: value } });
-      }
+      const { data } = await api.typed.POST('/api/v1/projects/batch/lifecycle', { body: { projectIds, change, value } });
+      return data!;
     },
     onSettled: () => {
       void queryClient.invalidateQueries({ queryKey: queryKeys.projects.all() });
@@ -94,7 +91,7 @@ export function useUnregisterProjects() {
     onSettled: () => {
       void queryClient.invalidateQueries({ queryKey: queryKeys.projects.all() });
       void queryClient.invalidateQueries({ queryKey: queryKeys.workspaces.all() });
-      void queryClient.invalidateQueries({ queryKey: ['workspace', 'directories'] });
+      void queryClient.invalidateQueries({ queryKey: queryKeys.directoriesAll() });
     },
   });
 }
@@ -121,19 +118,19 @@ export function useCreateProject() {
     onSuccess: (project) => {
       queryClient.setQueryData(queryKeys.projects.detail(project.id), project);
       void queryClient.invalidateQueries({ queryKey: queryKeys.projects.list() });
-      void queryClient.invalidateQueries({ queryKey: ['workspace', 'directories'] });
+      void queryClient.invalidateQueries({ queryKey: queryKeys.directoriesAll() });
     },
   });
 }
 
-/** Server directory picker, limited to the registered workspace root (APP_FLOW §2, UX §8). */
+/** Server directory picker, limited to the projects root (APP_FLOW §2, UX §8). */
 export function directoriesQueryOptions(parent: string, client: ApiClient = api) {
   return infiniteQueryOptions({
     queryKey: queryKeys.directories(parent),
     queryFn: async ({ pageParam, signal }) => {
       const query: { parent: string; limit: number; cursor?: string } = { parent, limit: 100 };
       if (pageParam) query.cursor = pageParam;
-      const { data } = await client.typed.GET('/api/v1/workspace/directories', { params: { query }, signal });
+      const { data } = await client.typed.GET('/api/v1/projects-root/directories', { params: { query }, signal });
       return data!;
     },
     initialPageParam: null as string | null,

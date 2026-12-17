@@ -12,7 +12,7 @@ from pathlib import Path
 from typing import Annotated, Any
 from urllib.parse import urlsplit
 
-from pydantic import Field, field_validator
+from pydantic import AliasChoices, Field, field_validator
 from pydantic_settings import BaseSettings, NoDecode, SettingsConfigDict
 
 
@@ -56,9 +56,14 @@ def _split_list(value: Any) -> Any:
 
 
 class Settings(BaseSettings):
-    model_config = SettingsConfigDict(env_prefix="LATEXWS_", extra="ignore")
+    model_config = SettingsConfigDict(env_prefix="LATEXWS_", extra="ignore", populate_by_name=True)
 
-    workspace_dir: Path = _DATA / "workspace"
+    # The directory that contains every project folder (bind-mounted at /workspace in Docker).
+    # ``LATEXWS_WORKSPACE_DIR`` is the pre-0.3 name, still accepted as a fallback alias.
+    projects_root: Path = Field(
+        default=_DATA / "workspace",
+        validation_alias=AliasChoices("LATEXWS_PROJECTS_ROOT", "LATEXWS_WORKSPACE_DIR"),
+    )
     state_dir: Path = _DATA / "state"
     artifacts_dir: Path = _DATA / "artifacts"
     requests_dir: Path = _DATA / "requests"

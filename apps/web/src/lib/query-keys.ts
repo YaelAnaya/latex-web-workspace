@@ -15,7 +15,9 @@ export const queryKeys = {
     all: () => ['workspaces'] as const,
     detail: (workspaceId: string) => ['workspaces', workspaceId] as const,
   },
-  directories: (parent: string) => ['workspace', 'directories', parent] as const,
+  /** Folders of the projects root (register-folder picker). */
+  directoriesAll: () => ['projects-root', 'directories'] as const,
+  directories: (parent: string) => ['projects-root', 'directories', parent] as const,
   gitIdentity: () => ['git', 'identity'] as const,
   project: (projectId: string) => ({
     files: (parent: string) => ['projects', projectId, 'files', parent] as const,

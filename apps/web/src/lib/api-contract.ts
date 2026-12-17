@@ -4,7 +4,7 @@ import type { components } from '@latexws/api-client';
  * Web-facing DTO types.
  *
  * - Routes already exported by apps/api (health, auth/session, projects,
- *   workspace/directories) are aliases of the generated OpenAPI schema.
+ *   projects-root/directories) are aliases of the generated OpenAPI schema.
  * - The rest are small hand-written domain constants (engines, statuses, ...)
  *   next to aliases of the generated schema. After an API change regenerate the
  *   types with `pnpm --filter @latexws/api-client generate`.
@@ -24,8 +24,8 @@ export const PROJECT_STATUSES = { ALL: 'all', ACTIVE: 'active', ARCHIVED: 'archi
 export type ProjectStatus = (typeof PROJECT_STATUSES)[keyof typeof PROJECT_STATUSES];
 /** `template: 'minimal'` creates; omitting it registers an existing folder. */
 export type CreateProjectRequest = Schemas['ProjectCreateRequest'];
-export type WorkspaceDirectory = Schemas['WorkspaceDirectory'];
-export type WorkspaceDirectoryList = Schemas['WorkspaceDirectoryList'];
+export type ProjectsRootDirectory = Schemas['ProjectsRootDirectory'];
+export type ProjectsRootDirectoryList = Schemas['ProjectsRootDirectoryList'];
 
 export type Hash = string;
 

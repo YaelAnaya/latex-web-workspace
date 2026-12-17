@@ -1,4 +1,4 @@
-import { SHORTCUT_LABELS } from '@/features/workspace/shortcuts';
+import { SHORTCUT_LABELS } from '@/features/editor-shell/shortcuts';
 import { isMacPlatform } from '@/lib/platform';
 
 const mod = () => (isMacPlatform() ? '⌘' : 'Ctrl+');

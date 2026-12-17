@@ -1,7 +1,7 @@
 import { QueryClient, QueryClientProvider } from '@tanstack/react-query';
 import { act, renderHook, waitFor } from '@testing-library/react';
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
-import { ProjectEventsManager, setEventsManagerFactory } from '@/features/workspace/lib/events';
+import { ProjectEventsManager, setEventsManagerFactory } from '@/features/editor-shell/lib/events';
 import { socketFactory } from '@/test/fake-socket';
 import { useProposalsBadge } from './api';
 import { mockProposalApi, PROJECT, proposal, summary, type ApiState } from './test-fixtures';

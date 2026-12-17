@@ -55,7 +55,11 @@ LATEXWS_PROPOSAL_TTL_SECONDS=900
 LATEXWS_PROPOSAL_SWEEP_SECONDS=30
 ```
 
-The API reads these `LATEXWS_*` settings from its own environment. `compose.yaml` forwards the
+The API reads these `LATEXWS_*` settings from its own environment. The directory with your
+projects (the "projects root") is `LATEXWS_PROJECTS_ROOT` for the API; the Compose files set it to
+`/workspace`, the container path of the `WORKSPACE_DIR` bind. The pre-0.3 name
+`LATEXWS_WORKSPACE_DIR` is still accepted as a fallback alias (`LATEXWS_PROJECTS_ROOT` wins when
+both are set). `WORKSPACE_DIR` itself (the host path in `.env`) is unchanged. `compose.yaml` forwards the
 limit, proposal and WebSocket settings above to the `api` service, and the snapshot/log limits
 also to the `worker` (as `LATEXWS_MAX_SNAPSHOT_BYTES`, `LATEXWS_MAX_SNAPSHOT_ENTRIES` and
 `LATEXWS_MAX_LOG_BYTES`), so one value in `.env` keeps both sides in sync.

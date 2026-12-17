@@ -61,7 +61,7 @@ services:
     environment:
       LATEXWS_HOST: 0.0.0.0
       LATEXWS_PORT: '8000'
-      LATEXWS_WORKSPACE_DIR: /workspace
+      LATEXWS_PROJECTS_ROOT: /workspace
       LATEXWS_STATE_DIR: /state
       LATEXWS_ARTIFACTS_DIR: /artifacts
       LATEXWS_REQUESTS_DIR: /requests

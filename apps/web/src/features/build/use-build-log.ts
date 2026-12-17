@@ -1,5 +1,5 @@
 import { useEffect, useMemo, useSyncExternalStore } from 'react';
-import { EVENT_TYPES, useProjectEvents } from '@/features/workspace/lib/events';
+import { EVENT_TYPES, useProjectEvents } from '@/features/editor-shell/lib/events';
 import { fetchLogChunk } from './api';
 import { initialLogState, LogFollower, type LogState } from './lib/log-follow';
 

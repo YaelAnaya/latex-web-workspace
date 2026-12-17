@@ -746,3 +746,38 @@ def test_bibliography_and_activity(rec: Recorder, make: Callable[..., LatexwsCli
     params = rec.calls("GET", f"/projects/{PID}/bibliography")[0].url.params
     assert params["query"] == "knuth" and params["limit"] == "10"
     assert client.list_activity(PID).items == []
+
+
+def test_workspace_filters_batches_and_projects_root(
+    rec: Recorder, make: Callable[..., LatexwsClient]
+) -> None:
+    WS = "44444444-4444-4444-8444-444444444444"
+    member = {**project_json(), "workspaceId": WS}
+    rec.on("GET", "/projects", {"items": [member], "nextCursor": None})
+    rec.on("POST", "/projects", httpx.Response(201, json=member))
+    rec.on("POST", "/projects/batch/workspace", {"items": [member]})
+    rec.on("POST", "/projects/batch/lifecycle", {"items": [member]})
+    rec.on(
+        "GET",
+        "/projects-root/directories",
+        {"parent": "", "items": [{"name": "a", "relativePath": "a", "projectId": None}]},
+    )
+    client = make()
+
+    page = client.list_projects(status="active", workspace="none")
+    assert page.items[0].workspace_id == WS
+    params = rec.calls("GET", "/projects")[0].url.params
+    assert params["status"] == "active" and params["workspace"] == "none"
+
+    assert client.create_project("paper", workspace_id=WS).workspace_id == WS
+    assert json.loads(rec.calls("POST", "/projects")[0].content)["workspaceId"] == WS
+
+    assert client.set_projects_workspace([PID], None)[0].id == PID
+    sent = json.loads(rec.calls("POST", "/projects/batch/workspace")[0].content)
+    assert sent == {"projectIds": [PID], "workspaceId": None}
+
+    client.set_projects_lifecycle([PID], change="trash", value=True)
+    sent = json.loads(rec.calls("POST", "/projects/batch/lifecycle")[0].content)
+    assert sent == {"projectIds": [PID], "change": "trash", "value": True}
+
+    assert client.list_projects_root_directories().items[0].relative_path == "a"

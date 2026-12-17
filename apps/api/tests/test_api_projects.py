@@ -132,28 +132,28 @@ def test_workspace_directories(client, workspace: Path) -> None:
     (workspace / "file.tex").write_text("")
     os.symlink(workspace / "a", workspace / "zlink")
     pid = _create(client, "a").json()["id"]
-    r = client.get("/api/v1/workspace/directories?limit=2", headers=CLI)
+    r = client.get("/api/v1/projects-root/directories?limit=2", headers=CLI)
     assert r.status_code == 200
     page = r.json()
     assert page["parent"] == ""
     assert [i["name"] for i in page["items"]] == ["a", "b"]
     assert page["items"][0]["projectId"] == pid and page["items"][1]["projectId"] is None
     r2 = client.get(
-        f"/api/v1/workspace/directories?limit=2&cursor={page['nextCursor']}",
+        f"/api/v1/projects-root/directories?limit=2&cursor={page['nextCursor']}",
         headers=CLI,
     ).json()
     assert [i["name"] for i in r2["items"]] == ["c"] and r2["nextCursor"] is None
-    sub = client.get("/api/v1/workspace/directories?parent=a", headers=CLI).json()
+    sub = client.get("/api/v1/projects-root/directories?parent=a", headers=CLI).json()
     assert sub["items"] == [{"name": "child", "relativePath": "a/child", "projectId": None}]
     for bad, code in (
         ("../", "PATH_TRAVERSAL"),
         ("zlink", "PATH_SYMLINK"),
         (".git", "PATH_RESERVED"),
     ):
-        r = client.get("/api/v1/workspace/directories", params={"parent": bad}, headers=CLI)
+        r = client.get("/api/v1/projects-root/directories", params={"parent": bad}, headers=CLI)
         assert_problem(r, 422, code)
     assert_problem(
-        client.get("/api/v1/workspace/directories?cursor=!!", headers=CLI),
+        client.get("/api/v1/projects-root/directories?cursor=!!", headers=CLI),
         422,
         "CURSOR_INVALID",
     )
@@ -162,7 +162,7 @@ def test_workspace_directories(client, workspace: Path) -> None:
 def test_workspace_missing_is_503_and_not_created(client, workspace: Path) -> None:
     workspace.rmdir()
     assert_problem(
-        client.get("/api/v1/workspace/directories", headers=CLI),
+        client.get("/api/v1/projects-root/directories", headers=CLI),
         503,
         "WORKSPACE_UNAVAILABLE",
     )
@@ -277,7 +277,7 @@ def test_human_only_project_operations_refuse_mcp(client, project) -> None:
         "HUMAN_REQUIRED",
     )
     assert_problem(
-        client.get("/api/v1/workspace/directories", headers=mcp()), 403, "HUMAN_REQUIRED"
+        client.get("/api/v1/projects-root/directories", headers=mcp()), 403, "HUMAN_REQUIRED"
     )
     # reads stay available to agents, and nothing was changed
     got = client.get(f"/api/v1/projects/{pid}", headers=mcp())

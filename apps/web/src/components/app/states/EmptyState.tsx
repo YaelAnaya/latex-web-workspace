@@ -2,7 +2,7 @@ import type { ReactNode } from 'react';
 import { cn } from '@/lib/utils';
 import { Illustration, type IllustrationKind } from './Illustration';
 
-const enter = 'animate-in fade-in-0 slide-in-from-bottom-1 fill-mode-both duration-300 ease-[cubic-bezier(0.23,1,0.32,1)] motion-reduce:animate-none';
+const enter = 'animate-in fade-in-0 slide-in-from-bottom-1 fill-mode-both duration-250 ease-[cubic-bezier(0.23,1,0.32,1)] motion-reduce:animate-none';
 
 /**
  * Illustrated empty state (chosen "Ilustrado"): line-art illustration, a balanced title, one short

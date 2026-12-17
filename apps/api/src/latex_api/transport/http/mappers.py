@@ -29,7 +29,7 @@ def project_dto(view: ProjectView) -> dto.Project:
         ),
         archived_at=p.archived_at,
         trashed_at=p.trashed_at,
-        workspace_ids=list(p.workspace_ids),
+        workspace_id=p.workspace_id,
     )
 
 

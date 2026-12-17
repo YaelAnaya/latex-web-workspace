@@ -39,18 +39,19 @@ import { LEASE_STATES } from '@/features/recovery/lib/lease-manager';
 import { useRecovery } from '@/features/recovery/use-recovery';
 import { useWorkspaceSession } from '@/features/recovery/use-workspace-session';
 import { PdfPane } from '@/features/viewer/components/PdfPane';
-import { ActivityRail } from '@/features/workspace/components/ActivityRail';
-import { StatusBar } from '@/features/workspace/components/StatusBar';
-import { COMPACT_BREAKPOINT, WorkspaceLayout } from '@/features/workspace/components/WorkspaceLayout';
-import { WorkspaceToolbar } from '@/features/workspace/components/WorkspaceToolbar';
-import { useWorkspaceShortcuts } from '@/features/workspace/use-workspace-shortcuts';
+import { ActivityRail } from '@/features/editor-shell/components/ActivityRail';
+import { StatusBar } from '@/features/editor-shell/components/StatusBar';
+import { ActivityStack } from '@/features/shell/status/ActivityStack';
+import { COMPACT_BREAKPOINT, EditorLayout } from '@/features/editor-shell/components/EditorLayout';
+import { EditorTopBar } from '@/features/editor-shell/components/EditorTopBar';
+import { useEditorShortcuts } from '@/features/editor-shell/use-editor-shortcuts';
 import type { Project } from '@/lib/api-contract';
 import { ACTIVITIES, useLayoutStore, type Activity } from '@/stores/layout-store';
 import { useSelectionStore } from '@/stores/selection-store';
 
 const route = getRouteApi('/app/projects/$projectId');
 
-export function WorkspacePage() {
+export function EditorPage() {
   const { projectId } = route.useParams();
   const { data: project } = useSuspenseQuery(projectQueryOptions(projectId));
   // Keyed: switching project tears down the editor session (and releases the lease later).
@@ -199,7 +200,7 @@ function Workspace({ project }: { project: Project }) {
     });
   });
 
-  useWorkspaceShortcuts({
+  useEditorShortcuts({
     save: saveActive,
     saveAll,
     build,
@@ -237,7 +238,7 @@ function Workspace({ project }: { project: Project }) {
     <EditorSessionContext value={session}>
       <div className="flex h-full flex-col bg-background">
         <title>{`${project.displayName} · ${t('app.name')}`}</title>
-        <WorkspaceToolbar
+        <EditorTopBar
           project={project}
           compact={compact}
           sidebarOpen={sidebarOpen}
@@ -248,8 +249,8 @@ function Workspace({ project }: { project: Project }) {
         <LeaseBanner lease={docs.lease} onTakeover={docs.takeover} />
         <RecoveryBanner recovery={recovery} />
         <ConflictBanner conflicts={docs.conflicts} controller={documents} session={session} />
-        <main id="main" tabIndex={-1} className="flex min-h-0 flex-1 flex-col">
-          <WorkspaceLayout
+        <main id="main" tabIndex={-1} className="relative flex min-h-0 flex-1 flex-col">
+          <EditorLayout
             compact={compact}
             sidebarOpen={sidebarOpen}
             rail={<ActivityRail sidebarOpen={sidebarOpen} onSelect={onSelectActivity} badges={{ [ACTIVITIES.PROPOSALS]: pendingProposals }} />}
@@ -258,6 +259,7 @@ function Workspace({ project }: { project: Project }) {
             pdf={<PdfPane projectId={project.id} build={buildUi.build} sync={buildUi.sync} viewerRef={buildUi.viewerRef} />}
             panel={<BottomPanel projectId={project.id} build={buildUi.build.build} dirtyPaths={buildUi.dirtyPaths} notify={setNotice} references={<ReferencesPanel workspace={workspace} />} />}
           />
+          <ActivityStack />
         </main>
         <StatusBar projectId={project.id} texlab={texlabStatus(docs.lsp, project.trusted)} onTexlabRetry={docs.retryLsp} dirtyPaths={buildUi.dirtyPaths} notice={notice} />
       </div>

@@ -15,7 +15,7 @@ import { IconButton } from '@/components/app/IconButton';
 import { Badge } from '@/components/ui/badge';
 import { Button } from '@/components/ui/button';
 import { Spinner } from '@/components/ui/spinner';
-import { SHORTCUT_LABELS } from '@/features/workspace/shortcuts';
+import { SHORTCUT_LABELS } from '@/features/editor-shell/shortcuts';
 import { cn } from '@/lib/utils';
 import { PDF_SHORTCUT_LABELS } from '../lib/shortcuts';
 

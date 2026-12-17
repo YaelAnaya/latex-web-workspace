@@ -20,7 +20,7 @@ import type { Project } from '@/lib/api-contract';
 import { COMPACT_VIEWS, useLayoutStore } from '@/stores/layout-store';
 import { LayoutMenu } from './LayoutMenu';
 
-export interface WorkspaceToolbarProps {
+export interface EditorTopBarProps {
   project: Project;
   compact: boolean;
   sidebarOpen: boolean;
@@ -39,7 +39,7 @@ const crumbSep = <ChevronRightIcon aria-hidden strokeWidth={STROKE} className="s
  * then the compiler group (compile, automatic build), the layout menu and ⋯ with every other build
  * option. Build outcomes are toasts. Formatting and insert tools live in the editor toolbar.
  */
-export function WorkspaceToolbar({ project, compact, sidebarOpen, onToggleSidebar, compiler, more }: WorkspaceToolbarProps) {
+export function EditorTopBar({ project, compact, sidebarOpen, onToggleSidebar, compiler, more }: EditorTopBarProps) {
   const { t } = useTranslation();
   const projects = useQuery(projectsQueryOptions());
   const activePath = useEditorTabs().activePath;

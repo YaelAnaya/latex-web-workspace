@@ -27,7 +27,7 @@ export function workspaceQueryOptions(workspaceId: string) {
 
 export const useWorkspace = (workspaceId: string) => useQuery(workspaceQueryOptions(workspaceId));
 
-/** Workspace changes touch workspace counts and the projects' `workspaceIds`. */
+/** Workspace changes touch workspace counts and the projects' `workspaceId`. */
 function useInvalidateMembership() {
   const queryClient = useQueryClient();
   return () => {
@@ -68,16 +68,16 @@ export function useDeleteWorkspace() {
   });
 }
 
-/** Add or remove several projects at once (bulk actions); calls are idempotent. */
-export function useWorkspaceMembership() {
+/**
+ * Move projects into a workspace, or out of any (`workspaceId: null`). A project lives in at most one
+ * workspace (ADR-0007), so moving replaces its previous one. One request, all-or-nothing.
+ */
+export function useMoveProjects() {
   const invalidate = useInvalidateMembership();
   return useMutation({
-    mutationFn: async ({ workspaceId, projectIds, member }: { workspaceId: string; projectIds: string[]; member: boolean }) => {
-      for (const projectId of projectIds) {
-        const params = { params: { path: { workspaceId, projectId } } };
-        if (member) await api.typed.PUT('/api/v1/workspaces/{workspaceId}/projects/{projectId}', params);
-        else await api.typed.DELETE('/api/v1/workspaces/{workspaceId}/projects/{projectId}', params);
-      }
+    mutationFn: async ({ projectIds, workspaceId }: { projectIds: string[]; workspaceId: string | null }) => {
+      const { data } = await api.typed.POST('/api/v1/projects/batch/workspace', { body: { projectIds, workspaceId } });
+      return data!;
     },
     onSettled: invalidate,
   });

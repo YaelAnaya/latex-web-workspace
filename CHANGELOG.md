@@ -8,6 +8,20 @@ Personal, non-commercial project. The only supported target is Chrome on macOS (
 
 ## [Unreleased]
 
+### Changed (backend: projects and workspaces, ADR-0007)
+
+- **A project belongs to at most one workspace.** `Project.workspaceIds` is now `workspaceId`
+  (nullable); `PUT /workspaces/{id}/projects/{projectId}` moves the project; migration
+  `0004_single_workspace` keeps the oldest membership of each project and adds a UNIQUE index.
+- `POST /projects` accepts `workspaceId` (one unit of work); `POST /projects/batch/workspace` and
+  `POST /projects/batch/lifecycle` apply a change to up to 500 projects, all or nothing;
+  `GET /projects?workspace=none` lists projects without a workspace.
+- `Workspace.projectCount` counts active projects only; workspace names are limited to 80
+  characters in the contract too (was 200).
+- **Projects root rename (breaking for API clients):** `GET /workspace/directories` is now
+  `GET /projects-root/directories` (`listProjectsRootDirectories`, `ProjectsRootDirectory[List]`);
+  the setting is `LATEXWS_PROJECTS_ROOT` (`LATEXWS_WORKSPACE_DIR` still works as an alias).
+
 Redesign, phase 1 (of 3): structure and visual base.
 
 ### Added

@@ -121,12 +121,12 @@ class GitCli:
     def __init__(
         self,
         *,
-        workspace_dir: Path,
+        projects_root: Path,
         executable: Path | None,
         runtime_dir: Path,
         timeout: float = 20.0,
     ) -> None:
-        self._safe = SafeRoot(workspace_dir)
+        self._safe = SafeRoot(projects_root)
         self.runner = GitRunner(executable, RuntimeDirs(runtime_dir), timeout=timeout)
 
     # -- helpers ---------------------------------------------------------------------

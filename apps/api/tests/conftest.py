@@ -16,7 +16,7 @@ def settings(tmp_path: Path) -> Settings:
     workspace = tmp_path / "workspace"
     workspace.mkdir()
     return Settings(
-        workspace_dir=workspace,
+        projects_root=workspace,
         state_dir=tmp_path / "state",
         artifacts_dir=tmp_path / "artifacts",
         requests_dir=tmp_path / "requests",
@@ -30,7 +30,7 @@ def settings(tmp_path: Path) -> Settings:
 
 @pytest.fixture
 def workspace(settings: Settings) -> Path:
-    return settings.workspace_dir
+    return settings.projects_root
 
 
 @pytest.fixture

@@ -2,7 +2,7 @@ import { useNavigate } from '@tanstack/react-router';
 import { ArchiveIcon, ArchiveRestoreIcon, CogIcon, FolderClosedIcon, FolderInputIcon, FolderMinusIcon, Trash2Icon, UndoIcon } from 'lucide-react';
 import { useTranslation } from 'react-i18next';
 import { withSeparators, type MenuEntry } from '@/components/app/menu/menu-entries';
-import { useWorkspaceMembership, useWorkspaces } from '@/features/workspaces/api';
+import { useMoveProjects, useWorkspaces } from '@/features/workspaces/api';
 import type { Project } from '@/lib/api-contract';
 import { useProjectLifecycle } from './api';
 import type { ProjectViewMode } from './components/use-project-table';
@@ -15,7 +15,7 @@ export function useProjectMenu({ mode, workspaceId, onDelete }: { mode: ProjectV
   const { t } = useTranslation();
   const navigate = useNavigate();
   const lifecycle = useProjectLifecycle();
-  const membership = useWorkspaceMembership();
+  const move = useMoveProjects();
   const workspaces = useWorkspaces().data ?? [];
   return (project: Project): MenuEntry[] => {
     const ids = [project.id];
@@ -32,18 +32,27 @@ export function useProjectMenu({ mode, workspaceId, onDelete }: { mode: ProjectV
       ],
       [
         {
+          // One workspace per project (ADR-0007): a single choice, "No workspace" included.
           type: 'sub',
-          id: 'workspaces',
-          label: t('views.actions.workspaces'),
+          id: 'workspace',
+          label: t('views.actions.moveToWorkspace'),
           icon: FolderInputIcon,
           empty: t('shell.noWorkspaces'),
-          entries: workspaces.map((w) => {
-            const member = project.workspaceIds?.includes(w.id) ?? false;
-            return { type: 'item' as const, id: w.id, label: w.name, checked: member, onSelect: () => membership.mutate({ workspaceId: w.id, projectIds: ids, member: !member }) };
-          }),
+          entries: workspaces.length
+            ? [
+                { type: 'item' as const, id: 'none', label: t('views.tabs.unfiled'), checked: !project.workspaceId, onSelect: () => project.workspaceId && move.mutate({ projectIds: ids, workspaceId: null }) },
+                ...workspaces.map((w) => ({
+                  type: 'item' as const,
+                  id: w.id,
+                  label: w.name,
+                  checked: project.workspaceId === w.id,
+                  onSelect: () => project.workspaceId !== w.id && move.mutate({ projectIds: ids, workspaceId: w.id }),
+                })),
+              ]
+            : [],
         },
         ...(mode === 'workspace' && workspaceId
-          ? [{ type: 'item' as const, id: 'remove', label: t('views.actions.removeFromWorkspace'), icon: FolderMinusIcon, onSelect: () => membership.mutate({ workspaceId, projectIds: ids, member: false }) }]
+          ? [{ type: 'item' as const, id: 'remove', label: t('views.actions.removeFromWorkspace'), icon: FolderMinusIcon, onSelect: () => move.mutate({ projectIds: ids, workspaceId: null }) }]
           : []),
       ],
       [

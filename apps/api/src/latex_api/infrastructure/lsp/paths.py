@@ -9,8 +9,8 @@ from latex_api.infrastructure.fs.safe_paths import SafeRoot, validate_relative_p
 
 
 class LspProjectPaths:
-    def __init__(self, workspace_dir: Path) -> None:
-        self._safe = SafeRoot(workspace_dir)
+    def __init__(self, projects_root: Path) -> None:
+        self._safe = SafeRoot(projects_root)
 
     def project_root(self, root_relative_path: str) -> Path:
         """Real path of the project directory (no symlinks, must exist)."""

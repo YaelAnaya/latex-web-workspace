@@ -32,7 +32,7 @@ def live_api(tmp_path: Path) -> Iterator[LiveApi]:
     sock.bind(("127.0.0.1", 0))
     port = sock.getsockname()[1]
     settings = ApiSettings(
-        workspace_dir=workspace,
+        projects_root=workspace,
         state_dir=tmp_path / "state",
         artifacts_dir=tmp_path / "artifacts",
         requests_dir=tmp_path / "requests",

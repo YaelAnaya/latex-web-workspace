@@ -6,6 +6,7 @@ import { useProblems } from '@/features/build/use-problems';
 import { useActiveDocument, useEditorSessionInstance, useEditorTabs } from '@/features/editor/editor-context';
 import { countWords } from '@/features/editor/lib/word-count';
 import { GitStatusSummary } from '@/features/git/components/GitStatusSummary';
+import { NotificationsSegment, ServerSegment, VersionLabel } from '@/features/shell/status/StatusSegments';
 import { cn } from '@/lib/utils';
 import { CONNECTION, useConnectionStore } from '@/stores/connection-store';
 import { PANEL_TABS, useLayoutStore } from '@/stores/layout-store';
@@ -25,7 +26,8 @@ const STROKE = 1.5;
 
 /**
  * Word-like status bar: words · problems (opens the Problems tab) · Git · TexLab · connection on the
- * left; position and encoding on the right. Build status, engine and layout live in the top bar.
+ * left; position and encoding, then the app segments (server, notifications, version → activity
+ * stack) on the right. Build status, engine and layout live in the top bar.
  */
 export function StatusBar({ projectId, texlab, onTexlabRetry, dirtyPaths, notice }: StatusBarProps) {
   const { t, i18n } = useTranslation();
@@ -95,6 +97,10 @@ export function StatusBar({ projectId, texlab, onTexlabRetry, dirtyPaths, notice
             {active.bom ? t('workspace.status.encodingBom') : t('workspace.status.encoding')} · {active.eol}
           </Item>
         )}
+        <span aria-hidden className="mx-1 my-1.5 w-px bg-border" />
+        <ServerSegment />
+        <NotificationsSegment />
+        <VersionLabel className="pr-2" />
       </div>
     </footer>
   );

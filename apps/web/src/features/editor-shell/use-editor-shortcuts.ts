@@ -18,7 +18,7 @@ export interface WorkspaceShortcutHandlers {
  * editor. Events already handled by CodeMirror (defaultPrevented) are ignored,
  * so there is a single keymap per context.
  */
-export function useWorkspaceShortcuts(handlers: WorkspaceShortcutHandlers): void {
+export function useEditorShortcuts(handlers: WorkspaceShortcutHandlers): void {
   const onKeyDown = useEffectEvent((event: KeyboardEvent) => {
     if (event.defaultPrevented || !hasModKey(event)) return;
     let action: (() => void) | null = null;

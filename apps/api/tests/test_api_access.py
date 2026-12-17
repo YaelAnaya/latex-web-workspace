@@ -338,7 +338,7 @@ def test_doctor_is_public_and_leaks_no_paths(client: TestClient, settings) -> No
     r = client.get("/api/v1/doctor")
     assert r.status_code == 200, r.text
     body = r.text
-    for path in (settings.workspace_dir, settings.state_dir, settings.artifacts_dir):
+    for path in (settings.projects_root, settings.state_dir, settings.artifacts_dir):
         assert str(path) not in body
     names = {c["name"] for c in r.json()["checks"]}
     assert "bootstrap_secret" not in names

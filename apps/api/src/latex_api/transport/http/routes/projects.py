@@ -6,7 +6,8 @@ from typing import Annotated
 from fastapi import APIRouter, Path, Query, Request, Response, status
 from latexws_contracts import api as dto
 
-from latex_api.domain.projects import ProjectStatus
+from latex_api.domain.errors import InvalidInput
+from latex_api.domain.projects import NO_WORKSPACE, ProjectStatus
 
 from ..deps import Ctx, get_container
 from ..mappers import project_dto
@@ -16,28 +17,47 @@ router = APIRouter(tags=["projects"])
 
 ProjectId = Annotated[uuid.UUID, Path(alias="projectId")]
 
+WORKSPACE_FILTER_PATTERN = r"^(none|[0-9a-fA-F-]{32,36})$"
+
+
+def _workspace_id(value: str | None) -> str | None:
+    """Normalize a workspace id from a body like the path ids (lowercase UUID)."""
+    if value is None:
+        return None
+    try:
+        return str(uuid.UUID(value))
+    except ValueError as exc:
+        raise InvalidInput(
+            "workspaceId must be a workspace id", code="WORKSPACE_ID_INVALID"
+        ) from exc
+
+
+def _workspace_filter(value: str | None) -> str | None:
+    """``none`` stays as is; anything else must be a workspace id."""
+    return value if value in (None, NO_WORKSPACE) else _workspace_id(value)
+
 
 @router.get(
-    "/workspace/directories",
-    operation_id="listWorkspaceDirectories",
-    response_model=dto.WorkspaceDirectoryList,
+    "/projects-root/directories",
+    operation_id="listProjectsRootDirectories",
+    response_model=dto.ProjectsRootDirectoryList,
     responses=problem_responses(403, 404, 422, 503),
 )
-def list_workspace_directories(
+def list_projects_root_directories(
     request: Request,
     ctx: Ctx,
     parent: Annotated[str, Query(max_length=1024)] = "",
     cursor: Annotated[str | None, Query(max_length=2048)] = None,
     limit: Annotated[int, Query(ge=1, le=200)] = 100,
-) -> dto.WorkspaceDirectoryList:
-    """Subdirectories of the workspace root (no symlinks, no reserved names)."""
+) -> dto.ProjectsRootDirectoryList:
+    """Subdirectories of the projects root (no symlinks, no reserved names)."""
     parent_norm, items, next_cursor = get_container(request).projects.list_directories(
         ctx, parent=parent, cursor=cursor, limit=limit
     )
-    return dto.WorkspaceDirectoryList(
+    return dto.ProjectsRootDirectoryList(
         parent=parent_norm,
         items=[
-            dto.WorkspaceDirectory(
+            dto.ProjectsRootDirectory(
                 name=i.name, relative_path=i.relative_path, project_id=i.project_id
             )
             for i in items
@@ -58,15 +78,28 @@ def list_projects(
     cursor: Annotated[str | None, Query(max_length=2048)] = None,
     limit: Annotated[int, Query(ge=1, le=200)] = 50,
     status: Annotated[dto.ProjectStatus, Query()] = "all",
-    workspace: Annotated[uuid.UUID | None, Query(description="Only members of a workspace")] = None,
+    workspace: Annotated[
+        str | None,
+        Query(
+            pattern=WORKSPACE_FILTER_PATTERN,
+            description=(
+                "Only members of this workspace (id), or `none` for projects that are in no "
+                "workspace. Omit for all projects."
+            ),
+        ),
+    ] = None,
 ) -> dto.ProjectList:
-    """Registered projects. ``status=active`` excludes archived and trashed projects."""
+    """Registered projects. ``status=active`` excludes archived and trashed projects.
+
+    ``workspace=<id>`` lists one workspace's members (404 ``WORKSPACE_NOT_FOUND`` if unknown);
+    ``workspace=none`` lists the projects that are in no workspace.
+    """
     views, next_cursor = get_container(request).projects.list_projects(
         ctx,
         cursor=cursor,
         limit=limit,
         status=ProjectStatus(status),
-        workspace_id=str(workspace) if workspace else None,
+        workspace_id=_workspace_filter(workspace),
     )
     return dto.ProjectList(items=[project_dto(v) for v in views], next_cursor=next_cursor)
 
@@ -85,8 +118,45 @@ def create_project(body: dto.ProjectCreateRequest, request: Request, ctx: Ctx) -
         root_relative_path=body.root_relative_path,
         display_name=body.display_name,
         template=body.template,
+        workspace_id=_workspace_id(body.workspace_id),
     )
     return project_dto(view)
+
+
+@router.post(
+    "/projects/batch/workspace",
+    operation_id="setProjectsWorkspace",
+    response_model=dto.ProjectBatchResult,
+    responses=problem_responses(403, 404, 422),
+)
+def set_projects_workspace(
+    body: dto.ProjectBatchWorkspaceRequest, request: Request, ctx: Ctx
+) -> dto.ProjectBatchResult:
+    """Move every listed project into a workspace (replacing its current one), or clear their
+    workspace with ``workspaceId: null``. One unit of work: an unknown project
+    (404 ``PROJECT_NOT_FOUND``) or workspace (404 ``WORKSPACE_NOT_FOUND``) changes nothing."""
+    views = get_container(request).projects.set_workspace_batch(
+        ctx, body.project_ids, _workspace_id(body.workspace_id)
+    )
+    return dto.ProjectBatchResult(items=[project_dto(v) for v in views])
+
+
+@router.post(
+    "/projects/batch/lifecycle",
+    operation_id="setProjectsLifecycle",
+    response_model=dto.ProjectBatchResult,
+    responses=problem_responses(403, 404, 422),
+)
+def set_projects_lifecycle(
+    body: dto.ProjectBatchLifecycleRequest, request: Request, ctx: Ctx
+) -> dto.ProjectBatchResult:
+    """Archive/unarchive (``change: archive``) or trash/restore (``change: trash``) every listed
+    project, like ``PUT /projects/{id}/archive|trash``. All or nothing: an unknown project
+    (404 ``PROJECT_NOT_FOUND``) changes nothing."""
+    views = get_container(request).projects.set_lifecycle_batch(
+        ctx, body.project_ids, change=body.change, value=body.value
+    )
+    return dto.ProjectBatchResult(items=[project_dto(v) for v in views])
 
 
 @router.get(

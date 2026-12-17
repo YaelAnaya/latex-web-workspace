@@ -14,7 +14,7 @@ from latex_api.infrastructure.db.engine import create_sqlite_engine
 from latex_api.infrastructure.db.tables import metadata
 
 SCHEMA_SQL = REPO_ROOT / "docs" / "schema.sql"
-HEAD = "0003_workspaces"
+HEAD = "0004_single_workspace"
 
 
 def _normalize(sql: str) -> str:
@@ -348,4 +348,73 @@ def test_downgrade_to_0001_is_lossy_but_consistent(engine) -> None:
         assert conn.exec_driver_sql("SELECT principal_id FROM build").scalar() == P_MCP
         assert conn.exec_driver_sql("PRAGMA foreign_key_check").all() == []
     migrate.upgrade(engine)
+    assert migrate.current_revision(engine) == HEAD
+
+
+# -- 0003 → 0004: a project belongs to at most one workspace -------------------------------------
+
+
+def _seed_v3_memberships(conn) -> None:  # noqa: ANN001 - SQLAlchemy connection
+    def sql(statement: str, *params: object) -> None:
+        conn.exec_driver_sql(statement, params)
+
+    for pid in ("p1", "p2", "p3", "p4"):
+        sql(
+            "INSERT INTO project VALUES (?, ?, ?, ?, 0, ?, ?)",
+            pid,
+            pid,
+            pid,
+            pid,
+            T,
+            T,
+        )
+    for wid in ("w-a", "w-b", "w-c"):
+        sql("INSERT INTO workspace VALUES (?, ?, ?, ?)", wid, wid, T, T)
+    early, late = "2026-12-01T00:00:00.000000Z", "2026-12-02T00:00:00.000000Z"
+    for wid, pid, added in (
+        ("w-c", "p1", early),  # earliest wins even with the highest workspace id
+        ("w-a", "p1", late),
+        ("w-b", "p1", late),
+        ("w-b", "p2", early),  # same timestamp: the lowest workspace id wins
+        ("w-a", "p2", early),
+        ("w-c", "p3", late),  # a single membership is untouched
+    ):
+        sql("INSERT INTO workspace_project VALUES (?, ?, ?)", wid, pid, added)
+
+
+def test_0004_collapses_multi_memberships_and_enforces_uniqueness(engine) -> None:
+    migrate.upgrade(engine, "0003_workspaces")
+    with engine.begin() as conn:
+        _seed_v3_memberships(conn)
+    migrate.upgrade(engine)
+    assert migrate.current_revision(engine) == HEAD
+    with engine.connect() as conn:
+        rows = [
+            tuple(r)
+            for r in conn.exec_driver_sql(
+                "SELECT project_id, workspace_id, added_at FROM workspace_project "
+                "ORDER BY project_id"
+            )
+        ]
+        assert rows == [
+            ("p1", "w-c", "2026-12-01T00:00:00.000000Z"),
+            ("p2", "w-a", "2026-12-01T00:00:00.000000Z"),
+            ("p3", "w-c", "2026-12-02T00:00:00.000000Z"),
+        ]
+        assert conn.exec_driver_sql("PRAGMA foreign_key_check").all() == []
+    with engine.connect() as conn, pytest.raises(Exception, match="UNIQUE"):
+        with conn.begin():
+            conn.exec_driver_sql("INSERT INTO workspace_project VALUES ('w-b', 'p3', 'now')")
+
+
+def test_0004_downgrade_relaxes_the_index_and_keeps_rows(engine) -> None:
+    migrate.upgrade(engine, "0003_workspaces")
+    with engine.begin() as conn:
+        _seed_v3_memberships(conn)
+    migrate.upgrade(engine)
+    migrate.downgrade(engine, "0003_workspaces")
+    with engine.begin() as conn:
+        assert conn.exec_driver_sql("SELECT count(*) FROM workspace_project").scalar() == 3
+        conn.exec_driver_sql("INSERT INTO workspace_project VALUES ('w-b', 'p3', 'now')")
+    migrate.upgrade(engine)  # collapses again
     assert migrate.current_revision(engine) == HEAD

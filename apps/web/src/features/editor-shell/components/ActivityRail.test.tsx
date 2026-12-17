@@ -1,7 +1,7 @@
 import { render, screen } from '@testing-library/react';
 import { describe, expect, it } from 'vitest';
 import { TooltipProvider } from '@/components/ui/tooltip';
-import { ActivityRail } from '@/features/workspace/components/ActivityRail';
+import { ActivityRail } from '@/features/editor-shell/components/ActivityRail';
 import { ACTIVITIES } from '@/stores/layout-store';
 
 const renderRail = (count: number) =>

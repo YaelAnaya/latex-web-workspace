@@ -30,7 +30,7 @@ async function listAllDirectories(parent = ''): Promise<DirList['items']> {
   let cursor: string | null = null;
   do {
     const query: string = `parent=${encodeURIComponent(parent)}&limit=200${cursor ? `&cursor=${encodeURIComponent(cursor)}` : ''}`;
-    const page: DirList = await api<DirList>('GET', `/workspace/directories?${query}`);
+    const page: DirList = await api<DirList>('GET', `/projects-root/directories?${query}`);
     all.push(...page.items);
     cursor = page.nextCursor;
   } while (cursor);
@@ -40,7 +40,7 @@ async function listAllDirectories(parent = ''): Promise<DirList['items']> {
 async function openFolderPicker(page: Page): Promise<Locator> {
   await page.goto('/projects');
   await page.getByRole('button', { name: 'Open folder' }).click();
-  const dialog = page.getByRole('dialog', { name: 'Open workspace folder' });
+  const dialog = page.getByRole('dialog', { name: 'Open an existing folder' });
   await expect(dialog).toBeVisible();
   return dialog;
 }
@@ -218,10 +218,10 @@ test.describe('the mounted root cannot be escaped', () => {
       const names = (await listAllDirectories()).map((d) => d.name);
       expect(names).toContain(safeName);
       expect(names).not.toContain(linkName);
-      const browse = await apiStatus('GET', `/workspace/directories?parent=${encodeURIComponent(linkName)}`);
+      const browse = await apiStatus('GET', `/projects-root/directories?parent=${encodeURIComponent(linkName)}`);
       expect(browse.status, JSON.stringify(browse.body)).toBeGreaterThanOrEqual(400);
       expect(browse.status).toBeLessThan(500);
-      const nested = await apiStatus('GET', `/workspace/directories?parent=${encodeURIComponent(`${linkName}/secret-sub`)}`);
+      const nested = await apiStatus('GET', `/projects-root/directories?parent=${encodeURIComponent(`${linkName}/secret-sub`)}`);
       expect(nested.status).toBeGreaterThanOrEqual(400);
       expect(nested.status).toBeLessThan(500);
       const register = await apiStatus('POST', '/projects', { rootRelativePath: linkName, displayName: 'via link' });
@@ -243,7 +243,7 @@ test.describe('the mounted root cannot be escaped', () => {
     fs.mkdirSync(path.join(workspaceDir(), name, 'child'), { recursive: true });
     const dialog = await openFolderPicker(page);
     const up = dialog.getByRole('button', { name: 'Up one level' });
-    const rootCrumb = dialog.getByRole('button', { name: 'Workspace root' });
+    const rootCrumb = dialog.getByRole('button', { name: 'Projects folder' });
 
     await expect(up).toBeDisabled();
     await expect(rootCrumb).toHaveAttribute('aria-current', 'location');
@@ -269,7 +269,7 @@ test.describe('the mounted root cannot be escaped', () => {
     const siblingOfRoot = path.join(workspaceDir(), '..', outsideName);
 
     for (const parent of ['..', '/etc', '../..', 'a/../..', '%2e%2e', '/']) {
-      const res = await apiStatus('GET', `/workspace/directories?parent=${encodeURIComponent(parent)}`);
+      const res = await apiStatus('GET', `/projects-root/directories?parent=${encodeURIComponent(parent)}`);
       expect(res.status, `parent=${parent}: ${JSON.stringify(res.body)}`).toBeGreaterThanOrEqual(400);
       expect(res.status, `parent=${parent}`).toBeLessThan(500);
     }

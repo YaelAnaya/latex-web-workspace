@@ -33,7 +33,7 @@ class DoctorProbe:
         artifacts_dir: Path,
         requests_dir: Path,
         results_dir: Path,
-        workspace_dir: Path,
+        projects_root: Path,
         texlab_path: Path | None,
         now: Callable[[], datetime] = lambda: datetime.now(UTC),
     ) -> None:
@@ -44,7 +44,7 @@ class DoctorProbe:
             "requests_dir": requests_dir,
         }
         self._results = results_dir
-        self._workspace = workspace_dir
+        self._projects_root = projects_root
         self._texlab = texlab_path
         self._now = now
         # Set by the composition root: TexLab version (``--version``) and supervisor state.
@@ -108,7 +108,7 @@ class DoctorProbe:
         return (name, "ok", "readable")
 
     def _workspace_check(self) -> Check:
-        p = self._workspace
+        p = self._projects_root
         try:
             st = os.lstat(p)
         except FileNotFoundError:

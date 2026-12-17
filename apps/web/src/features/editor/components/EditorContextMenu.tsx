@@ -26,7 +26,7 @@ import {
 import { ContextMenu } from 'radix-ui';
 import { useState, type ReactNode } from 'react';
 import { useTranslation } from 'react-i18next';
-import { SHORTCUT_LABELS } from '@/features/workspace/shortcuts';
+import { SHORTCUT_LABELS } from '@/features/editor-shell/shortcuts';
 import { useEditorSessionInstance } from '../editor-context';
 import { editCommands } from '../lib/edit-commands';
 import type { EditorTools } from './EditorToolbar';

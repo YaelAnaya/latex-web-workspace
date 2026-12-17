@@ -7,7 +7,7 @@ import { TooltipProvider } from '@/components/ui/tooltip';
 import { EditorSessionContext } from '@/features/editor/editor-context';
 import { EditorSession } from '@/features/editor/lib/editor-session';
 import { api } from '@/lib/api';
-import { ProjectEventsManager, setEventsManagerFactory } from '@/features/workspace/lib/events';
+import { ProjectEventsManager, setEventsManagerFactory } from '@/features/editor-shell/lib/events';
 import type { GitStatus } from '@/lib/api-contract';
 import { socketFactory } from '@/test/fake-socket';
 import { SourceControlPanel } from './SourceControlPanel';

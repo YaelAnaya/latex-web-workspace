@@ -218,12 +218,12 @@ class ProjectScanner:
 
     def __init__(
         self,
-        workspace_dir: Path,
+        projects_root: Path,
         cache: HashCache | None = None,
         *,
         max_entries: int = spool.MAX_SNAPSHOT_ENTRIES,
     ) -> None:
-        self._root = SafeRoot(workspace_dir)
+        self._root = SafeRoot(projects_root)
         self._cache = cache or HashCache()
         self._max_entries = max_entries
 

@@ -33,11 +33,12 @@ class SqlProjectRepository:
 
     def _query(self):  # type: ignore[no-untyped-def]
         wp = t.workspace_project
-        workspace_ids = (
-            select(func.group_concat(wp.c.workspace_id))
+        workspace_id = (
+            select(wp.c.workspace_id)
             .where(wp.c.project_id == t.project.c.id)
+            .limit(1)
             .scalar_subquery()
-            .label("workspace_ids")
+            .label("workspace_id")
         )
         return (
             select(
@@ -45,7 +46,7 @@ class SqlProjectRepository:
                 t.project_settings,
                 t.project_lifecycle.c.archived_at,
                 t.project_lifecycle.c.trashed_at,
-                workspace_ids,
+                workspace_id,
             )
             .join(
                 t.project_settings, t.project_settings.c.project_id == t.project.c.id, isouter=True
@@ -79,9 +80,7 @@ class SqlProjectRepository:
             settings=settings,
             archived_at=from_db(m["archived_at"]) if m["archived_at"] else None,
             trashed_at=from_db(m["trashed_at"]) if m["trashed_at"] else None,
-            workspace_ids=tuple(sorted((m["workspace_ids"] or "").split(",")))
-            if m["workspace_ids"]
-            else (),
+            workspace_id=m["workspace_id"],
         )
 
     def get(self, project_id: str) -> Project | None:
@@ -95,6 +94,7 @@ class SqlProjectRepository:
         after: tuple[datetime, str] | None,
         status: ProjectStatus = ProjectStatus.ALL,
         workspace_id: str | None = None,
+        unassigned: bool = False,
     ) -> Sequence[Project]:
         q = self._query()
         lc = t.project_lifecycle.c
@@ -104,11 +104,13 @@ class SqlProjectRepository:
             q = q.where(lc.archived_at.is_not(None), lc.trashed_at.is_(None))
         elif status is ProjectStatus.TRASHED:
             q = q.where(lc.trashed_at.is_not(None))
+        wp = t.workspace_project.c
         if workspace_id is not None:
-            wp = t.workspace_project.c
             q = q.where(
                 exists().where(wp.workspace_id == workspace_id, wp.project_id == t.project.c.id)
             )
+        elif unassigned:
+            q = q.where(~exists().where(wp.project_id == t.project.c.id))
         if after is not None:
             created, pid = to_db(after[0]), after[1]
             q = q.where(
@@ -118,6 +120,12 @@ class SqlProjectRepository:
                 )
             )
         q = q.order_by(t.project.c.created_at, t.project.c.id).limit(limit)
+        return [self._to_entity(r) for r in self._c.execute(q)]
+
+    def get_many(self, project_ids: Sequence[str]) -> Sequence[Project]:
+        if not project_ids:
+            return []
+        q = self._query().where(t.project.c.id.in_(project_ids))
         return [self._to_entity(r) for r in self._c.execute(q)]
 
     def all_root_keys(self) -> Mapping[str, str]:
@@ -187,7 +195,11 @@ class SqlWorkspaceRepository:
                     t.project_lifecycle, lc.project_id == wp.project_id, isouter=True
                 )
             )
-            .where(wp.workspace_id == t.workspace.c.id, lc.trashed_at.is_(None))
+            .where(
+                wp.workspace_id == t.workspace.c.id,
+                lc.trashed_at.is_(None),
+                lc.archived_at.is_(None),
+            )
             .scalar_subquery()
             .label("project_count")
         )
@@ -238,13 +250,22 @@ class SqlWorkspaceRepository:
         res = self._c.execute(delete(t.workspace).where(t.workspace.c.id == workspace_id))
         return res.rowcount == 1
 
-    def add_project(self, workspace_id: str, project_id: str, at: datetime) -> bool:
-        stmt = (
-            sqlite_insert(t.workspace_project)
-            .values(workspace_id=workspace_id, project_id=project_id, added_at=to_db(at))
-            .on_conflict_do_nothing()
-        )
-        return self._c.execute(stmt).rowcount == 1
+    def move_project(self, project_id: str, workspace_id: str | None, at: datetime) -> bool:
+        wp = t.workspace_project.c
+        current = self._c.execute(
+            select(wp.workspace_id).where(wp.project_id == project_id)
+        ).scalar_one_or_none()
+        if current == workspace_id:
+            return False
+        if current is not None:
+            self._c.execute(delete(t.workspace_project).where(wp.project_id == project_id))
+        if workspace_id is not None:
+            self._c.execute(
+                insert(t.workspace_project).values(
+                    workspace_id=workspace_id, project_id=project_id, added_at=to_db(at)
+                )
+            )
+        return True
 
     def remove_project(self, workspace_id: str, project_id: str) -> bool:
         wp = t.workspace_project.c
