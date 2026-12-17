@@ -60,7 +60,7 @@ export function EditorTabs({
       ref={listRef}
       role="tablist"
       aria-label={t('workspace.editor.tabsLabel')}
-      className="flex h-9 shrink-0 items-stretch overflow-x-auto border-b border-border bg-surface no-scrollbar"
+      className="flex h-10 shrink-0 items-stretch overflow-x-auto border-b border-border bg-surface no-scrollbar"
     >
       {tabs.map((tab, index) => {
         const active = tab.path === activePath;

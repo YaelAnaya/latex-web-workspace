@@ -1,8 +1,8 @@
-import { ChevronDownIcon, ChevronRightIcon, ListTreeIcon } from 'lucide-react';
+import { ChevronDownIcon, ChevronRightIcon } from 'lucide-react';
 import { useState, useSyncExternalStore } from 'react';
 import { useTranslation } from 'react-i18next';
-import { Empty, EmptyDescription, EmptyHeader, EmptyMedia, EmptyTitle } from '@/components/ui/empty';
-import { Spinner } from '@/components/ui/spinner';
+import { EmptyState } from '@/components/app/states/EmptyState';
+import { PanelSkeleton } from '@/components/app/states/Skeletons';
 import type { EditorWorkspace } from '@/features/editor/lib/editor-workspace';
 import type { LspSymbol } from '@/features/editor/lib/lsp-adapter';
 import { symbolAtLine } from '../lib/symbols';
@@ -113,27 +113,12 @@ export function OutlinePanel({ workspace, lspAvailable }: { workspace: EditorWor
       );
     });
 
-  const empty = (title: string, description: string) => (
-    <Empty className="p-4">
-      <EmptyHeader>
-        <EmptyMedia variant="icon">
-          <ListTreeIcon />
-        </EmptyMedia>
-        <EmptyTitle className="text-[13px]">{title}</EmptyTitle>
-        <EmptyDescription className="text-[12px]">{description}</EmptyDescription>
-      </EmptyHeader>
-    </Empty>
-  );
+  const empty = (title: string, description: string) => <EmptyState size="panel" illustration="outline" title={title} description={description} />;
 
   let body: React.ReactNode;
   if (!lspAvailable) body = empty(t('workspace.outline.empty'), t('docs.outline.lspUnavailable'));
   else if (!outline.path) body = empty(t('workspace.outline.empty'), t('docs.outline.noDocument'));
-  else if (outline.status === 'loading' && outline.symbols.length === 0)
-    body = (
-      <div className="flex items-center gap-2 p-3 text-[13px] text-muted-foreground" role="status">
-        <Spinner className="size-4" /> {t('docs.outline.loading')}
-      </div>
-    );
+  else if (outline.status === 'loading' && outline.symbols.length === 0) body = <PanelSkeleton variant="tree" rows={7} label={t('docs.outline.loading')} />;
   else if (outline.symbols.length === 0) body = empty(t('workspace.outline.empty'), t('docs.outline.noSymbols'));
   else
     body = (

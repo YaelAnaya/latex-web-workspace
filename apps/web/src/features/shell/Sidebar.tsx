@@ -1,107 +1,138 @@
-import { Link, useNavigate, useRouterState } from '@tanstack/react-router';
-import { ArchiveIcon, EllipsisIcon, FolderClosedIcon, LibraryBigIcon, PanelLeftCloseIcon, PanelLeftOpenIcon, PlusIcon, SearchIcon, Settings2Icon, SigmaIcon, Trash2Icon, type LucideIcon } from 'lucide-react';
+import { Link, useNavigate, useRouter, useRouterState } from '@tanstack/react-router';
+import {
+  ArchiveIcon,
+  ArrowUpRightIcon,
+  ChevronDownIcon,
+  EllipsisIcon,
+  ExternalLinkIcon,
+  FileTextIcon,
+  FolderClosedIcon,
+  FolderOpenIcon,
+  LibraryBigIcon,
+  PanelLeftCloseIcon,
+  PanelLeftOpenIcon,
+  PencilIcon,
+  PlusIcon,
+  SearchIcon,
+  Settings2Icon,
+  Trash2Icon,
+  type LucideIcon,
+} from 'lucide-react';
 import { Popover } from 'radix-ui';
-import { useMemo, useState } from 'react';
+import { useMemo, useState, type ReactNode } from 'react';
 import { useTranslation } from 'react-i18next';
+import { PliegoMark } from '@/components/app/brand/PliegoMark';
+import { ActionsDropdown, RowContextMenu } from '@/components/app/menu/ActionMenu';
+import { withSeparators, type MenuEntry } from '@/components/app/menu/menu-entries';
+import {
+  AlertDialog,
+  AlertDialogAction,
+  AlertDialogCancel,
+  AlertDialogContent,
+  AlertDialogDescription,
+  AlertDialogFooter,
+  AlertDialogHeader,
+  AlertDialogTitle,
+} from '@/components/ui/alert-dialog';
 import { Tooltip, TooltipContent, TooltipTrigger } from '@/components/ui/tooltip';
-import { useFilteredProjects } from '@/features/projects/api';
-import { useCreateWorkspace, useWorkspaces } from '@/features/workspaces/api';
+import { useFilteredProjects, useHealth } from '@/features/projects/api';
+import { useProjectMenu } from '@/features/projects/use-project-menu';
+import { useCreateWorkspace, useDeleteWorkspace, useRenameWorkspace, useWorkspaces } from '@/features/workspaces/api';
 import type { Workspace } from '@/lib/api-contract';
 import { useErrorMessage } from '@/lib/use-error-message';
 import { cn } from '@/lib/utils';
+import { useCommandStore } from '@/stores/command-store';
 import { useShellStore } from '@/stores/shell-store';
-import { VIEW_FILTER_ID } from './ViewHeader';
 
 const SIDEBAR_WIDTH = { EXPANDED: 240, COLLAPSED: 52 } as const;
-
-/* mfb: one 1.5 stroke beside regular text; icons recolor through currentColor. */
-const ICON = 'size-4 shrink-0';
 const STROKE = 1.5;
-const swap = 'transition-[opacity,filter,scale] duration-200 ease-[cubic-bezier(0.2,0,0,1)] motion-reduce:transition-none';
+const ICON = 'size-4 shrink-0';
+const FOCUS = 'outline-none focus-visible:outline-2 focus-visible:outline-solid focus-visible:-outline-offset-2 focus-visible:outline-ring';
+/** Tonal rows (no borders): hover and current state are shades of the foreground. */
+const ROW = cn('group relative mx-2 flex h-7 items-center gap-2 px-2 text-[13px] text-muted-foreground hover:bg-foreground/[0.04] hover:text-foreground data-[state=open]:bg-foreground/[0.05] data-[state=open]:text-foreground', FOCUS);
+const CURRENT = 'bg-foreground/[0.06] text-foreground hover:bg-foreground/[0.06]';
 
-/** Logo that hides the collapse trigger: hover/focus swaps the mark for the panel icon. */
-function LogoToggle({ collapsed, onToggle }: { collapsed: boolean; onToggle: () => void }) {
-  const { t } = useTranslation();
-  const Icon = collapsed ? PanelLeftOpenIcon : PanelLeftCloseIcon;
-  const label = collapsed ? t('shell.expand') : t('shell.collapse');
-  return (
-    <Tooltip>
-      <TooltipTrigger asChild>
-        <button
-          type="button"
-          onClick={onToggle}
-          aria-label={label}
-          aria-expanded={!collapsed}
-          aria-controls="app-sidebar"
-          className="group relative grid size-8 shrink-0 place-items-center bg-foreground text-background outline-offset-2 transition-transform duration-150 ease-out active:scale-[0.96] after:absolute after:-inset-1"
-        >
-          {/* An icon, not text: the button's accessible name is its action (axe: label-content-name-mismatch). */}
-          <SigmaIcon aria-hidden strokeWidth={2} className={cn('size-4', swap, 'group-hover:scale-[0.25] group-hover:opacity-0 group-hover:blur-[4px] group-focus-visible:scale-[0.25] group-focus-visible:opacity-0 group-focus-visible:blur-[4px]')} />
-          <Icon aria-hidden strokeWidth={STROKE} className={cn('absolute size-4', swap, 'scale-[0.25] opacity-0 blur-[4px] group-hover:scale-100 group-hover:opacity-100 group-hover:blur-none group-focus-visible:scale-100 group-focus-visible:opacity-100 group-focus-visible:blur-none')} />
-        </button>
-      </TooltipTrigger>
-      <TooltipContent side="right">{label}</TooltipContent>
-    </Tooltip>
-  );
-}
+type ViewPath = '/projects' | '/library' | '/archive' | '/trash' | '/config';
 
-function itemClass(collapsed: boolean, active = false) {
-  return cn(
-    'relative flex h-8 w-full items-center gap-2.5 text-[13px] text-muted-foreground outline-none hover:bg-muted hover:text-foreground focus-visible:bg-muted focus-visible:text-foreground',
-    collapsed ? 'justify-center px-0' : 'px-3',
-    active && 'bg-muted font-medium text-foreground',
-  );
-}
-
-function WithTooltip({ collapsed, label, children }: { collapsed: boolean; label: string; children: React.ReactElement }) {
-  if (!collapsed) return children;
+function WithTooltip({ show, label, side = 'right', children }: { show: boolean; label: string; side?: 'right' | 'top'; children: React.ReactElement }) {
+  if (!show) return children;
   return (
     <Tooltip>
       <TooltipTrigger asChild>{children}</TooltipTrigger>
-      <TooltipContent side="right">{label}</TooltipContent>
+      <TooltipContent side={side}>{label}</TooltipContent>
     </Tooltip>
   );
 }
 
-function NavItem({ to, icon: Icon, label, collapsed, count }: { to: '/projects' | '/library' | '/archive' | '/trash' | '/config'; icon: LucideIcon; label: string; collapsed: boolean; count?: number }) {
-  const active = useRouterState({ select: (s) => s.location.pathname === to || (to === '/projects' && /^\/projects\/[^/]+\/settings$/.test(s.location.pathname)) });
+/** Open / open in a new tab: the right-click menu of a navigation row. */
+function useLinkMenu() {
+  const { t } = useTranslation();
+  const navigate = useNavigate();
+  const router = useRouter();
+  return (to: string, params?: Record<string, string>): MenuEntry[] => [
+    { type: 'item', id: 'open', label: t('views.actions.open'), icon: FolderOpenIcon, onSelect: () => void navigate({ to, params } as never) },
+    { type: 'item', id: 'tab', label: t('shell.openInNewTab'), icon: ExternalLinkIcon, onSelect: () => window.open(router.buildLocation({ to, params } as never).href, '_blank', 'noopener') },
+  ];
+}
+
+function useIsCurrent(to: ViewPath) {
+  return useRouterState({ select: (s) => s.location.pathname === to || (to === '/projects' && /^\/projects\/[^/]+\/settings$/.test(s.location.pathname)) });
+}
+
+function NavRow({ to, icon: Icon, label, collapsed, count }: { to: ViewPath; icon: LucideIcon; label: string; collapsed: boolean; count?: number }) {
+  const current = useIsCurrent(to);
+  const menu = useLinkMenu();
   return (
-    <WithTooltip collapsed={collapsed} label={label}>
-      <Link to={to} aria-current={active ? 'page' : undefined} className={itemClass(collapsed, active)}>
-        <Icon aria-hidden strokeWidth={STROKE} className={ICON} />
-        <span className={cn('min-w-0 flex-1 truncate', collapsed && 'sr-only')}>{label}</span>
-        {!collapsed && count !== undefined && (
-          <span aria-hidden className="text-[11px] text-muted-foreground tabular-nums">
-            {count}
-          </span>
+    <RowContextMenu entries={() => menu(to)}>
+      <span className="block">
+        <WithTooltip show={collapsed} label={label}>
+          <Link to={to} aria-current={current ? 'page' : undefined} className={cn(ROW, collapsed ? 'w-9 justify-center px-0' : 'w-[calc(100%-1rem)]', current && CURRENT)}>
+            <Icon aria-hidden strokeWidth={STROKE} className={ICON} />
+            <span className={cn('min-w-0 flex-1 truncate', collapsed && 'sr-only')}>{label}</span>
+            {!collapsed && count !== undefined && (
+              <span aria-hidden className="text-[12px] tabular-nums opacity-70">
+                {count}
+              </span>
+            )}
+          </Link>
+        </WithTooltip>
+      </span>
+    </RowContextMenu>
+  );
+}
+
+/** Opens the ⌘K command menu. */
+function SearchRow({ collapsed }: { collapsed: boolean }) {
+  const { t } = useTranslation();
+  const open = useCommandStore((s) => s.open);
+  const setOpen = useCommandStore((s) => s.setOpen);
+  return (
+    <WithTooltip show={collapsed} label={`${t('shell.search')} ⌘K`}>
+      <button type="button" onClick={() => setOpen(true)} aria-haspopup="dialog" aria-label={collapsed ? t('shell.search') : undefined} className={cn(ROW, collapsed ? 'w-9 justify-center px-0' : 'w-[calc(100%-1rem)]', open && CURRENT)}>
+        <SearchIcon aria-hidden strokeWidth={STROKE} className={ICON} />
+        {!collapsed && (
+          <>
+            <span className="flex-1 text-left">{t('shell.search')}</span>
+            <kbd aria-hidden className="font-sans text-[11px] opacity-80">
+              ⌘K
+            </kbd>
+          </>
         )}
-      </Link>
+      </button>
     </WithTooltip>
   );
 }
 
-/** Focuses the current view's search box (same as ⌘K). */
-function SearchButton({ collapsed }: { collapsed: boolean }) {
-  const { t } = useTranslation();
-  const focus = () => document.getElementById(VIEW_FILTER_ID)?.focus();
-  if (collapsed) {
-    return (
-      <WithTooltip collapsed label={t('shell.search')}>
-        <button type="button" onClick={focus} aria-label={t('shell.search')} className={itemClass(true)}>
-          <SearchIcon aria-hidden strokeWidth={STROKE} className={ICON} />
-        </button>
-      </WithTooltip>
-    );
-  }
+function SectionHead({ id, label, open, onToggle, action }: { id: string; label: string; open: boolean; onToggle: () => void; action?: ReactNode }) {
   return (
-    <div className="px-3 pb-1">
-      <button type="button" onClick={focus} className="flex h-8 w-full items-center gap-2 border border-border bg-background px-2 text-[13px] text-muted-foreground outline-none hover:text-foreground focus-visible:border-ring">
-        <SearchIcon aria-hidden strokeWidth={STROKE} className={ICON} />
-        <span className="flex-1 text-left">{t('shell.search')}</span>
-        <kbd aria-hidden className="border border-border px-1 font-sans text-[11px]">
-          ⌘K
-        </kbd>
-      </button>
+    <div className="group/head mx-2 flex h-7 items-center pr-1 pl-2">
+      <h2 id={id} className="flex-1">
+        <button type="button" aria-expanded={open} onClick={onToggle} className={cn('flex items-center gap-1 text-[12px] text-muted-foreground hover:text-foreground', FOCUS)}>
+          {label}
+          <ChevronDownIcon aria-hidden strokeWidth={STROKE} className={cn('size-3.5 transition-transform duration-150 ease-out', !open && '-rotate-90')} />
+        </button>
+      </h2>
+      {action}
     </div>
   );
 }
@@ -109,26 +140,81 @@ function SearchButton({ collapsed }: { collapsed: boolean }) {
 /** Square monogram for a workspace (the collapsed rail shows only this). */
 function Monogram({ name, active }: { name: string; active: boolean }) {
   return (
-    <span aria-hidden className={cn('grid size-5 shrink-0 place-items-center text-[10px] font-semibold uppercase', active ? 'bg-foreground text-background' : 'bg-muted text-foreground ring-1 ring-border ring-inset')}>
+    <span aria-hidden className={cn('grid size-5 shrink-0 place-items-center text-[10px] font-semibold uppercase', active ? 'bg-foreground text-background' : 'bg-background text-foreground ring-1 ring-border ring-inset')}>
       {[...name.trim()][0] ?? '·'}
     </span>
   );
 }
 
-function WorkspaceItem({ workspace, collapsed, activeId }: { workspace: Workspace; collapsed: boolean; activeId: string | null }) {
-  const active = workspace.id === activeId;
+/** Inline name field (create and rename): Enter saves, Escape cancels. */
+function NameField({ initial, pending, error, onSubmit, onCancel }: { initial: string; pending: boolean; error: string | null; onSubmit: (name: string) => void; onCancel: () => void }) {
+  const { t } = useTranslation();
+  const [name, setName] = useState(initial);
   return (
-    <WithTooltip collapsed={collapsed} label={workspace.name}>
-      <Link to="/workspaces/$workspaceId" params={{ workspaceId: workspace.id }} aria-current={active ? 'page' : undefined} className={itemClass(collapsed, active)}>
-        <Monogram name={workspace.name} active={active} />
-        <span className={cn('min-w-0 flex-1 truncate', collapsed && 'sr-only')}>{workspace.name}</span>
-        {!collapsed && (
-          <span aria-hidden className="text-[11px] text-muted-foreground tabular-nums">
+    <div className="mx-2 px-0.5 py-0.5">
+      <input
+        autoFocus
+        value={name}
+        maxLength={80}
+        disabled={pending}
+        onFocus={(e) => e.currentTarget.select()}
+        onChange={(e) => setName(e.target.value)}
+        onKeyDown={(e) => {
+          if (e.key === 'Escape') return onCancel();
+          if (e.key !== 'Enter') return;
+          if (name.trim() && name.trim() !== initial) onSubmit(name.trim());
+          else onCancel();
+        }}
+        onBlur={() => {
+          if (pending) return;
+          if (name.trim() && name.trim() !== initial) onSubmit(name.trim());
+          else onCancel();
+        }}
+        placeholder={t('shell.workspaceName')}
+        aria-label={t('shell.workspaceName')}
+        aria-invalid={!!error || undefined}
+        className="h-7 w-full border border-input bg-background px-2 text-[13px] outline-none focus-visible:border-ring aria-invalid:border-destructive"
+      />
+      {error && <p className="pt-1 text-[11.5px] text-error">{error}</p>}
+    </div>
+  );
+}
+
+function WorkspaceRow({ workspace, activeId, onRename, onDelete }: { workspace: Workspace; activeId: string | null; onRename: (w: Workspace) => void; onDelete: (w: Workspace) => void }) {
+  const { t } = useTranslation();
+  const linkMenu = useLinkMenu();
+  const setCreating = useCommandStore((s) => s.setCreatingWorkspace);
+  const active = workspace.id === activeId;
+  const entries = (): MenuEntry[] =>
+    withSeparators([
+      linkMenu('/workspaces/$workspaceId', { workspaceId: workspace.id }),
+      [
+        // After the menu has returned focus to its trigger, so the field keeps it.
+        { type: 'item', id: 'rename', label: t('shell.rename'), icon: PencilIcon, onSelect: () => window.setTimeout(() => onRename(workspace), 0) },
+        { type: 'item', id: 'new', label: t('shell.newWorkspace'), icon: PlusIcon, onSelect: () => window.setTimeout(() => setCreating(true), 0) },
+      ],
+      [{ type: 'item', id: 'delete', label: t('shell.deleteWorkspace'), icon: Trash2Icon, destructive: true, onSelect: () => onDelete(workspace) }],
+    ]);
+  return (
+    <RowContextMenu entries={entries}>
+      <li className={cn(ROW, 'pr-1', active && CURRENT)}>
+        <Link to="/workspaces/$workspaceId" params={{ workspaceId: workspace.id }} aria-current={active ? 'page' : undefined} className={cn('min-w-0 flex-1 truncate', FOCUS)}>
+          {workspace.name}
+        </Link>
+        {/* Count, replaced by ••• on hover / focus; both stay in the DOM so the menu is reachable by keyboard. */}
+        <span className="relative grid size-6 shrink-0 place-items-center">
+          <span aria-hidden className="text-[12px] tabular-nums opacity-70 transition-opacity duration-150 ease-out group-focus-within:opacity-0 group-hover:opacity-0 group-has-[[aria-expanded=true]]:opacity-0">
             {workspace.projectCount}
           </span>
-        )}
-      </Link>
-    </WithTooltip>
+          <ActionsDropdown
+            label={t('shell.workspaceActions', { name: workspace.name })}
+            entries={entries()}
+            align="start"
+            className={cn('absolute inset-0 grid place-items-center text-muted-foreground opacity-0 transition-opacity duration-150 ease-out group-focus-within:opacity-100 group-hover:opacity-100 hover:text-foreground data-[state=open]:opacity-100', FOCUS)}
+          />
+        </span>
+      </li>
+    </RowContextMenu>
   );
 }
 
@@ -148,8 +234,8 @@ function MoreWorkspaces({ workspaces, hidden, collapsed, activeId }: { workspace
         if (!o) setQuery('');
       }}
     >
-      <WithTooltip collapsed={collapsed} label={label}>
-        <Popover.Trigger className={itemClass(collapsed)} aria-label={collapsed ? label : undefined}>
+      <WithTooltip show={collapsed} label={label}>
+        <Popover.Trigger className={cn(ROW, collapsed ? 'w-9 justify-center px-0' : 'w-[calc(100%-1rem)]')} aria-label={collapsed ? label : undefined}>
           <EllipsisIcon aria-hidden strokeWidth={STROKE} className={ICON} />
           {!collapsed && <span className="truncate">{label}</span>}
         </Popover.Trigger>
@@ -191,53 +277,20 @@ function MoreWorkspaces({ workspaces, hidden, collapsed, activeId }: { workspace
   );
 }
 
-/** Inline "new workspace" row: Enter creates and opens it, Escape cancels. */
-function CreateWorkspaceRow({ onDone }: { onDone: () => void }) {
+function WorkspacesSection({ collapsed }: { collapsed: boolean }) {
   const { t } = useTranslation();
   const navigate = useNavigate();
   const errorMessage = useErrorMessage();
-  const create = useCreateWorkspace();
-  const [name, setName] = useState('');
-  const submit = () => {
-    if (!name.trim()) return onDone();
-    create.mutate(name, {
-      onSuccess: (w) => {
-        onDone();
-        void navigate({ to: '/workspaces/$workspaceId', params: { workspaceId: w.id } });
-      },
-    });
-  };
-  return (
-    <div className="px-2 py-1">
-      <input
-        autoFocus
-        value={name}
-        maxLength={80}
-        disabled={create.isPending}
-        onChange={(e) => {
-          setName(e.target.value);
-          create.reset();
-        }}
-        onKeyDown={(e) => {
-          if (e.key === 'Enter') submit();
-          else if (e.key === 'Escape') onDone();
-        }}
-        onBlur={() => !name.trim() && onDone()}
-        placeholder={t('shell.workspaceName')}
-        aria-label={t('shell.workspaceName')}
-        aria-invalid={create.isError || undefined}
-        className="h-8 w-full border border-input bg-background px-2 text-[13px] outline-none focus-visible:border-ring aria-invalid:border-destructive"
-      />
-      {create.isError && <p className="pt-1 text-[11.5px] text-error">{errorMessage(create.error)}</p>}
-    </div>
-  );
-}
-
-function WorkspacesSection({ collapsed }: { collapsed: boolean }) {
-  const { t } = useTranslation();
   const workspaces = useWorkspaces();
+  const create = useCreateWorkspace();
+  const rename = useRenameWorkspace();
+  const remove = useDeleteWorkspace();
   const max = useShellStore((s) => s.sidebarWorkspaces);
-  const [creating, setCreating] = useState(false);
+  const creating = useCommandStore((s) => s.creatingWorkspace);
+  const setCreating = useCommandStore((s) => s.setCreatingWorkspace);
+  const [open, setOpen] = useState(true);
+  const [renaming, setRenaming] = useState<string | null>(null);
+  const [deleting, setDeleting] = useState<Workspace | null>(null);
   const activeId = useRouterState({ select: (s) => /^\/workspaces\/([^/]+)/.exec(s.location.pathname)?.[1] ?? null });
   const all = useMemo(() => workspaces.data ?? [], [workspaces.data]);
   const visible = useMemo(() => {
@@ -250,14 +303,18 @@ function WorkspacesSection({ collapsed }: { collapsed: boolean }) {
   const hidden = all.length - visible.length;
 
   const addButton = (
-    <WithTooltip collapsed={collapsed} label={t('shell.newWorkspace')}>
+    <WithTooltip show={collapsed} label={t('shell.newWorkspace')}>
       <button
         type="button"
-        onClick={() => setCreating(true)}
+        onClick={() => {
+          setOpen(true);
+          setCreating(true);
+        }}
         aria-label={t('shell.newWorkspace')}
         className={cn(
-          'grid shrink-0 place-items-center text-muted-foreground outline-none transition-transform duration-150 ease-out hover:bg-muted hover:text-foreground focus-visible:bg-muted active:scale-[0.96]',
-          collapsed ? 'h-9 w-full' : 'size-7',
+          'grid shrink-0 place-items-center text-muted-foreground transition-[opacity,transform] duration-150 ease-out hover:text-foreground active:scale-[0.96]',
+          FOCUS,
+          collapsed ? 'mx-2 h-7 w-9 hover:bg-foreground/[0.04]' : 'size-6 opacity-0 group-focus-within/head:opacity-100 group-hover/head:opacity-100 focus-visible:opacity-100',
         )}
       >
         <PlusIcon aria-hidden strokeWidth={STROKE} className="size-4" />
@@ -266,50 +323,193 @@ function WorkspacesSection({ collapsed }: { collapsed: boolean }) {
   );
 
   return (
-    <section aria-labelledby="sidebar-workspaces" className="mt-3">
+    <section aria-labelledby="sidebar-workspaces">
       {collapsed ? (
         <>
           <h2 id="sidebar-workspaces" className="sr-only">
             {t('shell.nav.workspaces')}
           </h2>
-          <div aria-hidden className="mx-3 mb-1 h-px bg-border" />
+          <div aria-hidden className="mx-3 my-2 h-px bg-border" />
           {addButton}
         </>
       ) : (
-        <div className="flex h-8 items-center justify-between pr-1.5 pl-3">
-          <h2 id="sidebar-workspaces" className="text-[11.5px] font-medium text-muted-foreground">
-            {t('shell.nav.workspaces')}
-          </h2>
-          {addButton}
-        </div>
+        <>
+          <div aria-hidden className="mx-4 my-2 h-px bg-border" />
+          <SectionHead id="sidebar-workspaces" label={t('shell.nav.workspaces')} open={open} onToggle={() => setOpen((o) => !o)} action={addButton} />
+        </>
       )}
-      {creating && !collapsed && <CreateWorkspaceRow onDone={() => setCreating(false)} />}
-      <ul>
-        {visible.map((w) => (
-          <li key={w.id}>
-            <WorkspaceItem workspace={w} collapsed={collapsed} activeId={activeId} />
-          </li>
-        ))}
-        {hidden > 0 && (
-          <li>
-            <MoreWorkspaces workspaces={all} hidden={hidden} collapsed={collapsed} activeId={activeId} />
-          </li>
-        )}
-      </ul>
-      {!collapsed && !workspaces.isPending && all.length === 0 && !creating && <p className="px-3 py-1 text-[12px] text-muted-foreground">{t('shell.noWorkspaces')}</p>}
+      {creating && !collapsed && (
+        <NameField
+          initial=""
+          pending={create.isPending}
+          error={create.isError ? errorMessage(create.error) : null}
+          onCancel={() => {
+            create.reset();
+            setCreating(false);
+          }}
+          onSubmit={(name) =>
+            create.mutate(name, {
+              onSuccess: (w) => {
+                setCreating(false);
+                void navigate({ to: '/workspaces/$workspaceId', params: { workspaceId: w.id } });
+              },
+            })
+          }
+        />
+      )}
+      {(open || collapsed) && (
+        <ul className="flex flex-col gap-px">
+          {visible.map((w) =>
+            collapsed ? (
+              <li key={w.id}>
+                <WithTooltip show label={w.name}>
+                  <Link to="/workspaces/$workspaceId" params={{ workspaceId: w.id }} aria-current={w.id === activeId ? 'page' : undefined} className={cn(ROW, 'w-9 justify-center px-0', w.id === activeId && CURRENT)}>
+                    <Monogram name={w.name} active={w.id === activeId} />
+                    <span className="sr-only">{w.name}</span>
+                  </Link>
+                </WithTooltip>
+              </li>
+            ) : renaming === w.id ? (
+              <li key={w.id}>
+                <NameField
+                  initial={w.name}
+                  pending={rename.isPending}
+                  error={rename.isError ? errorMessage(rename.error) : null}
+                  onCancel={() => {
+                    rename.reset();
+                    setRenaming(null);
+                  }}
+                  onSubmit={(name) => rename.mutate({ workspaceId: w.id, name }, { onSuccess: () => setRenaming(null) })}
+                />
+              </li>
+            ) : (
+              <WorkspaceRow key={w.id} workspace={w} activeId={activeId} onRename={(x) => setRenaming(x.id)} onDelete={setDeleting} />
+            ),
+          )}
+          {hidden > 0 && (
+            <li>
+              <MoreWorkspaces workspaces={all} hidden={hidden} collapsed={collapsed} activeId={activeId} />
+            </li>
+          )}
+        </ul>
+      )}
+      {!collapsed && open && !workspaces.isPending && all.length === 0 && !creating && <p className="px-4 py-1 text-[12px] text-muted-foreground">{t('shell.noWorkspaces')}</p>}
+
+      <AlertDialog open={!!deleting} onOpenChange={(o) => !o && setDeleting(null)}>
+        <AlertDialogContent>
+          <AlertDialogHeader>
+            <AlertDialogTitle>{t('shell.deleteWorkspaceTitle', { name: deleting?.name ?? '' })}</AlertDialogTitle>
+            <AlertDialogDescription>{t('shell.deleteWorkspaceDescription')}</AlertDialogDescription>
+          </AlertDialogHeader>
+          <AlertDialogFooter>
+            <AlertDialogCancel>{t('common.cancel')}</AlertDialogCancel>
+            <AlertDialogAction
+              variant="destructive"
+              onClick={() => {
+                if (!deleting) return;
+                remove.mutate(deleting.id, { onSuccess: () => activeId === deleting.id && void navigate({ to: '/projects' }) });
+                setDeleting(null);
+              }}
+            >
+              {t('shell.deleteWorkspace')}
+            </AlertDialogAction>
+          </AlertDialogFooter>
+        </AlertDialogContent>
+      </AlertDialog>
     </section>
   );
 }
 
+/** "Recent": last opened projects with their date, each with the project row's menu. */
+function RecentSection() {
+  const { t, i18n } = useTranslation();
+  const projects = useFilteredProjects('active');
+  const menu = useProjectMenu({ mode: 'active' });
+  const currentId = useRouterState({ select: (s) => /^\/projects\/([^/]+)$/.exec(s.location.pathname)?.[1] ?? null });
+  const [open, setOpen] = useState(true);
+  const recent = (projects.data ?? []).slice(0, 4);
+  const day = new Intl.DateTimeFormat(i18n.language, { day: '2-digit', month: '2-digit' });
+  if (!recent.length) return null;
+  return (
+    <section aria-labelledby="sidebar-recent" className="shrink-0 border-t border-border py-1">
+      <SectionHead id="sidebar-recent" label={t('shell.recent')} open={open} onToggle={() => setOpen((o) => !o)} />
+      {open && (
+        <ul className="flex flex-col gap-px">
+          {recent.map((p) => (
+            <RowContextMenu key={p.id} entries={() => menu(p)}>
+              <li>
+                <Link to="/projects/$projectId" params={{ projectId: p.id }} aria-current={p.id === currentId ? 'page' : undefined} className={cn(ROW, 'w-[calc(100%-1rem)]', p.id === currentId && CURRENT)}>
+                  <FileTextIcon aria-hidden strokeWidth={STROKE} className={ICON} />
+                  <span className="min-w-0 flex-1 truncate">{p.displayName}</span>
+                  <time dateTime={p.lastOpenedAt} className="text-[12px] tabular-nums opacity-80">
+                    {day.format(Date.parse(p.lastOpenedAt))}
+                  </time>
+                </Link>
+              </li>
+            </RowContextMenu>
+          ))}
+          <li>
+            <Link to="/projects" className={cn(ROW, 'w-[calc(100%-1rem)] text-foreground')}>
+              <ArrowUpRightIcon aria-hidden strokeWidth={STROKE} className={ICON} />
+              <span className="flex-1">{t('shell.allProjects')}</span>
+            </Link>
+          </li>
+        </ul>
+      )}
+    </section>
+  );
+}
+
+function FooterLink({ to, icon: Icon, label, collapsed }: { to: ViewPath; icon: LucideIcon; label: string; collapsed: boolean }) {
+  const current = useIsCurrent(to);
+  const menu = useLinkMenu();
+  return (
+    <RowContextMenu entries={() => menu(to)}>
+      <span className="inline-grid">
+        <WithTooltip show label={label} side={collapsed ? 'right' : 'top'}>
+          <Link
+            to={to}
+            aria-label={label}
+            aria-current={current ? 'page' : undefined}
+            className={cn('grid size-8 place-items-center transition-transform duration-150 ease-out active:scale-[0.96]', FOCUS, current ? 'bg-foreground/[0.06] text-foreground' : 'text-muted-foreground hover:bg-foreground/[0.04] hover:text-foreground')}
+          >
+            <Icon aria-hidden strokeWidth={STROKE} className={ICON} />
+          </Link>
+        </WithTooltip>
+      </span>
+    </RowContextMenu>
+  );
+}
+
 /**
- * App sidebar for the root views. The logo is the collapse trigger; the width animates on pointer
- * toggles only (keyboard toggles are instant: craft · hover restraint, Emil · no motion on keys).
+ * App sidebar for the root views (chosen "Gris + Destacado"): logo, search (⌘K command menu),
+ * views, workspaces; at the bottom, recent projects and the archive / trash / settings icons. Every
+ * row has a right-click menu; workspaces also have •••. The width animates on pointer toggles only.
  */
 export function Sidebar({ collapsed, instant, onToggle }: { collapsed: boolean; instant: boolean; onToggle: () => void }) {
   const { t } = useTranslation();
   const activeProjects = useFilteredProjects('active');
-  // Opening the creation row from the collapsed rail expands the sidebar first.
-  const setCollapsed = (value: boolean) => value !== collapsed && onToggle();
+  const version = useHealth().data?.version;
+  const toggleLabel = collapsed ? t('shell.expand') : t('shell.collapse');
+  const ToggleIcon = collapsed ? PanelLeftOpenIcon : PanelLeftCloseIcon;
+  const toggle = (
+    <Tooltip>
+      <TooltipTrigger asChild>
+        <button
+          type="button"
+          onClick={onToggle}
+          aria-label={toggleLabel}
+          aria-expanded={!collapsed}
+          aria-controls="app-sidebar"
+          className={cn('grid size-7 shrink-0 place-items-center transition-transform duration-150 ease-out active:scale-[0.96]', FOCUS, collapsed ? 'bg-foreground text-background' : 'text-muted-foreground hover:bg-foreground/[0.04] hover:text-foreground')}
+        >
+          <ToggleIcon aria-hidden strokeWidth={STROKE} className="size-4" />
+        </button>
+      </TooltipTrigger>
+      <TooltipContent side={collapsed ? 'right' : 'bottom'}>{toggleLabel}</TooltipContent>
+    </Tooltip>
+  );
+
   return (
     <aside
       id="app-sidebar"
@@ -318,20 +518,29 @@ export function Sidebar({ collapsed, instant, onToggle }: { collapsed: boolean; 
       style={{ width: collapsed ? SIDEBAR_WIDTH.COLLAPSED : SIDEBAR_WIDTH.EXPANDED }}
       className="flex h-full shrink-0 flex-col overflow-hidden border-r border-border bg-surface transition-[width] duration-200 ease-[cubic-bezier(0.23,1,0.32,1)] data-instant:transition-none motion-reduce:transition-none"
     >
-      <div className={cn('flex h-12 shrink-0 items-center gap-2.5', collapsed ? 'justify-center' : 'px-3')}>
-        <LogoToggle collapsed={collapsed} onToggle={onToggle} />
-        {!collapsed && <span className="truncate text-[13px] font-semibold whitespace-nowrap">LaTeX Workspace</span>}
+      <div className={cn('flex h-12 shrink-0 items-center gap-2', collapsed ? 'justify-center' : 'px-3')}>
+        {collapsed ? (
+          toggle
+        ) : (
+          <>
+            <PliegoMark className="size-7 text-foreground" />
+            <span className="min-w-0 flex-1 truncate text-[14px] font-semibold tracking-[-0.01em] whitespace-nowrap">{t('app.name')}</span>
+            {toggle}
+          </>
+        )}
       </div>
-      <SearchButton collapsed={collapsed} />
-      <nav aria-label={t('shell.nav.main')} className="flex min-h-0 flex-1 flex-col overflow-x-hidden overflow-y-auto py-1" onDoubleClick={() => collapsed && setCollapsed(false)}>
-        <NavItem to="/projects" icon={FolderClosedIcon} label={t('shell.nav.projects')} collapsed={collapsed} count={activeProjects.data?.length} />
-        <NavItem to="/library" icon={LibraryBigIcon} label={t('shell.nav.library')} collapsed={collapsed} />
+      <nav aria-label={t('shell.nav.main')} className={cn('flex min-h-0 flex-1 flex-col gap-px overflow-x-hidden overflow-y-auto pb-2', collapsed && 'items-center')}>
+        <SearchRow collapsed={collapsed} />
+        <NavRow to="/projects" icon={FolderClosedIcon} label={t('shell.nav.projects')} collapsed={collapsed} count={activeProjects.data?.length} />
+        <NavRow to="/library" icon={LibraryBigIcon} label={t('shell.nav.library')} collapsed={collapsed} />
         <WorkspacesSection collapsed={collapsed} />
       </nav>
-      <nav aria-label={t('shell.sidebar')} className="shrink-0 border-t border-border py-1">
-        <NavItem to="/archive" icon={ArchiveIcon} label={t('shell.nav.archive')} collapsed={collapsed} />
-        <NavItem to="/trash" icon={Trash2Icon} label={t('shell.nav.trash')} collapsed={collapsed} />
-        <NavItem to="/config" icon={Settings2Icon} label={t('shell.nav.config')} collapsed={collapsed} />
+      {!collapsed && <RecentSection />}
+      <nav aria-label={t('shell.sidebar')} className={cn('flex shrink-0 items-center gap-1 border-t border-border', collapsed ? 'flex-col py-2' : 'h-12 px-2')}>
+        {!collapsed && <span className="min-w-0 flex-1 truncate px-1 text-[12px] text-muted-foreground">{version ? t('shell.version', { version }) : ''}</span>}
+        <FooterLink to="/archive" icon={ArchiveIcon} label={t('shell.nav.archive')} collapsed={collapsed} />
+        <FooterLink to="/trash" icon={Trash2Icon} label={t('shell.nav.trash')} collapsed={collapsed} />
+        <FooterLink to="/config" icon={Settings2Icon} label={t('shell.nav.config')} collapsed={collapsed} />
       </nav>
     </aside>
   );

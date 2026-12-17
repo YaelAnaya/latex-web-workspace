@@ -1,9 +1,11 @@
-import { InboxIcon, RefreshCwIcon } from 'lucide-react';
+import { RefreshCwIcon } from 'lucide-react';
 import { useState } from 'react';
 import { useTranslation } from 'react-i18next';
 import { IconButton } from '@/components/app/IconButton';
-import { ErrorState, LoadingState } from '@/components/app/QueryState';
-import { Empty, EmptyDescription, EmptyHeader, EmptyMedia, EmptyTitle } from '@/components/ui/empty';
+import { EmptyState } from '@/components/app/states/EmptyState';
+import { InlineError } from '@/components/app/states/InlineError';
+import { PanelSkeleton } from '@/components/app/states/Skeletons';
+import { Button } from '@/components/ui/button';
 import { PanelHeader } from '@/features/projects/components/Explorer';
 import type { ProposalSummary } from '@/lib/api-contract';
 import { cn } from '@/lib/utils';
@@ -52,21 +54,28 @@ export function ProposalsPanel({ projectId }: { projectId: string }) {
       </div>
       <div className="min-h-0 flex-1 overflow-auto">
         {proposals.isError && !proposals.data ? (
-          <ErrorState title={t('integrations.proposals.loadError')} error={proposals.error} onRetry={() => void proposals.refetch()} className="m-2" />
+          <InlineError title={t('integrations.proposals.loadError')} error={proposals.error} onRetry={() => void proposals.refetch()} retrying={proposals.isFetching} />
         ) : !proposals.data ? (
-          <LoadingState />
+          <PanelSkeleton variant="lines" label={t('common.loading')} />
         ) : proposals.data.length === 0 ? (
-          <Empty className="p-4">
-            <EmptyHeader>
-              <EmptyMedia variant="icon">
-                <InboxIcon />
-              </EmptyMedia>
-              <EmptyTitle className="text-[13px]">{t(filter === ALL_PROPOSALS ? 'integrations.proposals.emptyAll' : 'integrations.proposals.emptyPending')}</EmptyTitle>
-              <EmptyDescription className="text-[12px]">{t('integrations.proposals.emptyPendingDescription')}</EmptyDescription>
-            </EmptyHeader>
-          </Empty>
+          <EmptyState
+            size="panel"
+            illustration="proposals"
+            title={t(filter === ALL_PROPOSALS ? 'integrations.proposals.emptyAll' : 'integrations.proposals.emptyPending')}
+            description={t('integrations.proposals.emptyPendingDescription')}
+            actions={
+              filter !== ALL_PROPOSALS && (
+                <Button size="sm" variant="outline" onClick={() => setFilter(ALL_PROPOSALS)}>
+                  {t('integrations.proposals.viewAll')}
+                </Button>
+              )
+            }
+          />
         ) : (
           <>
+            {proposals.isError && !proposals.isFetchNextPageError && (
+              <InlineError title={t('integrations.proposals.loadError')} error={proposals.error} onRetry={() => void proposals.refetch()} retrying={proposals.isFetching} />
+            )}
             <ul aria-label={t('integrations.proposals.title')}>
               {proposals.data.map((proposal) => (
                 <li key={proposal.id}>

@@ -17,7 +17,9 @@ import { useQueryClient } from '@tanstack/react-query';
 import { useRef, useState } from 'react';
 import { useTranslation } from 'react-i18next';
 import { IconButton } from '@/components/app/IconButton';
-import { ErrorState } from '@/components/app/QueryState';
+import { EmptyState } from '@/components/app/states/EmptyState';
+import { InlineError } from '@/components/app/states/InlineError';
+import { PanelSkeleton } from '@/components/app/states/Skeletons';
 import {
   AlertDialog,
   AlertDialogAction,
@@ -31,7 +33,6 @@ import {
 import { Button } from '@/components/ui/button';
 import { Dialog, DialogContent, DialogDescription, DialogFooter, DialogHeader, DialogTitle } from '@/components/ui/dialog';
 import { DropdownMenu, DropdownMenuContent, DropdownMenuItem, DropdownMenuSeparator, DropdownMenuTrigger } from '@/components/ui/dropdown-menu';
-import { Empty, EmptyDescription, EmptyHeader, EmptyMedia, EmptyTitle } from '@/components/ui/empty';
 import { Input } from '@/components/ui/input';
 import { Spinner } from '@/components/ui/spinner';
 import { useEditorTabs } from '@/features/editor/editor-context';
@@ -263,22 +264,22 @@ export function Explorer({ projectId, onOpenFile, notify, onCloseTabs, onSaveBuf
       </PanelHeader>
       <div className="min-h-0 flex-1 overflow-auto">
         {root.isError ? (
-          <ErrorState title={t('workspace.explorer.title')} error={root.error} onRetry={() => void root.refetch()} className="m-2" />
+          <InlineError title={t('workspace.explorer.loadFailedTitle')} error={root.error} onRetry={() => void root.refetch()} retrying={root.isFetching} />
         ) : loading ? (
-          <div className="flex items-center gap-2 p-3 text-[13px] text-muted-foreground" role="status">
-            <Spinner className="size-4" />
-            {t('common.loading')}
-          </div>
+          <PanelSkeleton variant="tree" label={t('common.loading')} />
         ) : !tree || tree.length === 0 ? (
-          <Empty className="p-4">
-            <EmptyHeader>
-              <EmptyMedia variant="icon">
-                <FolderIcon />
-              </EmptyMedia>
-              <EmptyTitle className="text-[13px]">{t('workspace.explorer.empty')}</EmptyTitle>
-              <EmptyDescription className="text-[12px]">{t('docs.explorer.emptyDescription')}</EmptyDescription>
-            </EmptyHeader>
-          </Empty>
+          <EmptyState
+            size="panel"
+            illustration="files"
+            title={t('workspace.explorer.empty')}
+            description={t('docs.explorer.emptyDescription')}
+            actions={
+              <Button size="sm" disabled={readOnly} onClick={() => setDialog({ kind: 'newFile', dir: targetDir() })}>
+                <FilePlusIcon data-icon="inline-start" strokeWidth={1.5} />
+                {t('workspace.explorer.newFile')}
+              </Button>
+            }
+          />
         ) : (
           <ul ref={treeRef} role="tree" aria-label={t('workspace.explorer.title')} className="py-1">
             <EntryList

@@ -1,8 +1,8 @@
-import { FileTextIcon, LinkIcon } from 'lucide-react';
+import { FileTextIcon } from 'lucide-react';
 import { useSyncExternalStore } from 'react';
 import { useTranslation } from 'react-i18next';
-import { Empty, EmptyDescription, EmptyHeader, EmptyMedia, EmptyTitle } from '@/components/ui/empty';
-import { Spinner } from '@/components/ui/spinner';
+import { EmptyState } from '@/components/app/states/EmptyState';
+import { PanelSkeleton } from '@/components/app/states/Skeletons';
 import type { EditorWorkspace } from '../lib/editor-workspace';
 import type { LspLocation } from '../lib/lsp-adapter';
 import { groupByPath } from '../lib/locations';
@@ -12,24 +12,14 @@ export function ReferencesPanel({ workspace }: { workspace: EditorWorkspace }) {
   const { t } = useTranslation();
   const state = useSyncExternalStore(workspace.references.subscribe, workspace.references.getSnapshot, workspace.references.getSnapshot);
 
-  if (state.status === 'loading') {
+  if (state.status === 'loading') return <PanelSkeleton variant="lines" rows={5} label={t('docs.references.loading')} />;
+  if (state.status === 'idle') return <EmptyState size="panel" illustration="references" title={t('docs.references.emptyTitle')} description={t('docs.references.hint')} />;
+  if (state.locations.length === 0) {
+    // A search that found nothing stays a quiet one-liner, not the illustration.
     return (
-      <div className="flex items-center gap-2 p-3 text-[13px] text-muted-foreground" role="status">
-        <Spinner className="size-4" /> {t('docs.references.loading')}
-      </div>
-    );
-  }
-  if (state.status === 'idle' || state.locations.length === 0) {
-    return (
-      <Empty className="p-4">
-        <EmptyHeader>
-          <EmptyMedia variant="icon">
-            <LinkIcon />
-          </EmptyMedia>
-          <EmptyTitle className="text-[13px]">{state.status === 'idle' ? t('workspace.panel.noReferences') : t('docs.references.none', { query: state.query })}</EmptyTitle>
-          {state.status === 'idle' && <EmptyDescription className="text-[12px]">{t('docs.references.hint')}</EmptyDescription>}
-        </EmptyHeader>
-      </Empty>
+      <p role="status" className="px-3 py-2 text-[13px] text-muted-foreground">
+        {t('docs.references.none', { query: state.query })}
+      </p>
     );
   }
 

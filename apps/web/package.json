@@ -12,7 +12,8 @@
     "test": "vitest run",
     "test:watch": "vitest",
     "verify:builders": "tsx scripts/verify-builders-compile.mjs",
-    "verify:bibliography": "tsx scripts/verify-bibliography-compile.mjs"
+    "verify:bibliography": "tsx scripts/verify-bibliography-compile.mjs",
+    "brand": "node scripts/generate-brand.ts"
   },
   "dependencies": {
     "@codemirror/autocomplete": "6.20.4",

@@ -5,7 +5,7 @@ import { DropdownMenu, DropdownMenuContent, DropdownMenuItem, DropdownMenuLabel,
 import { cn } from '@/lib/utils';
 
 const STROKE = 1.5;
-/** ⌘K and the sidebar "Search" button focus this input. */
+/** `/` focuses this input (⌘K opens the command menu instead). */
 export const VIEW_FILTER_ID = 'view-filter';
 export const toolbarButton =
   'inline-flex h-8 shrink-0 items-center gap-1.5 px-2.5 text-[13px] text-muted-foreground outline-none transition-[color,background-color,scale] duration-100 ease-out hover:bg-muted hover:text-foreground focus-visible:bg-muted focus-visible:text-foreground active:scale-[0.96] data-[state=open]:bg-muted data-[state=open]:text-foreground disabled:pointer-events-none disabled:opacity-50';
@@ -114,7 +114,7 @@ export function FilterInput({ value, onChange, placeholder }: { value: string; o
         </button>
       ) : (
         <kbd aria-hidden className="border border-border px-1 font-sans text-[11px]">
-          ⌘K
+          /
         </kbd>
       )}
     </label>

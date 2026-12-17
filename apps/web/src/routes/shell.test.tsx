@@ -6,6 +6,7 @@ import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
 import { createAppQueryClient } from '@/app/query-client';
 import { createAppRouter } from '@/app/router';
 import { api } from '@/lib/api';
+import { useCommandStore } from '@/stores/command-store';
 import { useShellStore } from '@/stores/shell-store';
 
 function json(body: unknown, status = 200) {
@@ -66,6 +67,8 @@ function renderAt(path: string, fixture: Fixture = {}) {
       const one = /^\/api\/v1\/workspaces\/([^/]+)$/.exec(url.pathname);
       if (one) return json(workspaces.find((w) => w.id === one[1]) ?? workspace(one[1]!, '?'));
       if (url.pathname === '/api/v1/git/identity') return json({ identity: null });
+      if (/\/artifacts\/latest$/.test(url.pathname)) return json({ code: 'ARTIFACT_NOT_FOUND', title: 'Not found', status: 404 }, 404);
+      if (/^\/api\/v1\/projects\/[^/]+\/(archive|trash)$/.test(url.pathname) && req.method === 'PUT') return json({});
       return json({ status: 'ok', version: 'test', ready: true });
     }),
   );
@@ -79,7 +82,10 @@ function renderAt(path: string, fixture: Fixture = {}) {
   return { router, calls };
 }
 
-beforeEach(() => useShellStore.setState({ sidebarCollapsed: false, sidebarWorkspaces: 5 }));
+beforeEach(() => {
+  useShellStore.setState({ sidebarCollapsed: false, sidebarWorkspaces: 5 });
+  useCommandStore.setState({ open: false, newProjectOpen: false, creatingWorkspace: false });
+});
 afterEach(() => vi.unstubAllGlobals());
 
 describe('routing (no authentication)', () => {
@@ -224,5 +230,67 @@ describe('root views are tables', () => {
     for (const col of ['Clave', 'Tipo', 'Autores', 'Año', 'Título', 'Proyectos']) {
       expect(within(table).getByRole('columnheader', { name: col })).toBeInTheDocument();
     }
+  });
+});
+
+describe('command menu (⌘K) and global keys', () => {
+  it('⌘K opens recent projects and actions; typing searches and Enter opens the result', async () => {
+    const user = userEvent.setup();
+    const { router } = renderAt('/projects', { projects: [project('p1', 'tesis-doctoral'), project('p2', 'articulo-icassp')] });
+    await screen.findByRole('heading', { name: 'Proyectos', level: 1 });
+    act(() => void fireEvent.keyDown(window, { key: 'k', metaKey: true }));
+    const dialog = await screen.findByRole('dialog', { name: 'Menú de comandos' });
+    expect(within(dialog).getByRole('region', { name: 'Proyectos recientes' })).toHaveTextContent('tesis-doctoral');
+    expect(within(dialog).getByRole('option', { name: /Nuevo proyecto/ })).toBeInTheDocument();
+    // Views are not listed idle; they are found by typing (accents ignored).
+    await user.type(within(dialog).getByRole('combobox'), 'bibliotéca');
+    expect(within(dialog).getByRole('option', { name: /Biblioteca/ })).toHaveAttribute('aria-selected', 'true');
+    await user.keyboard('{Enter}');
+    await waitFor(() => expect(router.state.location.pathname).toBe('/library'));
+    expect(screen.queryByRole('dialog', { name: 'Menú de comandos' })).not.toBeInTheDocument();
+  });
+
+  it('the sidebar "Buscar" row opens the same menu', async () => {
+    const user = userEvent.setup();
+    renderAt('/projects');
+    await user.click(await screen.findByRole('button', { name: /Buscar/ }));
+    expect(await screen.findByRole('dialog', { name: 'Menú de comandos' })).toBeInTheDocument();
+  });
+
+  it('G B / G P go to a view and N P opens the new-project dialog (outside text fields)', async () => {
+    const { router } = renderAt('/projects');
+    await screen.findByRole('heading', { name: 'Proyectos', level: 1 });
+    act(() => {
+      fireEvent.keyDown(document.body, { key: 'g' });
+      fireEvent.keyDown(document.body, { key: 'b' });
+    });
+    await waitFor(() => expect(router.state.location.pathname).toBe('/library'));
+    act(() => {
+      fireEvent.keyDown(document.body, { key: 'n' });
+      fireEvent.keyDown(document.body, { key: 'p' });
+    });
+    expect(await screen.findByRole('dialog', { name: 'Nuevo proyecto' })).toBeInTheDocument();
+  });
+});
+
+describe('right-click menus', () => {
+  it('a project row offers the same actions as its ••• menu', async () => {
+    const { calls } = renderAt('/projects', { projects: [project('p1', 'tesis-doctoral')] });
+    const table = await screen.findByRole('table', { name: 'Proyectos' });
+    const row = await within(table).findByRole('row', { name: /tesis-doctoral/ });
+    fireEvent.contextMenu(row);
+    const menu = await screen.findByRole('menu');
+    for (const name of ['Abrir', 'Ajustes del proyecto', 'Workspaces', 'Archivar', 'Mover a la papelera']) expect(within(menu).getByRole('menuitem', { name })).toBeInTheDocument();
+    fireEvent.click(within(menu).getByRole('menuitem', { name: 'Archivar' }));
+    await waitFor(() => expect(calls).toContain('PUT /api/v1/projects/p1/archive'));
+  });
+
+  it('a workspace row can be renamed from its right-click menu', async () => {
+    const user = userEvent.setup();
+    renderAt('/projects', { workspaces: [workspace('w1', 'Tesis', 2)] });
+    const section = await screen.findByRole('region', { name: 'Workspaces' });
+    fireEvent.contextMenu(await within(section).findByRole('link', { name: 'Tesis' }));
+    await user.click(await screen.findByRole('menuitem', { name: 'Renombrar' }));
+    expect(await screen.findByRole('textbox', { name: 'Nombre del workspace' })).toHaveValue('Tesis');
   });
 });

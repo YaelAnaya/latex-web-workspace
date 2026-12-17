@@ -39,7 +39,7 @@ export function LibraryPage() {
             { id: 'type', header: c('type'), className: 'w-24', cell: () => null },
             { id: 'projects', header: c('projects'), className: 'w-28', align: 'right', cell: () => null },
           ]}
-          empty={{ title: t('views.library.empty'), description: t('views.library.emptyDescription') }}
+          empty={{ illustration: 'library', title: t('views.library.empty'), description: t('views.library.emptyDescription') }}
         />
       </main>
     </div>

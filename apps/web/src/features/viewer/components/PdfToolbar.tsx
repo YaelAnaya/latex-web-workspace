@@ -5,14 +5,9 @@ import {
   CrosshairIcon,
   DownloadIcon,
   LocateFixedIcon,
-  MaximizeIcon,
-  MinusIcon,
-  MoveHorizontalIcon,
   PanelLeftIcon,
-  PlusIcon,
   SearchIcon,
   XIcon,
-  type LucideIcon,
 } from 'lucide-react';
 import { useState } from 'react';
 import { useTranslation } from 'react-i18next';
@@ -20,17 +15,13 @@ import { IconButton } from '@/components/app/IconButton';
 import { Badge } from '@/components/ui/badge';
 import { Button } from '@/components/ui/button';
 import { Spinner } from '@/components/ui/spinner';
-import { Tooltip, TooltipContent, TooltipTrigger } from '@/components/ui/tooltip';
 import { SHORTCUT_LABELS } from '@/features/workspace/shortcuts';
 import { cn } from '@/lib/utils';
-import { FIT, stepZoom, ZOOM, type ZoomSetting } from '../lib/layout';
 import { PDF_SHORTCUT_LABELS } from '../lib/shortcuts';
 
 export interface PdfToolbarProps {
   pageIndex: number;
   numPages: number;
-  scale: number;
-  zoom: ZoomSetting;
   stale: boolean;
   /** A newer PDF is being loaded behind the current one. */
   loading?: boolean;
@@ -41,12 +32,13 @@ export interface PdfToolbarProps {
   onSearchOpenChange: (open: boolean) => void;
   onToggleThumbnails: () => void;
   onGoToPage: (pageNumber: number) => void;
-  onZoom: (zoom: ZoomSetting) => void;
   onSearch: (query: string) => void;
   onInverseSync: (() => void) | undefined;
   onForwardSync?: (() => void) | undefined;
   /** Build action shown with the stale badge (UX brief §6: «This PDF does not include recent changes.» Build). */
   onBuild?: (() => void) | undefined;
+  /** Status next to the stale badge (deferred build indicator). */
+  activity?: React.ReactNode;
 }
 
 /** Square icon button: press feedback on transform only (never `transition-all`). */
@@ -56,11 +48,10 @@ const ICON = { strokeWidth: 1.5, 'aria-hidden': true } as const;
 /** Section header of the PDF pane: one 40px row that never wraps. */
 export function PdfToolbar(props: PdfToolbarProps) {
   const { t } = useTranslation();
-  const { pageIndex, numPages, scale, zoom, stale, downloadUrl, searchMiss, searchOpen } = props;
+  const { pageIndex, numPages, stale, downloadUrl, searchMiss, searchOpen } = props;
   const [pageDraft, setPageDraft] = useState<string | null>(null);
   const [query, setQuery] = useState('');
   const hasDoc = numPages > 0;
-  const percent = Math.round(scale * 100);
 
   const commitPage = () => {
     if (pageDraft !== null) {
@@ -75,12 +66,6 @@ export function PdfToolbar(props: PdfToolbarProps) {
     props.onSearch('');
     props.onSearchOpenChange(false);
   };
-
-  const segments: { id: string; label: string; icon: LucideIcon | null; on: boolean; run: () => void }[] = [
-    { id: 'width', label: t('workspace.pdf.fitWidth'), icon: MoveHorizontalIcon, on: zoom === FIT.WIDTH, run: () => props.onZoom(FIT.WIDTH) },
-    { id: 'page', label: t('workspace.pdf.fullPage'), icon: MaximizeIcon, on: zoom === FIT.PAGE, run: () => props.onZoom(FIT.PAGE) },
-    { id: 'actual', label: t('workspace.pdf.actualSize'), icon: null, on: typeof zoom === 'number' && Math.abs(zoom - 1) < 0.005, run: () => props.onZoom(1) },
-  ];
 
   const divider = <span aria-hidden className="mx-1 h-4 w-px shrink-0 bg-border" />;
 
@@ -134,55 +119,9 @@ export function PdfToolbar(props: PdfToolbarProps) {
         <ChevronRightIcon {...ICON} />
       </IconButton>
 
-      {divider}
-
-      <span role="radiogroup" aria-label={t('workspace.pdf.fit')} className="flex shrink-0 border border-border">
-        {segments.map((s) => (
-          <Tooltip key={s.id}>
-            <TooltipTrigger asChild>
-              <button
-                type="button"
-                role="radio"
-                aria-checked={s.on}
-                aria-label={s.label}
-                disabled={!hasDoc}
-                onClick={s.run}
-                className={cn(
-                  'grid h-[26px] w-7 place-items-center text-[11px] text-muted-foreground transition-transform duration-150 ease-out outline-none hover:text-foreground focus-visible:ring-2 focus-visible:ring-ring/50 focus-visible:ring-inset active:scale-[0.96] disabled:pointer-events-none disabled:opacity-50',
-                  s.on && 'bg-foreground text-background hover:text-background',
-                )}
-              >
-                {s.icon ? <s.icon {...ICON} className="size-4" /> : <span aria-hidden>1:1</span>}
-              </button>
-            </TooltipTrigger>
-            <TooltipContent>{s.label}</TooltipContent>
-          </Tooltip>
-        ))}
-      </span>
-      <IconButton
-        label={t('workspace.pdf.zoomOut')}
-        shortcut={PDF_SHORTCUT_LABELS.zoomOut()}
-        disabled={!hasDoc || scale <= ZOOM.MIN + 1e-6}
-        onClick={() => props.onZoom(stepZoom(scale, -1))}
-        className={cn(BTN, 'size-7 shrink-0')}
-      >
-        <MinusIcon {...ICON} />
-      </IconButton>
-      <span role="status" aria-label={t('workspace.pdf.zoomReadout', { percent })} className="w-11 shrink-0 text-center text-[12px] tabular-nums">
-        {percent} %
-      </span>
-      <IconButton
-        label={t('workspace.pdf.zoomIn')}
-        shortcut={PDF_SHORTCUT_LABELS.zoomIn()}
-        disabled={!hasDoc || scale >= ZOOM.MAX - 1e-6}
-        onClick={() => props.onZoom(stepZoom(scale, 1))}
-        className={cn(BTN, 'size-7 shrink-0')}
-      >
-        <PlusIcon {...ICON} />
-      </IconButton>
-
       <span className="min-w-0 flex-1" />
 
+      {props.activity}
       {stale && (
         <Badge variant="outline" className="shrink-0 gap-1 border-warning text-warning" title={t('workspace.pdf.staleDescription')}>
           <ClockAlertIcon {...ICON} />

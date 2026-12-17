@@ -57,10 +57,10 @@ test.describe('build and PDF', () => {
     const { project } = await openBuiltThesis(page, { debounceMs: 300 });
     const baseline = (await listBuilds(project.id)).length;
 
-    // Enable auto build with the toolbar switch.
-    const auto = page.getByRole('switch', { name: /Auto/ });
+    // Enable auto build with the toolbar toggle button.
+    const auto = page.getByRole('button', { name: 'Auto build' });
     await auto.click();
-    await expect(auto).toBeChecked();
+    await expect(auto).toHaveAttribute('aria-pressed', 'true');
     await expect.poll(async () => (await api<{ settings: { autoBuild: boolean } }>('GET', `/projects/${project.id}`)).settings.autoBuild).toBe(true);
 
     await openFile(page, 'chapters/intro.tex');
@@ -184,6 +184,8 @@ test.describe('build and PDF', () => {
     const zoomLabel = pane.getByRole('status', { name: /^Zoom: \d+%$/ });
     const percent = async () => Number(/(\d+)%/.exec((await zoomLabel.getAttribute('aria-label')) ?? '')?.[1]);
     const canvasWidth = async () => (await pdfCanvases(page).first().boundingBox())?.width ?? 0;
+    // The zoom group shows only the percentage at rest; hovering it slides out − / + (focus keeps it open).
+    await pane.getByRole('toolbar', { name: 'Zoom' }).hover();
     await pane.getByRole('button', { name: 'Zoom in' }).click();
     const z0 = await percent();
     const w0 = await canvasWidth();

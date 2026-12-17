@@ -9,8 +9,16 @@ import type { Build, BuildCreateRequest, BuildStatus, LatestArtifact, Project } 
 import { queryKeys } from '@/lib/query-keys';
 import { useErrorMessage } from '@/lib/use-error-message';
 import { PANEL_TABS, useLayoutStore } from '@/stores/layout-store';
-import { buildIdempotencyKeys, buildIntent, upsertBuild, useBuilds, useCancelBuild, useStartBuild } from './api';
-import { currentBuild, deriveBuildStatus, isTerminalStatus, type BuildStatusView } from './lib/build-state';
+import { toast, type ToastInput, type ToastTone } from '@/components/app/toast/toast-store';
+import { buildDiagnosticsQueryOptions, buildsQueryOptions, buildIdempotencyKeys, buildIntent, upsertBuild, useBuilds, useCancelBuild, useStartBuild } from './api';
+import { BUILD_PHASES, currentBuild, deriveBuildStatus, isTerminalStatus, phaseOf, type BuildStatusView } from './lib/build-state';
+
+/** Wall time of a finished build in seconds, or null when the timestamps are missing. */
+function buildSeconds(build: Build): number | null {
+  if (!build.startedAt || !build.finishedAt) return null;
+  const ms = Date.parse(build.finishedAt) - Date.parse(build.startedAt);
+  return Number.isFinite(ms) && ms >= 0 ? ms / 1000 : null;
+}
 
 export const BUILD_DIALOGS = { SAVE_FIRST: 'saveFirst', TRUST: 'trust', ROOT: 'root' } as const;
 export type BuildDialog = (typeof BUILD_DIALOGS)[keyof typeof BUILD_DIALOGS];
@@ -21,7 +29,6 @@ export interface BuildControllerOptions {
   dirtyPaths: readonly string[];
   /** Saves every dirty buffer; resolves true when all of them were written. */
   saveAll: () => Promise<boolean>;
-  notify: (message: string) => void;
 }
 
 export interface BuildController {
@@ -51,8 +58,8 @@ export interface BuildController {
 
 const ROOT_CODES = new Set(['ROOT_TEX_REQUIRED', 'ROOT_TEX_INVALID']);
 
-export function useBuildController({ project, dirtyPaths, saveAll, notify }: BuildControllerOptions): BuildController {
-  const { t } = useTranslation();
+export function useBuildController({ project, dirtyPaths, saveAll }: BuildControllerOptions): BuildController {
+  const { t, i18n } = useTranslation();
   const errorMessage = useErrorMessage();
   const queryClient = useQueryClient();
   const projectId = project.id;
@@ -65,6 +72,44 @@ export function useBuildController({ project, dirtyPaths, saveAll, notify }: Bui
   const setTrust = useSetTrust(projectId);
   const updateSettings = useUpdateProjectSettings(projectId);
   const [dialog, setDialog] = useState<BuildDialog | null>(null);
+
+  /* ----- messages: every build notice and outcome is a toast (success / warning / error / info) ----- */
+
+  const notify = (tone: ToastTone, title: string, extra?: Pick<ToastInput, 'description' | 'action' | 'key'>) => toast({ tone, title, ...extra });
+  const viewProblems = { label: t('build.pdf.viewProblems'), run: () => useLayoutStore.getState().showPanelTab(PANEL_TABS.PROBLEMS) };
+
+  /** Announces a build that just finished; warnings come from the fresh build diagnostics. */
+  const announce = async (finished: Build) => {
+    const key = 'build';
+    switch (phaseOf(finished)) {
+      case BUILD_PHASES.FAILED:
+      case BUILD_PHASES.INTERRUPTED:
+        notify('error', t(`build.phase.${phaseOf(finished)}`), {
+          key,
+          description: finished.errorMessage ?? (latest.data ? t('build.pdf.failedKept') : t('build.pdf.failedNoPdf')),
+          action: viewProblems,
+        });
+        return;
+      case BUILD_PHASES.CANCELED:
+        notify('info', t('build.phase.canceled'), { key });
+        return;
+      case BUILD_PHASES.SUCCEEDED: {
+        // `build.status` events carry no timestamps or warnings: read both fresh.
+        const [list, diagnostics] = await Promise.all([
+          queryClient.fetchQuery({ ...buildsQueryOptions(projectId), staleTime: 0 }).catch(() => null),
+          queryClient.fetchQuery({ ...buildDiagnosticsQueryOptions(projectId), staleTime: 0 }).catch(() => null),
+        ]);
+        const warnings = diagnostics?.items.filter((d) => d.severity === 'warning').length ?? 0;
+        const seconds = buildSeconds(list?.items.find((b) => b.id === finished.id) ?? finished);
+        const duration = seconds === null ? undefined : t('build.toasts.duration', { seconds: seconds.toLocaleString(i18n.language, { minimumFractionDigits: 1, maximumFractionDigits: 1 }) });
+        if (warnings > 0) notify('warning', t('build.toasts.builtWithWarnings', { count: warnings }), { key, description: duration, action: { ...viewProblems, label: t('build.toasts.viewWarnings') } });
+        else notify('success', t('build.toasts.built'), { key, description: duration });
+        return;
+      }
+      default:
+        return;
+    }
+  };
 
   const build = currentBuild(builds.data?.items);
   const status = deriveBuildStatus({
@@ -122,8 +167,12 @@ export function useBuildController({ project, dirtyPaths, saveAll, notify }: Bui
   });
 
   // Fallback without events: when the build we watch turns terminal, refetch PDF + diagnostics.
+  // Only builds seen running here are announced (never ones that finished before the page opened).
   const watched = useRef<{ id: string; terminal: boolean } | null>(null);
-  const onBuildFinished = useEffectEvent(refreshAfterBuild);
+  const onBuildFinished = useEffectEvent(() => {
+    refreshAfterBuild();
+    if (build) void announce(build);
+  });
   const buildId = build?.id;
   const buildStatus = build?.status;
   useEffect(() => {
@@ -144,16 +193,16 @@ export function useBuildController({ project, dirtyPaths, saveAll, notify }: Bui
       { ...request, idempotencyKey },
       {
         onSuccess: (created) => {
-          if (created.coalesced) notify(t('build.notices.coalesced'));
-          if (builds.data && !builds.data.worker.available) notify(t('build.notices.workerDown'));
+          if (created.coalesced) notify('info', t('build.notices.coalesced'));
+          if (builds.data && !builds.data.worker.available) notify('warning', t('build.notices.workerDown'));
         },
         onError: (error) => {
-          if (!isApiError(error)) return notify(errorMessage(error));
+          if (!isApiError(error)) return notify('error', errorMessage(error));
           if (error.code === 'PROJECT_NOT_TRUSTED') return setDialog(BUILD_DIALOGS.TRUST);
           if (ROOT_CODES.has(error.code)) return setDialog(BUILD_DIALOGS.ROOT);
           if (error.code === 'DIRTY_DOCUMENT') return setDialog(BUILD_DIALOGS.SAVE_FIRST);
-          if (error.code === 'BUILD_ALREADY_QUEUED') return notify(t('build.notices.alreadyQueued'));
-          notify(errorMessage(error));
+          if (error.code === 'BUILD_ALREADY_QUEUED') return notify('warning', t('build.notices.alreadyQueued'));
+          notify('error', errorMessage(error));
         },
       },
     );
@@ -171,7 +220,7 @@ export function useBuildController({ project, dirtyPaths, saveAll, notify }: Bui
     setDialog(null);
     const saved = await saveAll();
     if (!saved) {
-      notify(t('build.notices.saveFailed'));
+      notify('error', t('build.notices.saveFailed'));
       return;
     }
     if (!project.trusted) return setDialog(BUILD_DIALOGS.TRUST);
@@ -185,14 +234,14 @@ export function useBuildController({ project, dirtyPaths, saveAll, notify }: Bui
 
   const cancel = () => {
     if (!build || !status.canCancel) return;
-    cancelBuild.mutate(build.id, { onError: (error) => notify(errorMessage(error)) });
+    cancelBuild.mutate(build.id, { onError: (error) => notify('error', errorMessage(error)) });
   };
 
   const trustAndBuild = async () => {
     try {
       await setTrust.mutateAsync(true);
     } catch (error) {
-      notify(errorMessage(error));
+      notify('error', errorMessage(error));
       return;
     }
     setDialog(null);
@@ -205,7 +254,7 @@ export function useBuildController({ project, dirtyPaths, saveAll, notify }: Bui
     try {
       await updateSettings.mutateAsync({ rootTex });
     } catch (error) {
-      notify(errorMessage(error));
+      notify('error', errorMessage(error));
       return;
     }
     setDialog(null);
@@ -217,8 +266,12 @@ export function useBuildController({ project, dirtyPaths, saveAll, notify }: Bui
     updateSettings.mutate(
       { autoBuild: enabled },
       {
-        onSuccess: () => notify(enabled ? t('build.notices.autoOn') : t('build.notices.autoOff')),
-        onError: (error) => notify(errorMessage(error)),
+        onSuccess: () =>
+          notify('info', enabled ? t('build.notices.autoOn') : t('build.notices.autoOff'), {
+            key: 'auto-build',
+            description: enabled ? (project.trusted ? t('build.toolbar.autoOnHint') : t('build.toolbar.autoUntrusted')) : undefined,
+          }),
+        onError: (error) => notify('error', errorMessage(error), { key: 'auto-build' }),
       },
     );
 

@@ -1,4 +1,5 @@
 import { EditorView } from '@codemirror/view';
+import { ApiError } from '@latexws/api-client';
 import { QueryClient, QueryClientProvider, queryOptions } from '@tanstack/react-query';
 import { act, render, screen, waitFor, within } from '@testing-library/react';
 import userEvent from '@testing-library/user-event';
@@ -56,10 +57,10 @@ const serverIndex = (): ServerIndex => ({
   files: ['extra.bib', 'refs.bib'],
 });
 
-const bibState = vi.hoisted(() => ({ override: null as ServerIndex | null }));
+const bibState = vi.hoisted(() => ({ override: null as ServerIndex | null, result: {} as Record<string, unknown>, refetch: vi.fn() }));
 
 vi.mock('../api', () => ({
-  useBibliography: () => ({ data: bibState.override ?? serverIndex(), isPending: false, error: null, refetch: vi.fn() }),
+  useBibliography: () => ({ data: bibState.override ?? serverIndex(), isPending: false, isFetching: false, error: null, refetch: bibState.refetch, ...bibState.result }),
 }));
 
 vi.mock('@/features/editor/api', () => ({
@@ -98,6 +99,8 @@ describe('BibliographyPanel', () => {
   });
 
   afterEach(() => {
+    bibState.result = {};
+    bibState.refetch.mockReset();
     session.detachView();
     view.destroy();
     host.remove();
@@ -301,6 +304,58 @@ describe('BibliographyPanel', () => {
       expect(headings(panel)).toEqual(['En este archivo2', 'Resto1']);
       act(() => view.dispatch({ changes: { from: view.state.doc.length, insert: '\\autocite{knuth1984}\n' } }));
       expect(headings(panel)).toEqual(['En este archivo3']);
+    });
+  });
+
+  describe('states', () => {
+    it('shows an inline error whose Retry refetches, and no list when nothing is cached', async () => {
+      bibState.result = { data: undefined, error: new ApiError({ code: 'X', status: 500, detail: 'boom', requestId: null, retryable: false }) };
+      const panel = renderPanel();
+      const alert = panel.getByRole('alert');
+      expect(within(alert).getByText('No se pudo cargar la bibliografía.')).toBeInTheDocument();
+      expect(panel.queryByRole('list', { name: 'Entradas de la bibliografía' })).not.toBeInTheDocument();
+      await userEvent.click(within(alert).getByRole('button', { name: 'Reintentar' }));
+      expect(bibState.refetch).toHaveBeenCalledTimes(1);
+    });
+
+    it('keeps the cached entries below the inline error when a refresh fails', () => {
+      bibState.result = { error: new Error('offline') };
+      const panel = renderPanel();
+      expect(panel.getByRole('alert')).toBeInTheDocument();
+      expect(panel.getByRole('list', { name: 'Entradas de la bibliografía' })).toBeInTheDocument();
+    });
+
+    it('disables Retry while the refetch is in flight', () => {
+      bibState.result = { data: undefined, error: new Error('offline'), isFetching: true };
+      const panel = renderPanel();
+      expect(within(panel.getByRole('alert')).getByRole('button', { name: 'Reintentando…' })).toBeDisabled();
+    });
+
+    it('shows the illustrated empty state with a working "Añadir entrada" action', async () => {
+      bibState.override = { entries: [], warnings: [], files: ['refs.bib'] };
+      try {
+        const panel = renderPanel();
+        expect(panel.getByText('Sin entradas')).toBeInTheDocument();
+        await userEvent.click(panel.getByRole('button', { name: 'Añadir entrada' }));
+        expect(await screen.findByRole('dialog')).toBeInTheDocument();
+      } finally {
+        bibState.override = null;
+      }
+    });
+
+    it('shows a skeleton (after 150 ms) instead of "Cargando…" while the first load runs', () => {
+      vi.useFakeTimers();
+      try {
+        bibState.result = { data: undefined, isPending: true };
+        const panel = renderPanel();
+        const status = panel.getByRole('status', { name: 'Cargando…' });
+        expect(status).toBeEmptyDOMElement();
+        act(() => void vi.advanceTimersByTime(200));
+        expect(status).not.toBeEmptyDOMElement();
+        expect(panel.queryByText('Cargando…')).not.toBeInTheDocument();
+      } finally {
+        vi.useRealTimers();
+      }
     });
   });
 

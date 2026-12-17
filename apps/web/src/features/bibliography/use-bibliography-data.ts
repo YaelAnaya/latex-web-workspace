@@ -47,6 +47,8 @@ function useBufferParses(session: EditorSession): ReadonlyMap<string, ParseResul
 
 export interface BibliographyData extends MergedBibliography {
   loading: boolean;
+  /** True while a request is in flight (first load or refetch). */
+  fetching: boolean;
   error: unknown;
   /** Lowercased keys of every entry in the merged set (saved files plus dirty buffers). */
   keys: ReadonlySet<string>;
@@ -63,5 +65,5 @@ export function useBibliographyData(projectId: string): BibliographyData {
     return { ...result, records: sortRecords(result.records) };
   }, [query.data, buffers]);
   const keys = useMemo(() => new Set(merged.records.map((r) => r.key.toLowerCase())), [merged.records]);
-  return { ...merged, keys, loading: query.isPending, error: query.error, refetch: () => void query.refetch() };
+  return { ...merged, keys, loading: query.isPending, fetching: query.isFetching, error: query.error, refetch: () => void query.refetch() };
 }

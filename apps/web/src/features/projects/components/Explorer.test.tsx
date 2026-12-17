@@ -1,5 +1,6 @@
 import { QueryClient, QueryClientProvider } from '@tanstack/react-query';
-import { render, screen, within } from '@testing-library/react';
+import { ApiError } from '@latexws/api-client';
+import { act, render, screen, within } from '@testing-library/react';
 import userEvent from '@testing-library/user-event';
 import { beforeEach, describe, expect, it, vi } from 'vitest';
 import { TooltipProvider } from '@/components/ui/tooltip';
@@ -8,7 +9,7 @@ import { EditorSession } from '@/features/editor/lib/editor-session';
 import type { FileEntry } from '@/lib/api-contract';
 import { Explorer } from './Explorer';
 
-const mocks = vi.hoisted(() => ({ rename: vi.fn(), files: [] as unknown[] }));
+const mocks = vi.hoisted(() => ({ rename: vi.fn(), files: [] as unknown[], root: {} as Record<string, unknown>, refetch: vi.fn() }));
 
 vi.mock('../api', () => ({
   assetUrl: (projectId: string, path: string) => `/assets/${projectId}/${path}`,
@@ -22,7 +23,9 @@ vi.mock('../api', () => ({
     isPending: false,
     isError: false,
     error: null,
-    refetch: vi.fn(),
+    isFetching: false,
+    refetch: mocks.refetch,
+    ...(dir === '' ? mocks.root : {}),
   }),
 }));
 
@@ -71,6 +74,8 @@ async function openRename(user: ReturnType<typeof userEvent.setup>, name: string
 }
 
 beforeEach(() => {
+  mocks.root = {};
+  mocks.refetch.mockReset();
   mocks.rename.mockReset();
   mocks.rename.mockResolvedValue({});
 });
@@ -137,5 +142,47 @@ describe('Explorer rename with unsaved buffers (FR-01)', () => {
     await user.click(within(dialog).getByRole('button', { name: 'Renombrar' }));
     await vi.waitFor(() => expect(mocks.rename).toHaveBeenCalled());
     expect(onSaveBuffers).not.toHaveBeenCalled();
+  });
+});
+
+describe('Explorer states', () => {
+  it('shows the inline error with Retry (refetching the root listing) instead of the tree', async () => {
+    mocks.root = { data: undefined, isError: true, error: new ApiError({ code: 'X', status: 500, detail: 'boom', requestId: null, retryable: false }) };
+    const { user } = setup({ dirty: [] });
+    const alert = screen.getByRole('alert');
+    expect(within(alert).getByText('No se pudieron cargar los archivos')).toBeInTheDocument();
+    expect(screen.queryByRole('tree')).not.toBeInTheDocument();
+    await user.click(within(alert).getByRole('button', { name: 'Reintentar' }));
+    expect(mocks.refetch).toHaveBeenCalledTimes(1);
+  });
+
+  it('spins Retry while the refetch is in flight', () => {
+    mocks.root = { data: undefined, isError: true, error: new Error('offline'), isFetching: true };
+    setup({ dirty: [] });
+    expect(within(screen.getByRole('alert')).getByRole('button', { name: 'Reintentando…' })).toBeDisabled();
+  });
+
+  it('shows a tree skeleton only after 150 ms while loading', () => {
+    vi.useFakeTimers();
+    try {
+      mocks.root = { data: undefined, isPending: true };
+      setup({ dirty: [] });
+      const status = screen.getByRole('status', { name: 'Cargando…' });
+      expect(status).toBeEmptyDOMElement();
+      act(() => void vi.advanceTimersByTime(200));
+      expect(status).not.toBeEmptyDOMElement();
+    } finally {
+      vi.useRealTimers();
+    }
+  });
+
+  it('shows the illustrated empty state whose "Nuevo archivo" button opens the new-file dialog', async () => {
+    mocks.root = { data: [] };
+    const { user } = setup({ dirty: [] });
+    expect(screen.getByText('No hay archivos')).toBeInTheDocument();
+    const buttons = screen.getAllByRole('button', { name: 'Nuevo archivo' }); // toolbar icon + empty-state action
+    expect(buttons).toHaveLength(2);
+    await user.click(buttons[1]!);
+    expect(await screen.findByRole('dialog', { name: 'Nuevo archivo' })).toBeInTheDocument();
   });
 });

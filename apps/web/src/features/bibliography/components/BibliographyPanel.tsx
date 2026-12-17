@@ -1,11 +1,13 @@
 import { useQueryClient } from '@tanstack/react-query';
 import { defaultRangeExtractor, observeElementRect, useVirtualizer, type Range } from '@tanstack/react-virtual';
 import type { TFunction } from 'i18next';
-import { BookOpenIcon, ChevronDownIcon, ChevronRightIcon, PlusIcon, RefreshCwIcon, SearchIcon, TriangleAlertIcon } from 'lucide-react';
+import { ChevronDownIcon, ChevronRightIcon, PlusIcon, RefreshCwIcon, SearchIcon, TriangleAlertIcon } from 'lucide-react';
 import { useEffect, useLayoutEffect, useMemo, useRef, useState } from 'react';
 import { useTranslation } from 'react-i18next';
 import { IconButton } from '@/components/app/IconButton';
-import { Empty, EmptyContent, EmptyDescription, EmptyHeader, EmptyMedia, EmptyTitle } from '@/components/ui/empty';
+import { EmptyState } from '@/components/app/states/EmptyState';
+import { InlineError } from '@/components/app/states/InlineError';
+import { PanelSkeleton } from '@/components/app/states/Skeletons';
 import { Button } from '@/components/ui/button';
 import { useEditorTabs } from '@/features/editor/editor-context';
 import { LANGUAGE_IDS } from '@/features/editor/lib/languages';
@@ -249,40 +251,27 @@ export function BibliographyPanel({ projectId }: { projectId: string }) {
         <IssuesList issues={data.issues} open={warningsOpen} onToggle={() => setWarningsOpen((v) => !v)} onOpen={(issue) => void openRange(issue.path, issue.range ?? { start: 0, end: 0 })} />
       )}
 
+      {data.error != null && <InlineError title={t('workspace.bibliography.loadFailed')} error={data.error} onRetry={data.refetch} retrying={data.fetching} />}
       <div ref={scrollRef} className="scroll-fade-y min-h-0 flex-1 overflow-y-auto">
-        {data.error && !hasEntries ? (
-          <Empty className="p-4">
-            <EmptyHeader>
-              <EmptyMedia variant="icon">
-                <TriangleAlertIcon strokeWidth={1.5} />
-              </EmptyMedia>
-              <EmptyTitle className="text-[13px]">{t('workspace.bibliography.loadFailed')}</EmptyTitle>
-            </EmptyHeader>
-            <EmptyContent>
-              <Button size="sm" variant="outline" onClick={data.refetch}>
-                {t('common.retry')}
-              </Button>
-            </EmptyContent>
-          </Empty>
-        ) : data.loading && !hasEntries ? (
-          <p className="px-3 py-2 text-[12px] text-muted-foreground">{t('common.loading')}</p>
+        {data.error != null && !hasEntries ? null : data.loading && !hasEntries ? (
+          <PanelSkeleton variant="entries" rows={5} label={t('common.loading')} />
         ) : !hasEntries ? (
-          <Empty className="p-4">
-            <EmptyHeader>
-              <EmptyMedia variant="icon">
-                <BookOpenIcon strokeWidth={1.5} />
-              </EmptyMedia>
-              <EmptyTitle className="text-[13px]">{t('workspace.bibliography.empty')}</EmptyTitle>
-              <EmptyDescription className="text-[12px]">{t('workspace.bibliography.emptyDescription')}</EmptyDescription>
-            </EmptyHeader>
-          </Empty>
+          <EmptyState
+            size="panel"
+            illustration="citations"
+            title={t('workspace.bibliography.empty')}
+            description={t('workspace.bibliography.emptyDescription')}
+            actions={
+              <Button size="sm" onClick={() => setDialogOpen(true)}>
+                <PlusIcon data-icon="inline-start" strokeWidth={1.5} />
+                {t('workspace.bibliography.addEntry')}
+              </Button>
+            }
+          />
         ) : count === 0 ? (
-          <Empty className="p-4">
-            <EmptyHeader>
-              <EmptyTitle className="text-[13px]">{t('workspace.bibliography.noMatches')}</EmptyTitle>
-              <EmptyDescription className="text-[12px]">{t('workspace.bibliography.noMatchesDescription')}</EmptyDescription>
-            </EmptyHeader>
-          </Empty>
+          <p className="px-3 py-3 text-[12px] text-pretty text-muted-foreground">
+            <span className="font-medium text-foreground">{t('workspace.bibliography.noMatches')}</span> · {t('workspace.bibliography.noMatchesDescription')}
+          </p>
         ) : (
           <ul
             ref={listRef}

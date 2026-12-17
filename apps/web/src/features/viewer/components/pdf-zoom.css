@@ -1,0 +1,40 @@
+/* PDF zoom group ("Expandible"): the side controls collapse to zero width at rest and slide out on
+   hover or keyboard focus. grid 0fr → 1fr; the exit is a little shorter than the entrance. */
+.pdf-zoom-reveal {
+  grid-template-columns: 0fr;
+  opacity: 0;
+  transition:
+    grid-template-columns 150ms cubic-bezier(0.23, 1, 0.32, 1),
+    opacity 120ms ease-out;
+}
+.pdf-zoom:hover .pdf-zoom-reveal,
+.pdf-zoom:focus-within .pdf-zoom-reveal {
+  grid-template-columns: 1fr;
+  opacity: 1;
+  transition:
+    grid-template-columns 200ms cubic-bezier(0.23, 1, 0.32, 1),
+    opacity 180ms ease-out;
+}
+
+/* The mode glyph swaps with scale 0.25 → 1, opacity and a short blur. */
+.pdf-zoom-swap {
+  animation: pdf-zoom-swap 200ms cubic-bezier(0.2, 0, 0, 1);
+}
+@keyframes pdf-zoom-swap {
+  from {
+    opacity: 0;
+    filter: blur(4px);
+    transform: scale(0.25);
+  }
+}
+
+@media (prefers-reduced-motion: reduce) {
+  .pdf-zoom-reveal,
+  .pdf-zoom:hover .pdf-zoom-reveal,
+  .pdf-zoom:focus-within .pdf-zoom-reveal {
+    transition: none;
+  }
+  .pdf-zoom-swap {
+    animation: none;
+  }
+}

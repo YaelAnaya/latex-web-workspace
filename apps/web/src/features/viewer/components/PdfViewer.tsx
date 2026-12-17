@@ -37,6 +37,8 @@ import { PdfContextMenu } from './PdfContextMenu';
 import { PdfPage } from './PdfPage';
 import { PdfThumbnails } from './PdfThumbnails';
 import { PdfToolbar } from './PdfToolbar';
+import { PdfZoomControls } from './PdfZoomControls';
+import '@/components/app/states/states.css';
 import './pdf-viewer.css';
 
 export interface PdfViewerHandle {
@@ -63,6 +65,10 @@ export interface PdfViewerProps {
   banner?: React.ReactNode;
   /** Replaces the default "no PDF yet" empty state. */
   empty?: React.ReactNode;
+  /** Floating layer over the pages (e.g. the build-failure toast). */
+  overlay?: React.ReactNode;
+  /** Status shown in the toolbar (e.g. the deferred "Building · 2.1 s" indicator). */
+  activity?: React.ReactNode;
   ref?: React.Ref<PdfViewerHandle>;
 }
 
@@ -80,6 +86,8 @@ export function PdfViewer({
   onBuild,
   banner,
   empty,
+  overlay,
+  activity,
   ref,
 }: PdfViewerProps) {
   const { t } = useTranslation();
@@ -90,6 +98,8 @@ export function PdfViewer({
   // `swapRef` is the source of truth for the async loader; `swap` mirrors it for rendering.
   const swapRef = useRef<SwapState<PDFDocumentProxy>>(initialSwapState());
   const [swap, setSwap] = useState<SwapState<PDFDocumentProxy>>(initialSwapState);
+  /** Documents committed so far: only replacements (2nd+) cross-fade. */
+  const [swaps, setSwaps] = useState(0);
   const [attempt, setAttempt] = useState(0);
   const doc = swap.current?.doc ?? null;
   const [pageSizes, setPageSizes] = useState<PageSize[]>([]);
@@ -161,6 +171,7 @@ export function PdfViewer({
         setPageSizes(Array.from({ length: next.numPages }, () => ({ width: first.width, height: first.height })));
         // The replaced document is destroyed by the [doc] effect below, after React commits.
         commit(result.state);
+        setSwaps((n) => n + 1);
       } catch {
         // Aborted: the cleanup already cleared the pending key (and a re-run may own it now).
         if (!controller.signal.aborted) commit(candidateFailed(swapRef.current, sourceKey));
@@ -397,8 +408,6 @@ export function PdfViewer({
       <PdfToolbar
         pageIndex={currentIndex}
         numPages={numPages}
-        scale={scale}
-        zoom={zoom}
         stale={stale && !!doc}
         loading={loading && !!doc}
         downloadUrl={doc ? downloadUrl : undefined}
@@ -408,11 +417,11 @@ export function PdfViewer({
         onSearchOpenChange={setSearchOpen}
         onToggleThumbnails={() => setThumbnails(!thumbnailsOpen)}
         onGoToPage={(p) => goToIndex(p - 1)}
-        onZoom={changeZoom}
         onSearch={(q) => void findNext(q)}
         onInverseSync={onInverseSync && doc ? inverseSyncAtCenter : undefined}
         onForwardSync={doc ? onForwardSync : undefined}
         onBuild={onBuild}
+        activity={activity}
       />
       {loadFailed && (
         <Alert variant="destructive" className="m-2 w-auto rounded-md py-2">
@@ -426,7 +435,9 @@ export function PdfViewer({
         </Alert>
       )}
       {banner}
-      <div className="flex min-h-0 flex-1">
+      <div className="relative flex min-h-0 flex-1">
+        {overlay}
+        {doc && <PdfZoomControls scale={scale} zoom={zoom} onZoom={changeZoom} />}
         <aside
           aria-label={t('workspace.pdf.thumbnails')}
           inert={!showThumbnails}
@@ -481,7 +492,8 @@ export function PdfViewer({
             className="relative min-h-0 min-w-0 flex-1 overflow-auto outline-none focus-visible:outline-2 focus-visible:-outline-offset-2 focus-visible:outline-ring"
           >
             {doc ? (
-              <div className="relative mx-auto" style={{ height: layout.totalHeight, minWidth: (layout.widths[currentIndex] ?? 0) + 32 }}>
+              // A replacement PDF (after a build) arrives with a short blur cross-fade; the first one does not animate.
+              <div key={swap.current?.key ?? 'doc'} className={cn('relative mx-auto', swaps > 1 && 'state-blur-in')} style={{ height: layout.totalHeight, minWidth: (layout.widths[currentIndex] ?? 0) + 32 }}>
                 {pages}
               </div>
             ) : loading ? (

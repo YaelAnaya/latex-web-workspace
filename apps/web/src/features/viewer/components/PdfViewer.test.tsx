@@ -1,4 +1,4 @@
-import { fireEvent, render as rtlRender, screen, waitFor, within } from '@testing-library/react';
+import { fireEvent, render as rtlRender, screen, waitFor } from '@testing-library/react';
 import userEvent from '@testing-library/user-event';
 import { beforeAll, beforeEach, describe, expect, it, vi } from 'vitest';
 import { TooltipProvider } from '@/components/ui/tooltip';
@@ -145,49 +145,45 @@ describe('PdfViewer candidate swap', () => {
 
   describe('zoom and fit', () => {
     const percent = (n: number) => screen.getByRole('status', { name: `Zoom: ${n}%` });
+    const fit = () => screen.getByRole('button', { name: /^Ajuste:/ });
+    /** Fit width → full page → actual size (two steps of the cycle). */
+    const toActualSize = async () => {
+      await userEvent.click(fit());
+      await userEvent.click(fit());
+    };
     const loaded = async () => {
       loadCandidatePdf.mockResolvedValueOnce(fakeDoc('A', 3));
       render(<PdfViewer source={{ key: 'a', url: '/a.pdf' }} />);
       await waitFor(() => expect(screen.getByText('/ 3')).toBeInTheDocument());
     };
 
-    it('the fit segmented control switches the mode (sticky fit vs. actual size)', async () => {
+    it('the fit button shows one mode at a time and cycles fit width → full page → actual size', async () => {
       await loaded();
-      const group = screen.getByRole('radiogroup', { name: 'Ajuste' });
-      const width = within(group).getByRole('radio', { name: 'Ajustar al ancho' });
-      const page = within(group).getByRole('radio', { name: 'Página completa' });
-      const actual = within(group).getByRole('radio', { name: 'Tamaño real (100 %)' });
-      expect(width).toHaveAttribute('aria-checked', 'true');
-      expect(width.className).toContain('bg-foreground');
-
-      await userEvent.click(actual);
-      expect(actual).toHaveAttribute('aria-checked', 'true');
-      expect(width).toHaveAttribute('aria-checked', 'false');
+      expect(fit()).toHaveAccessibleName(/^Ajuste: Ajustar al ancho\./);
+      await userEvent.click(fit());
+      expect(fit()).toHaveAccessibleName(/^Ajuste: Página completa\./);
+      await userEvent.click(fit());
+      expect(fit()).toHaveAccessibleName(/^Ajuste: Tamaño real \(100 %\)\./);
       expect(percent(100)).toBeInTheDocument();
-
-      await userEvent.click(page);
-      expect(page).toHaveAttribute('aria-checked', 'true');
-      expect(actual).toHaveAttribute('aria-checked', 'false');
-
-      await userEvent.click(width);
-      expect(width).toHaveAttribute('aria-checked', 'true');
+      await userEvent.click(fit());
+      expect(fit()).toHaveAccessibleName(/^Ajuste: Ajustar al ancho\./);
     });
 
     it('− and + step through the presets and update the readout', async () => {
       await loaded();
-      await userEvent.click(screen.getByRole('radio', { name: 'Tamaño real (100 %)' }));
+      await toActualSize();
       await userEvent.click(screen.getByRole('button', { name: /^Acercar/ }));
       expect(percent(125)).toHaveTextContent('125 %');
       await userEvent.click(screen.getByRole('button', { name: /^Alejar/ }));
       await userEvent.click(screen.getByRole('button', { name: /^Alejar/ }));
       expect(percent(75)).toBeInTheDocument();
-      // Leaving a fit mode with − / + turns the zoom into a fixed one.
-      expect(screen.getByRole('radio', { name: 'Ajustar al ancho' })).toHaveAttribute('aria-checked', 'false');
+      // Leaving a fit mode with − / + turns the zoom into a free one.
+      expect(fit()).toHaveAccessibleName(/^Ajuste: Zoom libre\./);
     });
 
     it('⌘/Ctrl + wheel (and pinch) zooms multiplicatively and cancels the browser zoom', async () => {
       await loaded();
-      await userEvent.click(screen.getByRole('radio', { name: 'Tamaño real (100 %)' }));
+      await toActualSize();
       const scroller = screen.getByRole('group', { name: 'Página 1' }).closest<HTMLElement>('.overflow-auto')!;
       expect(fireEvent.wheel(scroller, { ctrlKey: true, deltaY: -100, clientX: 5, clientY: 5 })).toBe(false);
       await waitFor(() => expect(percent(111)).toBeInTheDocument()); // e^0.1
@@ -198,7 +194,7 @@ describe('PdfViewer candidate swap', () => {
 
     it('⌘/Ctrl + = − 0 act only while focus is in the pane', async () => {
       await loaded();
-      await userEvent.click(screen.getByRole('radio', { name: 'Tamaño real (100 %)' }));
+      await toActualSize();
       const scroller = screen.getByRole('group', { name: 'Página 1' }).closest<HTMLElement>('.overflow-auto')!;
       (document.activeElement as HTMLElement).blur(); // focus outside the pane (e.g. the editor)
       fireEvent.keyDown(document.body, { key: '=', ctrlKey: true });
@@ -209,7 +205,7 @@ describe('PdfViewer candidate swap', () => {
       fireEvent.keyDown(scroller, { key: '-', ctrlKey: true });
       expect(percent(100)).toBeInTheDocument();
       fireEvent.keyDown(scroller, { key: '0', ctrlKey: true });
-      expect(screen.getByRole('radio', { name: 'Ajustar al ancho' })).toHaveAttribute('aria-checked', 'true');
+      expect(fit()).toHaveAccessibleName(/^Ajuste: Ajustar al ancho\./);
     });
   });
 

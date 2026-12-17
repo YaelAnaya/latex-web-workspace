@@ -16,11 +16,10 @@ import { BuilderDialogs } from '@/features/builders/components/BuilderDialogs';
 import { BUILDER_KIND, useBuilders } from '@/features/builders/use-builders';
 import { BibliographyPanel } from '@/features/bibliography/components/BibliographyPanel';
 import { BottomPanel } from '@/features/build/components/BottomPanel';
-import { EngineMenu } from '@/features/build/components/EngineMenu';
-import { BuildControls } from '@/features/build/components/BuildControls';
 import { BuildDialogs } from '@/features/build/components/BuildDialogs';
-import { BuildStatusSegment } from '@/features/build/components/BuildStatusSegment';
-import { RootTexMenuItems } from '@/features/build/components/RootTexMenu';
+import { CompileControls } from '@/features/build/components/CompileControls';
+import { CompileOptionsPanel } from '@/features/build/components/CompileOptionsPanel';
+import { Toaster } from '@/components/app/toast/Toaster';
 import { useBuildWorkspace } from '@/features/build/use-build-workspace';
 import { ConflictBanner, LeaseBanner } from '@/features/editor/components/DocumentBanners';
 import { EditorPane } from '@/features/editor/components/EditorPane';
@@ -237,16 +236,14 @@ function Workspace({ project }: { project: Project }) {
   return (
     <EditorSessionContext value={session}>
       <div className="flex h-full flex-col bg-background">
-        <title>{`${project.displayName} · LaTeX Web Workspace`}</title>
+        <title>{`${project.displayName} · ${t('app.name')}`}</title>
         <WorkspaceToolbar
           project={project}
           compact={compact}
           sidebarOpen={sidebarOpen}
           onToggleSidebar={onToggleSidebar}
-          buildControls={<BuildControls controller={buildUi.build} />}
-          engineMenu={<EngineMenu project={project} onError={setNotice} />}
-          rootMenu={<RootTexMenuItems project={project} onError={setNotice} />}
-          buildStatus={<BuildStatusSegment status={buildUi.build.status} />}
+          compiler={<CompileControls controller={buildUi.build} />}
+          more={<CompileOptionsPanel controller={buildUi.build} />}
         />
         <LeaseBanner lease={docs.lease} onTakeover={docs.takeover} />
         <RecoveryBanner recovery={recovery} />
@@ -265,6 +262,7 @@ function Workspace({ project }: { project: Project }) {
         <StatusBar projectId={project.id} texlab={texlabStatus(docs.lsp, project.trusted)} onTexlabRetry={docs.retryLsp} dirtyPaths={buildUi.dirtyPaths} notice={notice} />
       </div>
 
+      <Toaster />
       <BuilderDialogs controller={builders} />
       <BuildDialogs controller={buildUi.build} dirtyPaths={buildUi.dirtyPaths} />
       <RecoveryDialog recovery={recovery} readOnly={docs.editorReadOnly} />

@@ -2,12 +2,13 @@ import { ArchiveIcon, FolderClosedIcon, Trash2Icon } from 'lucide-react';
 import { Link } from '@tanstack/react-router';
 import { useState } from 'react';
 import { useTranslation } from 'react-i18next';
-import { ErrorState } from '@/components/app/QueryState';
 import { Button } from '@/components/ui/button';
 import { useFilteredProjects } from '@/features/projects/api';
 import { ProjectTableFooter, ProjectTableToolbar } from '@/features/projects/components/ProjectTableChrome';
 import { ConfirmUnregister, ProjectBulkActions, ProjectsTable } from '@/features/projects/components/ProjectViews';
 import { useEmptyCopy, useProjectTableState, type ProjectSortKey } from '@/features/projects/components/use-project-table';
+import { QueryNoticeChip, QueryNoticeToast } from '@/features/shell/QueryNotice';
+import { useQueryNotice } from '@/features/shell/use-query-notice';
 import { ViewHeader } from '@/features/shell/ViewHeader';
 import type { Project } from '@/lib/api-contract';
 
@@ -19,7 +20,9 @@ function LifecycleView({ mode }: { mode: 'archived' | 'trashed' }) {
   const [toDelete, setToDelete] = useState<Project[] | null>(null);
   const selected = table.rows.filter((p) => table.selection.has(p.id));
   const copy = mode === 'archived' ? 'views.archive' : 'views.trash';
-  const empty = useEmptyCopy(table.total, table.query, {
+  const notice = useQueryNotice(projects);
+  const emptyCopy = useEmptyCopy(table.total, table.query, {
+    illustration: mode === 'archived' ? 'archive' : 'trash',
     title: t(`${copy}.empty`),
     description: t(`${copy}.emptyDescription`),
     actions: (
@@ -32,11 +35,14 @@ function LifecycleView({ mode }: { mode: 'archived' | 'trashed' }) {
     ),
   });
 
+  const empty = notice.failing && !notice.hasData ? { title: t('states.loadFailedTitle'), ghost: false } : emptyCopy;
+
   return (
-    <div className="flex h-full min-h-0 flex-col">
+    <div className="relative flex h-full min-h-0 flex-col">
       <ViewHeader
         icon={mode === 'archived' ? ArchiveIcon : Trash2Icon}
         title={t(`${copy}.title`)}
+        titleAddon={<QueryNoticeChip notice={notice} />}
         actions={
           mode === 'trashed' && (projects.data?.length ?? 0) > 0 ? (
             <Button variant="outline" onClick={() => setToDelete(projects.data ?? [])}>
@@ -58,13 +64,10 @@ function LifecycleView({ mode }: { mode: 'archived' | 'trashed' }) {
         }
       />
       <main id="main" tabIndex={-1} className="min-h-0 flex-1 overflow-auto">
-        {projects.isError ? (
-          <ErrorState title={t('projects.loadError')} error={projects.error} onRetry={() => void projects.refetch()} className="m-6" />
-        ) : (
-          <ProjectsTable mode={mode} rows={table.pageRows} loading={projects.isPending} selection={table.selection} onSelectionChange={table.setSelection} onDelete={setToDelete} empty={empty} />
-        )}
+        <ProjectsTable mode={mode} rows={table.pageRows} loading={projects.isPending && !projects.isError} selection={table.selection} onSelectionChange={table.setSelection} onDelete={setToDelete} empty={empty} />
       </main>
       <ProjectTableFooter table={table} />
+      <QueryNoticeToast notice={notice} className="right-4 bottom-14" />
       <ConfirmUnregister
         projects={toDelete}
         onClose={() => {

@@ -5,7 +5,6 @@ import {
   CalendarClockIcon,
   CheckIcon,
   CogIcon,
-  EllipsisIcon,
   FileCode2Icon,
   FolderClosedIcon,
   FolderInputIcon,
@@ -20,6 +19,8 @@ import {
 import type { ProjectViewMode } from './use-project-table';
 import { useTranslation } from 'react-i18next';
 import { DataTable, type DataColumn, type DataTableEmpty } from '@/components/app/DataTable';
+import { ActionsDropdown } from '@/components/app/menu/ActionMenu';
+import { useProjectMenu } from '../use-project-menu';
 import {
   AlertDialog,
   AlertDialogAction,
@@ -34,10 +35,6 @@ import {
   DropdownMenu,
   DropdownMenuContent,
   DropdownMenuItem,
-  DropdownMenuSeparator,
-  DropdownMenuSub,
-  DropdownMenuSubContent,
-  DropdownMenuSubTrigger,
   DropdownMenuTrigger,
 } from '@/components/ui/dropdown-menu';
 import { toolbarButton } from '@/features/shell/ViewHeader';
@@ -195,78 +192,6 @@ export function ConfirmUnregister({ projects, onClose }: { projects: Project[] |
   );
 }
 
-function RowActions({ project, mode, workspaceId, onDelete }: { project: Project; mode: ProjectViewMode; workspaceId?: string; onDelete: (p: Project[]) => void }) {
-  const { t } = useTranslation();
-  const navigate = useNavigate();
-  const lifecycle = useProjectLifecycle();
-  const membership = useWorkspaceMembership();
-  const ids = [project.id];
-  return (
-    <DropdownMenu>
-      <DropdownMenuTrigger aria-label={t('views.rowActions', { name: project.displayName })} className={cn(toolbarButton, 'size-8 justify-center px-0')}>
-        <EllipsisIcon aria-hidden strokeWidth={STROKE} className="size-4" />
-      </DropdownMenuTrigger>
-      <DropdownMenuContent align="end" className="w-56">
-        {mode === 'trashed' ? (
-          <>
-            <DropdownMenuItem onSelect={() => lifecycle.mutate({ projectIds: ids, change: 'trash', value: false })}>
-              <UndoIcon aria-hidden />
-              {t('views.actions.restore')}
-            </DropdownMenuItem>
-            <DropdownMenuSeparator />
-            <DropdownMenuItem variant="destructive" onSelect={() => onDelete([project])}>
-              <Trash2Icon aria-hidden />
-              {t('views.actions.deletePermanently')}
-            </DropdownMenuItem>
-          </>
-        ) : (
-          <>
-            <DropdownMenuItem onSelect={() => void navigate({ to: '/projects/$projectId', params: { projectId: project.id } })}>
-              <FolderClosedIcon aria-hidden />
-              {t('views.actions.open')}
-            </DropdownMenuItem>
-            <DropdownMenuItem onSelect={() => void navigate({ to: '/projects/$projectId/settings', params: { projectId: project.id } })}>
-              <CogIcon aria-hidden />
-              {t('views.actions.settings')}
-            </DropdownMenuItem>
-            <DropdownMenuSub>
-              <DropdownMenuSubTrigger>
-                <FolderInputIcon aria-hidden />
-                {t('views.actions.workspaces')}
-              </DropdownMenuSubTrigger>
-              <DropdownMenuSubContent className="w-52">
-                <MembershipItems projects={[project]} />
-              </DropdownMenuSubContent>
-            </DropdownMenuSub>
-            {mode === 'workspace' && workspaceId && (
-              <DropdownMenuItem onSelect={() => membership.mutate({ workspaceId, projectIds: ids, member: false })}>
-                <FolderMinusIcon aria-hidden />
-                {t('views.actions.removeFromWorkspace')}
-              </DropdownMenuItem>
-            )}
-            <DropdownMenuSeparator />
-            {mode === 'archived' ? (
-              <DropdownMenuItem onSelect={() => lifecycle.mutate({ projectIds: ids, change: 'archive', value: false })}>
-                <ArchiveRestoreIcon aria-hidden />
-                {t('views.actions.unarchive')}
-              </DropdownMenuItem>
-            ) : (
-              <DropdownMenuItem onSelect={() => lifecycle.mutate({ projectIds: ids, change: 'archive', value: true })}>
-                <ArchiveIcon aria-hidden />
-                {t('views.actions.archive')}
-              </DropdownMenuItem>
-            )}
-            <DropdownMenuItem variant="destructive" onSelect={() => lifecycle.mutate({ projectIds: ids, change: 'trash', value: true })}>
-              <Trash2Icon aria-hidden />
-              {t('views.actions.trash')}
-            </DropdownMenuItem>
-          </>
-        )}
-      </DropdownMenuContent>
-    </DropdownMenu>
-  );
-}
-
 /** Actions for the selected rows, shown in the toolbar's selection bar. */
 export function ProjectBulkActions({ mode, selected, workspaceId, onDone, onDelete }: { mode: ProjectViewMode; selected: Project[]; workspaceId?: string; onDone: () => void; onDelete: (p: Project[]) => void }) {
   const { t } = useTranslation();
@@ -349,6 +274,7 @@ export function ProjectsTable({
   const { t } = useTranslation();
   const navigate = useNavigate();
   const columns = useColumns(mode);
+  const menu = useProjectMenu({ mode, workspaceId, onDelete });
   return (
     <DataTable
       ariaLabel={t(mode === 'archived' ? 'views.archive.title' : mode === 'trashed' ? 'views.trash.title' : 'views.projects.title')}
@@ -359,7 +285,8 @@ export function ProjectsTable({
       onOpen={mode === 'trashed' ? undefined : (p) => void navigate({ to: '/projects/$projectId', params: { projectId: p.id } })}
       selection={selection}
       onSelectionChange={onSelectionChange}
-      rowActions={(p) => <RowActions project={p} mode={mode} workspaceId={workspaceId} onDelete={onDelete} />}
+      rowActions={(p) => <ActionsDropdown label={t('views.rowActions', { name: p.displayName })} entries={menu(p)} className={cn(toolbarButton, 'size-8 justify-center px-0')} />}
+      rowMenu={menu}
       empty={empty}
       loading={loading}
     />

@@ -22,25 +22,32 @@ import { isValidRelativePath, slugify } from '@/lib/paths';
 import { useCreateProject } from '../api';
 
 export interface CreateProjectDialogProps {
-  /** Custom trigger (e.g. the "+ New project" table row); defaults to the primary button. */
+  /** Custom trigger (e.g. the "+ New project" table row); defaults to the primary button; `null` = none (controlled). */
   trigger?: React.ReactNode;
+  /** Controlled mode (command menu, N P). */
+  open?: boolean;
+  onOpenChange?: (open: boolean) => void;
   /** Runs after creation and before navigating (e.g. add the project to the open workspace). */
   onCreated?: (project: Project) => unknown;
 }
 
-export function CreateProjectDialog({ trigger, onCreated }: CreateProjectDialogProps = {}) {
+export function CreateProjectDialog({ trigger, onCreated, open: controlledOpen, onOpenChange }: CreateProjectDialogProps = {}) {
   const { t } = useTranslation();
-  const [open, setOpen] = useState(false);
+  const [localOpen, setLocalOpen] = useState(false);
+  const open = controlledOpen ?? localOpen;
+  const setOpen = onOpenChange ?? setLocalOpen;
   return (
     <Dialog open={open} onOpenChange={setOpen}>
-      <DialogTrigger asChild>
-        {trigger ?? (
-          <Button>
-            <PlusIcon data-icon="inline-start" />
-            {t('projects.newProject')}
-          </Button>
-        )}
-      </DialogTrigger>
+      {trigger !== null && (
+        <DialogTrigger asChild>
+          {trigger ?? (
+            <Button>
+              <PlusIcon data-icon="inline-start" />
+              {t('projects.newProject')}
+            </Button>
+          )}
+        </DialogTrigger>
+      )}
       <DialogContent>
         {/* Remount on open so the form starts clean (key-based reset). */}
         {open && <CreateProjectForm onDone={() => setOpen(false)} onCreated={onCreated} />}

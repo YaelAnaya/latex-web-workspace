@@ -1,7 +1,6 @@
 import { FolderClosedIcon, FolderOpenIcon, PlusIcon } from 'lucide-react';
 import { useState } from 'react';
 import { useTranslation } from 'react-i18next';
-import { ErrorState } from '@/components/app/QueryState';
 import { Button } from '@/components/ui/button';
 import { useFilteredProjects } from '@/features/projects/api';
 import { CreateProjectDialog } from '@/features/projects/components/CreateProjectDialog';
@@ -10,6 +9,8 @@ import { ProjectTableFooter, ProjectTableToolbar } from '@/features/projects/com
 import { ConfirmUnregister, ProjectBulkActions, ProjectsTable } from '@/features/projects/components/ProjectViews';
 import { useEmptyCopy, useProjectTableState, type ProjectTab } from '@/features/projects/components/use-project-table';
 import { RegisterFolderDialog } from '@/features/projects/components/RegisterFolderDialog';
+import { QueryNoticeChip, QueryNoticeToast } from '@/features/shell/QueryNotice';
+import { useQueryNotice } from '@/features/shell/use-query-notice';
 import { ViewHeader } from '@/features/shell/ViewHeader';
 import type { Project } from '@/lib/api-contract';
 
@@ -22,7 +23,9 @@ export function ProjectsPage() {
   const table = useProjectTableState(projects.data, { key: 'lastOpened', dir: 'desc' }, TABS);
   const [toDelete, setToDelete] = useState<Project[] | null>(null);
   const selected = table.rows.filter((p) => table.selection.has(p.id));
-  const empty = useEmptyCopy(table.total, table.query, {
+  const notice = useQueryNotice(projects);
+  const emptyCopy = useEmptyCopy(table.total, table.query, {
+    illustration: 'projects',
     title: t('views.projects.empty'),
     description: t('views.projects.emptyDescription'),
     actions: (
@@ -47,15 +50,20 @@ export function ProjectsPage() {
     ),
   });
 
+  const empty = notice.failing && !notice.hasData ? { title: t('states.loadFailedTitle'), ghost: false } : emptyCopy;
+
   return (
-    <div className="flex h-full min-h-0 flex-col">
+    <div className="relative flex h-full min-h-0 flex-col">
       <ViewHeader
         icon={FolderClosedIcon}
         title={t('views.projects.title')}
         titleAddon={
-          <span className="ml-1 hidden text-[12px] text-muted-foreground lg:inline">
-            <HealthIndicator />
-          </span>
+          <>
+            <span className="ml-1 hidden text-[12px] text-muted-foreground lg:inline">
+              <HealthIndicator />
+            </span>
+            <QueryNoticeChip notice={notice} />
+          </>
         }
         actions={
           <>
@@ -76,13 +84,10 @@ export function ProjectsPage() {
         }
       />
       <main id="main" tabIndex={-1} className="min-h-0 flex-1 overflow-auto">
-        {projects.isError ? (
-          <ErrorState title={t('projects.loadError')} error={projects.error} onRetry={() => void projects.refetch()} className="m-6" />
-        ) : (
-          <ProjectsTable mode="active" rows={table.pageRows} loading={projects.isPending} selection={table.selection} onSelectionChange={table.setSelection} onDelete={setToDelete} empty={empty} />
-        )}
+        <ProjectsTable mode="active" rows={table.pageRows} loading={projects.isPending && !projects.isError} selection={table.selection} onSelectionChange={table.setSelection} onDelete={setToDelete} empty={empty} />
       </main>
       <ProjectTableFooter table={table} />
+      <QueryNoticeToast notice={notice} className="right-4 bottom-14" />
       <ConfirmUnregister projects={toDelete} onClose={() => setToDelete(null)} />
     </div>
   );

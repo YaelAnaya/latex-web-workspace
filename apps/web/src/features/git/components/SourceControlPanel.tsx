@@ -1,11 +1,12 @@
-import { GitBranchIcon, GitCommitHorizontalIcon, LockIcon, RefreshCwIcon, ShieldAlertIcon, TriangleAlertIcon } from 'lucide-react';
+import { GitBranchIcon, GitCommitHorizontalIcon, RefreshCwIcon, TriangleAlertIcon } from 'lucide-react';
 import { useState } from 'react';
 import { useTranslation } from 'react-i18next';
 import { IconButton } from '@/components/app/IconButton';
-import { ErrorState, LoadingState } from '@/components/app/QueryState';
+import { EmptyState } from '@/components/app/states/EmptyState';
+import { InlineError } from '@/components/app/states/InlineError';
+import { PanelSkeleton } from '@/components/app/states/Skeletons';
 import { Alert, AlertDescription } from '@/components/ui/alert';
 import { Button } from '@/components/ui/button';
-import { Empty, EmptyContent, EmptyDescription, EmptyHeader, EmptyMedia, EmptyTitle } from '@/components/ui/empty';
 import { Spinner } from '@/components/ui/spinner';
 import { useDirtyPaths, useEditorTabs } from '@/features/editor/editor-context';
 import { PanelHeader } from '@/features/projects/components/Explorer';
@@ -32,71 +33,57 @@ export function SourceControlPanel({ projectId }: { projectId: string }) {
         </IconButton>
       </PanelHeader>
       <div className="min-h-0 flex-1 overflow-auto">
-        {status.isError ? (
-          <StatusFailure error={status.error} onRetry={() => void status.refetch()} />
+        {status.isError && (isBlockingGitError(status.error) || !status.data) ? (
+          <StatusFailure error={status.error} onRetry={() => void status.refetch()} retrying={status.isFetching} />
         ) : !status.data ? (
-          <LoadingState />
-        ) : !status.data.repository ? (
-          <NoRepository projectId={projectId} status={status.data} />
+          <PanelSkeleton variant="lines" label={t('common.loading')} />
         ) : (
-          <RepositoryView projectId={projectId} status={status.data} />
+          <>
+            {status.isError && <StatusFailure error={status.error} onRetry={() => void status.refetch()} retrying={status.isFetching} />}
+            {!status.data.repository ? <NoRepository projectId={projectId} status={status.data} /> : <RepositoryView projectId={projectId} status={status.data} />}
+          </>
         )}
       </div>
     </div>
   );
 }
 
-function StatusFailure({ error, onRetry }: { error: unknown; onRetry: () => void }) {
+/** Git failures that are a state of the project (not a transient fault): they replace the panel instead of offering Retry. */
+function isBlockingGitError(error: unknown): boolean {
+  return isGitErrorCode(error, GIT_ERROR.NOT_TRUSTED) || isGitErrorCode(error, GIT_ERROR.CONFIG_UNSAFE) || isGitErrorCode(error, GIT_ERROR.UNAVAILABLE);
+}
+
+function StatusFailure({ error, onRetry, retrying }: { error: unknown; onRetry: () => void; retrying: boolean }) {
   const { t } = useTranslation();
   if (isGitErrorCode(error, GIT_ERROR.NOT_TRUSTED)) {
-    return (
-      <Empty className="p-4">
-        <EmptyHeader>
-          <EmptyMedia variant="icon">
-            <LockIcon />
-          </EmptyMedia>
-          <EmptyTitle className="text-[13px]">{t('workspace.git.notTrusted')}</EmptyTitle>
-          <EmptyDescription className="text-[12px]">{t('workspace.git.notTrustedDescription')}</EmptyDescription>
-        </EmptyHeader>
-      </Empty>
-    );
+    return <EmptyState size="panel" illustration="history" title={t('workspace.git.notTrusted')} description={t('workspace.git.notTrustedDescription')} />;
   }
   if (isGitErrorCode(error, GIT_ERROR.CONFIG_UNSAFE)) {
     const keys = unsafeConfigKeys(error);
     return (
-      <Empty className="p-4">
-        <EmptyHeader>
-          <EmptyMedia variant="icon">
-            <ShieldAlertIcon />
-          </EmptyMedia>
-          <EmptyTitle className="text-[13px]">{t('workspace.git.unsafeConfig')}</EmptyTitle>
-          <EmptyDescription className="text-[12px]">{t('workspace.git.unsafeConfigDescription')}</EmptyDescription>
-        </EmptyHeader>
-        {keys.length > 0 && (
-          <ul className="w-full text-left font-mono text-[12px]">
-            {keys.map((key) => (
-              <li key={key} className="truncate" title={key}>
-                {key}
-              </li>
-            ))}
-          </ul>
-        )}
-      </Empty>
+      <EmptyState
+        size="panel"
+        illustration="history"
+        title={t('workspace.git.unsafeConfig')}
+        description={t('workspace.git.unsafeConfigDescription')}
+        actions={
+          keys.length > 0 ? (
+            <ul className="w-full text-left font-mono text-[12px]">
+              {keys.map((key) => (
+                <li key={key} className="truncate" title={key}>
+                  {key}
+                </li>
+              ))}
+            </ul>
+          ) : undefined
+        }
+      />
     );
   }
   if (isGitErrorCode(error, GIT_ERROR.UNAVAILABLE)) {
-    return (
-      <Empty className="p-4">
-        <EmptyHeader>
-          <EmptyMedia variant="icon">
-            <GitBranchIcon />
-          </EmptyMedia>
-          <EmptyTitle className="text-[13px]">{t('workspace.git.unavailable')}</EmptyTitle>
-        </EmptyHeader>
-      </Empty>
-    );
+    return <EmptyState size="panel" illustration="history" title={t('workspace.git.unavailable')} />;
   }
-  return <ErrorState title={t('workspace.git.loadError')} error={error} onRetry={onRetry} className="m-2" />;
+  return <InlineError title={t('workspace.git.loadError')} error={error} onRetry={onRetry} retrying={retrying} />;
 }
 
 function NoRepository({ projectId, status }: { projectId: string; status: GitStatus }) {
@@ -105,28 +92,25 @@ function NoRepository({ projectId, status }: { projectId: string; status: GitSta
   const init = useGitInit(projectId);
   const parent = status.parentRepository;
   return (
-    <Empty className="p-4">
-      <EmptyHeader>
-        <EmptyMedia variant="icon">
-          <GitBranchIcon />
-        </EmptyMedia>
-        <EmptyTitle className="text-[13px]">{t('workspace.git.noRepository')}</EmptyTitle>
-        <EmptyDescription id="git-init-description" className="text-[12px]">
-          {parent ? t('workspace.git.initParentDisabled') : t('workspace.git.noRepositoryDescription')}
-        </EmptyDescription>
-      </EmptyHeader>
-      <EmptyContent>
-        <Button size="sm" disabled={parent || init.isPending} aria-describedby="git-init-description" onClick={() => init.mutate()}>
-          {init.isPending ? <Spinner data-icon="inline-start" /> : <GitCommitHorizontalIcon data-icon="inline-start" />}
-          {init.isPending ? t('workspace.git.initializing') : t('workspace.git.init')}
-        </Button>
-        {init.isError && (
-          <p role="alert" className="text-[12px] text-error">
-            {errorMessage(init.error)}
-          </p>
-        )}
-      </EmptyContent>
-    </Empty>
+    <EmptyState
+      size="panel"
+      illustration="history"
+      title={t('workspace.git.noRepository')}
+      description={parent ? t('workspace.git.initParentDisabled') : t('workspace.git.noRepositoryDescription')}
+      actions={
+        <div className="flex flex-col items-center gap-2">
+          <Button size="sm" disabled={parent || init.isPending} onClick={() => init.mutate()}>
+            {init.isPending ? <Spinner data-icon="inline-start" /> : <GitCommitHorizontalIcon data-icon="inline-start" strokeWidth={1.5} />}
+            {init.isPending ? t('workspace.git.initializing') : t('workspace.git.init')}
+          </Button>
+          {init.isError && (
+            <p role="alert" className="text-[12px] text-error">
+              {errorMessage(init.error)}
+            </p>
+          )}
+        </div>
+      }
+    />
   );
 }
 

@@ -60,7 +60,6 @@ export function useBuildWorkspace({ project, session, saveAll, notify }: BuildWo
     project,
     dirtyPaths,
     saveAll: () => saveAllAndWait(queryClient, project.id, saveAll, () => session.dirtyPaths()),
-    notify,
   });
   const sync = useSyncController({ projectId: project.id, latest: build.latest, session, viewerRef, notify });
   return { build, sync, dirtyPaths, viewerRef };

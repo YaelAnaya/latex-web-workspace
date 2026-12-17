@@ -3,8 +3,12 @@ import type { ReactNode } from 'react';
 import { useTranslation } from 'react-i18next';
 import { Checkbox } from '@/components/ui/checkbox';
 import { DropdownMenu, DropdownMenuContent, DropdownMenuRadioGroup, DropdownMenuRadioItem, DropdownMenuTrigger } from '@/components/ui/dropdown-menu';
-import { Skeleton } from '@/components/ui/skeleton';
 import { cn } from '@/lib/utils';
+import { RowContextMenu } from './menu/ActionMenu';
+import type { MenuEntry } from './menu/menu-entries';
+import { EmptyState } from './states/EmptyState';
+import type { IllustrationKind } from './states/Illustration';
+import { SkeletonTableRows } from './states/Skeletons';
 import { PAGE_SIZES, type Pagination } from './use-pagination';
 
 export interface DataColumn<T> {
@@ -17,12 +21,13 @@ export interface DataColumn<T> {
   align?: 'left' | 'right';
 }
 
-/** Empty table: ghost rows, then a title, a description and the view's first actions (Ledger). */
+/** Empty table: an illustrated state (illustration, title, description, first actions). */
 export interface DataTableEmpty {
   title: string;
   description?: string;
   actions?: ReactNode;
-  /** false for "no match" (a filter hid every row): one quiet line, no ghost rows. */
+  illustration?: IllustrationKind;
+  /** false for "no match" or a failed load: one quiet line instead of the illustration. */
   ghost?: boolean;
 }
 
@@ -39,6 +44,8 @@ export interface DataTableProps<T> {
   onSelectionChange?: (next: Set<string>) => void;
   /** Trailing cell, usually a row actions menu; shown on hover/focus. */
   rowActions?: (row: T) => ReactNode;
+  /** Right-click menu of a row (usually the same entries as its ••• menu). */
+  rowMenu?: (row: T) => MenuEntry[];
   empty?: DataTableEmpty;
   loading?: boolean;
 }
@@ -46,13 +53,12 @@ export interface DataTableProps<T> {
 const INTERACTIVE = 'a, button, input, label, [role="menuitem"], [role="checkbox"]';
 /* Dense ledger rows: horizontal hairlines only. */
 const cellBase = 'h-8 border-b border-border/70 px-3 align-middle';
-const GHOST_ROWS = [0.55, 0.35, 0.18];
 
 /**
  * Root-view table (Ledger): selection column, sticky header, 32px rows, trailing actions revealed
  * on hover. Purely presentational: tabs, filtering, sorting and paging happen in the view.
  */
-export function DataTable<T>({ ariaLabel, rows, columns, getRowId, getRowLabel, onOpen, selection, onSelectionChange, rowActions, empty, loading = false }: DataTableProps<T>) {
+export function DataTable<T>({ ariaLabel, rows, columns, getRowId, getRowLabel, onOpen, selection, onSelectionChange, rowActions, rowMenu, empty, loading = false }: DataTableProps<T>) {
   const { t } = useTranslation();
   const selectable = !!selection && !!onSelectionChange;
   const ids = rows.map(getRowId);
@@ -94,20 +100,13 @@ export function DataTable<T>({ ariaLabel, rows, columns, getRowId, getRowLabel, 
         </tr>
       </thead>
       <tbody>
-        {loading &&
-          [0, 1, 2].map((i) => (
-            <tr key={`s${i}`}>
-              <td colSpan={span} className={cellBase}>
-                <Skeleton className="h-3 w-1/3" />
-              </td>
-            </tr>
-          ))}
-        {!loading && rows.length === 0 && empty && <EmptyRows empty={empty} span={span} selectable={selectable} />}
+        {loading && <SkeletonTableRows columns={columns} selectable={selectable} actions={!!rowActions} cellClass={cellBase} />}
+        {!loading && rows.length === 0 && empty && <EmptyRows empty={empty} span={span} />}
         {!loading &&
           rows.map((row) => {
             const id = getRowId(row);
             const selected = selectable && selection!.has(id);
-            return (
+            const tr = (
               <tr
                 key={id}
                 aria-selected={selectable ? selected : undefined}
@@ -115,7 +114,7 @@ export function DataTable<T>({ ariaLabel, rows, columns, getRowId, getRowLabel, 
                   if (!onOpen || (e.target as HTMLElement).closest(INTERACTIVE)) return;
                   onOpen(row);
                 }}
-                className={cn('group', onOpen && 'cursor-default', selected ? 'bg-primary/[0.06]' : 'hover:bg-surface')}
+                className={cn('group', onOpen && 'cursor-default', selected ? 'bg-primary/[0.06]' : 'hover:bg-surface data-[state=open]:bg-surface')}
               >
                 {selectable && (
                   <td className={cn(cellBase, 'w-10 pr-0 pl-4')}>
@@ -134,13 +133,20 @@ export function DataTable<T>({ ariaLabel, rows, columns, getRowId, getRowLabel, 
                 )}
               </tr>
             );
+            return rowMenu ? (
+              <RowContextMenu key={id} entries={() => rowMenu(row)}>
+                {tr}
+              </RowContextMenu>
+            ) : (
+              tr
+            );
           })}
       </tbody>
     </table>
   );
 }
 
-function EmptyRows({ empty, span, selectable }: { empty: DataTableEmpty; span: number; selectable: boolean }) {
+function EmptyRows({ empty, span }: { empty: DataTableEmpty; span: number }) {
   if (empty.ghost === false) {
     return (
       <tr>
@@ -150,31 +156,12 @@ function EmptyRows({ empty, span, selectable }: { empty: DataTableEmpty; span: n
       </tr>
     );
   }
-  const cells = span - (selectable ? 1 : 0);
   return (
-    <>
-      {GHOST_ROWS.map((opacity) => (
-        <tr key={opacity} aria-hidden style={{ opacity }}>
-          {selectable && (
-            <td className={cn(cellBase, 'w-10 pr-0 pl-4')}>
-              <span className="block size-4 border border-border" />
-            </td>
-          )}
-          {Array.from({ length: cells }, (_, i) => (
-            <td key={i} className={cellBase}>
-              <span className="block h-2 bg-muted" style={{ width: `${40 + ((i * 23) % 50)}%` }} />
-            </td>
-          ))}
-        </tr>
-      ))}
-      <tr>
-        <td colSpan={span} className="px-4 pt-5 pb-10">
-          <p className="text-[13px] font-medium text-balance">{empty.title}</p>
-          {empty.description && <p className="mt-1 max-w-md text-[13px] text-pretty text-muted-foreground">{empty.description}</p>}
-          {empty.actions && <div className="mt-4 flex flex-wrap items-center gap-2">{empty.actions}</div>}
-        </td>
-      </tr>
-    </>
+    <tr>
+      <td colSpan={span}>
+        <EmptyState illustration={empty.illustration ?? 'projects'} title={empty.title} description={empty.description} actions={empty.actions} />
+      </td>
+    </tr>
   );
 }
 

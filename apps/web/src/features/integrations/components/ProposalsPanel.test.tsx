@@ -319,3 +319,70 @@ describe('ProposalDialog', () => {
     }
   });
 });
+
+describe('ProposalsPanel states', () => {
+  const LIST_URL = '/api/v1/projects/{projectId}/proposals';
+
+  afterEach(() => vi.useRealTimers());
+
+  it('shows an inline error with Retry that refetches the list and recovers', async () => {
+    const { get, user } = setup();
+    // The first render already succeeded: break the list, then refresh through the panel header.
+    const original = get.getMockImplementation()! as unknown as (url: string, init: unknown) => Promise<unknown>;
+    await screen.findByRole('button', { name: /Revisar propuesta de «main.tex»/ });
+    get.mockImplementation(((url: string, init: unknown) => (url === LIST_URL ? Promise.reject(problem('X', 400)) : original(url, init))) as never);
+    await user.click(screen.getByRole('button', { name: 'Actualizar propuestas' }));
+    // The cached rows stay below the error.
+    const alert = await screen.findByRole('alert');
+    expect(within(alert).getByText('No se pudieron cargar las propuestas')).toBeInTheDocument();
+    expect(screen.getByRole('button', { name: /Revisar propuesta de «main.tex»/ })).toBeInTheDocument();
+    get.mockImplementation(original as never);
+    await user.click(within(alert).getByRole('button', { name: 'Reintentar' }));
+    await waitFor(() => expect(screen.queryByRole('alert')).not.toBeInTheDocument());
+  });
+
+  /** Renders the panel against an API whose list endpoint is replaced by `list`. */
+  function renderWithList(list: () => Promise<unknown>) {
+    const full: ApiState = { list: [], detail: proposal(), diskHash: BASE_HASH, activity: [] };
+    const { get } = mockProposalApi(full);
+    const original = get.getMockImplementation()! as unknown as (url: string, init: unknown) => Promise<unknown>;
+    get.mockImplementation(((url: string, init: unknown) => (url === LIST_URL ? list() : original(url, init))) as never);
+    const client = new QueryClient({ defaultOptions: { queries: { retry: false } } });
+    render(
+      <QueryClientProvider client={client}>
+        <TooltipProvider>
+          <EditorSessionContext value={null}>
+            <ProposalsPanel projectId={PROJECT} />
+          </EditorSessionContext>
+        </TooltipProvider>
+      </QueryClientProvider>,
+    );
+  }
+
+  it('shows the error alone when nothing was loaded yet', async () => {
+    renderWithList(() => Promise.reject(problem('X', 400)));
+    const alert = await screen.findByRole('alert');
+    expect(within(alert).getByText('No se pudieron cargar las propuestas')).toBeInTheDocument();
+    expect(within(alert).getByRole('button', { name: 'Reintentar' })).toBeEnabled();
+    expect(screen.queryByRole('list', { name: 'Propuestas del agente' })).not.toBeInTheDocument();
+  });
+
+  it('shows the illustrated empty state; "Ver todas" switches to the full list', async () => {
+    const { user, get } = setup({ list: [] });
+    expect(await screen.findByText('No hay propuestas pendientes')).toBeInTheDocument();
+    await user.click(screen.getByRole('button', { name: 'Ver todas' }));
+    expect(await screen.findByText('Aún no hay propuestas')).toBeInTheDocument();
+    expect(screen.queryByRole('button', { name: 'Ver todas' })).not.toBeInTheDocument();
+    expect(screen.getByRole('button', { name: 'Todas' })).toHaveAttribute('aria-pressed', 'true');
+    expect(callsOf(get).filter(([url]) => url === LIST_URL).length).toBeGreaterThanOrEqual(2);
+  });
+
+  it('shows a skeleton, only after 150 ms, while the list loads', () => {
+    vi.useFakeTimers();
+    renderWithList(() => new Promise(() => undefined));
+    const loading = screen.getByRole('status', { name: 'Cargando…' });
+    expect(loading).toBeEmptyDOMElement();
+    act(() => void vi.advanceTimersByTime(200));
+    expect(loading).not.toBeEmptyDOMElement();
+  });
+});

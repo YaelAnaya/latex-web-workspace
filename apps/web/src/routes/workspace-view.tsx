@@ -23,6 +23,8 @@ import { CreateProjectDialog } from '@/features/projects/components/CreateProjec
 import { ConfirmUnregister, ProjectBulkActions, ProjectsTable } from '@/features/projects/components/ProjectViews';
 import { ProjectTableFooter, ProjectTableToolbar } from '@/features/projects/components/ProjectTableChrome';
 import { useEmptyCopy, useProjectTableState, type ProjectTab } from '@/features/projects/components/use-project-table';
+import { QueryNoticeChip, QueryNoticeToast } from '@/features/shell/QueryNotice';
+import { useQueryNotice } from '@/features/shell/use-query-notice';
 import { toolbarButton, ViewHeader } from '@/features/shell/ViewHeader';
 import { useDeleteWorkspace, useRenameWorkspace, useWorkspace, useWorkspaceMembership } from '@/features/workspaces/api';
 import type { Project, Workspace } from '@/lib/api-contract';
@@ -190,7 +192,9 @@ export function WorkspaceViewPage() {
   const joinOnCreate = (p: Project) =>
     api.typed.PUT('/api/v1/workspaces/{workspaceId}/projects/{projectId}', { params: { path: { workspaceId, projectId: p.id } } });
 
-  const empty = useEmptyCopy(table.total, table.query, {
+  const notice = useQueryNotice(projects);
+  const emptyCopy = useEmptyCopy(table.total, table.query, {
+    illustration: 'workspace',
     title: t('views.workspace.empty'),
     description: t('views.workspace.emptyDescription'),
     actions: (
@@ -217,12 +221,17 @@ export function WorkspaceViewPage() {
   }
 
   return (
-    <div className="flex h-full min-h-0 flex-col">
+    <div className="relative flex h-full min-h-0 flex-col">
       <ViewHeader
         icon={FolderInputIcon}
         parents={[t('shell.nav.workspaces')]}
         title={ws?.name ?? '…'}
-        titleAddon={ws && <WorkspaceMenu workspace={ws} />}
+        titleAddon={
+          <>
+            {ws && <WorkspaceMenu workspace={ws} />}
+            <QueryNoticeChip notice={notice} />
+          </>
+        }
         actions={
           ws && (
             <>
@@ -251,13 +260,14 @@ export function WorkspaceViewPage() {
           mode="workspace"
           workspaceId={workspaceId}
           rows={table.pageRows}
-          loading={projects.isPending || workspace.isPending}
+          loading={(projects.isPending && !projects.isError) || workspace.isPending}
           selection={table.selection}
           onSelectionChange={table.setSelection}
           onDelete={setToDelete}
-          empty={empty}
+          empty={notice.failing && !notice.hasData ? { title: t('states.loadFailedTitle'), ghost: false } : emptyCopy}
         />
       </main>
+      <QueryNoticeToast notice={notice} className="right-4 bottom-14" />
       <ProjectTableFooter table={table} />
       {ws && <AddProjectsDialog workspace={ws} open={adding} onOpenChange={setAdding} />}
       <ConfirmUnregister projects={toDelete} onClose={() => setToDelete(null)} />
