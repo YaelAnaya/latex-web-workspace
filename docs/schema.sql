@@ -1,4 +1,4 @@
--- SQLite reference DDL at Alembic head (0004_single_workspace); tests/test_api_migrations.py
+-- SQLite reference DDL at Alembic head (0005_library); tests/test_api_migrations.py
 -- checks the migrated sqlite_master against this file. No credentials are stored (ADR-0006).
 PRAGMA foreign_keys = ON;
 CREATE TABLE project (
@@ -150,4 +150,31 @@ CREATE TABLE project_lifecycle (
   project_id TEXT PRIMARY KEY REFERENCES project(id) ON DELETE CASCADE,
   archived_at TEXT,
   trashed_at TEXT
+);
+CREATE TABLE reference (
+  id TEXT PRIMARY KEY NOT NULL,
+  citekey TEXT NOT NULL CHECK (length(citekey) BETWEEN 1 AND 200),
+  citekey_folded TEXT NOT NULL UNIQUE,
+  entry_type TEXT NOT NULL,
+  fields TEXT NOT NULL CHECK (json_valid(fields)),
+  doi TEXT,
+  title TEXT,
+  author TEXT,
+  year TEXT,
+  created_at TEXT NOT NULL,
+  updated_at TEXT NOT NULL
+);
+CREATE INDEX idx_reference_doi ON reference(doi);
+CREATE TABLE project_reference (
+  project_id TEXT NOT NULL REFERENCES project(id) ON DELETE CASCADE,
+  reference_id TEXT NOT NULL REFERENCES reference(id) ON DELETE CASCADE,
+  added_at TEXT NOT NULL,
+  PRIMARY KEY (project_id, reference_id)
+);
+CREATE INDEX idx_project_reference_reference ON project_reference(reference_id);
+CREATE TABLE project_library_file (
+  project_id TEXT PRIMARY KEY NOT NULL REFERENCES project(id) ON DELETE CASCADE,
+  path TEXT NOT NULL DEFAULT 'pliego.bib',
+  generated_hash TEXT,
+  generated_at TEXT
 );

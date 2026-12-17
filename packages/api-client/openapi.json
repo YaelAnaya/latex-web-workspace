@@ -5857,6 +5857,1273 @@
           }
         }
       }
+    },
+    "/api/v1/library/references": {
+      "get": {
+        "tags": [
+          "library"
+        ],
+        "summary": "List References",
+        "description": "The library, sorted by citekey. ``query`` matches citekey/author/title/year/type/doi.",
+        "operationId": "listReferences",
+        "parameters": [
+          {
+            "name": "query",
+            "in": "query",
+            "required": false,
+            "schema": {
+              "type": "string",
+              "maxLength": 200,
+              "description": "Case-insensitive AND of terms",
+              "default": "",
+              "title": "Query"
+            },
+            "description": "Case-insensitive AND of terms"
+          },
+          {
+            "name": "projectId",
+            "in": "query",
+            "required": false,
+            "schema": {
+              "anyOf": [
+                {
+                  "type": "string",
+                  "format": "uuid"
+                },
+                {
+                  "type": "null"
+                }
+              ],
+              "description": "Only references this project uses",
+              "title": "Projectid"
+            },
+            "description": "Only references this project uses"
+          },
+          {
+            "name": "cursor",
+            "in": "query",
+            "required": false,
+            "schema": {
+              "anyOf": [
+                {
+                  "type": "string",
+                  "maxLength": 2048
+                },
+                {
+                  "type": "null"
+                }
+              ],
+              "title": "Cursor"
+            }
+          },
+          {
+            "name": "limit",
+            "in": "query",
+            "required": false,
+            "schema": {
+              "type": "integer",
+              "maximum": 200,
+              "minimum": 1,
+              "default": 50,
+              "title": "Limit"
+            }
+          }
+        ],
+        "responses": {
+          "200": {
+            "description": "Successful Response",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ReferenceList"
+                }
+              }
+            }
+          },
+          "404": {
+            "description": "Not found",
+            "content": {
+              "application/problem+json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ProblemDetails"
+                }
+              }
+            }
+          },
+          "422": {
+            "description": "Invalid input",
+            "content": {
+              "application/problem+json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ProblemDetails"
+                }
+              }
+            }
+          },
+          "403": {
+            "description": "Cross-origin request refused",
+            "content": {
+              "application/problem+json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ProblemDetails"
+                }
+              }
+            }
+          }
+        }
+      },
+      "post": {
+        "tags": [
+          "library"
+        ],
+        "summary": "Create Reference",
+        "description": "Add exactly one BibTeX entry (422 otherwise); 409 ``REFERENCE_CITEKEY_TAKEN`` when the\ncitekey exists ignoring case (``existingId`` in the problem).",
+        "operationId": "createReference",
+        "requestBody": {
+          "required": true,
+          "content": {
+            "application/json": {
+              "schema": {
+                "$ref": "#/components/schemas/BibtexRequest"
+              }
+            }
+          }
+        },
+        "responses": {
+          "201": {
+            "description": "Successful Response",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Reference"
+                }
+              }
+            }
+          },
+          "403": {
+            "description": "Forbidden",
+            "content": {
+              "application/problem+json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ProblemDetails"
+                }
+              }
+            }
+          },
+          "409": {
+            "description": "Conflict",
+            "content": {
+              "application/problem+json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ProblemDetails"
+                }
+              }
+            }
+          },
+          "413": {
+            "description": "Payload too large",
+            "content": {
+              "application/problem+json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ProblemDetails"
+                }
+              }
+            }
+          },
+          "422": {
+            "description": "Invalid input",
+            "content": {
+              "application/problem+json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ProblemDetails"
+                }
+              }
+            }
+          },
+          "415": {
+            "description": "Content-Type must be application/json",
+            "content": {
+              "application/problem+json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ProblemDetails"
+                }
+              }
+            }
+          }
+        }
+      }
+    },
+    "/api/v1/library/references/batch/usage": {
+      "post": {
+        "tags": [
+          "library"
+        ],
+        "summary": "Set References Usage",
+        "description": "Use (or stop using) several references in one project; all or nothing. Regenerates the\nproject's ``pliego.bib``.",
+        "operationId": "setReferencesUsage",
+        "requestBody": {
+          "content": {
+            "application/json": {
+              "schema": {
+                "$ref": "#/components/schemas/ReferenceBatchUsageRequest"
+              }
+            }
+          },
+          "required": true
+        },
+        "responses": {
+          "200": {
+            "description": "Successful Response",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ReferenceBatchResult"
+                }
+              }
+            }
+          },
+          "403": {
+            "description": "Forbidden",
+            "content": {
+              "application/problem+json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ProblemDetails"
+                }
+              }
+            }
+          },
+          "404": {
+            "description": "Not found",
+            "content": {
+              "application/problem+json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ProblemDetails"
+                }
+              }
+            }
+          },
+          "422": {
+            "description": "Invalid input",
+            "content": {
+              "application/problem+json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ProblemDetails"
+                }
+              }
+            }
+          },
+          "415": {
+            "description": "Content-Type must be application/json",
+            "content": {
+              "application/problem+json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ProblemDetails"
+                }
+              }
+            }
+          }
+        }
+      }
+    },
+    "/api/v1/library/references/{referenceId}": {
+      "get": {
+        "tags": [
+          "library"
+        ],
+        "summary": "Get Reference",
+        "operationId": "getReference",
+        "parameters": [
+          {
+            "name": "referenceId",
+            "in": "path",
+            "required": true,
+            "schema": {
+              "type": "string",
+              "format": "uuid",
+              "title": "Referenceid"
+            }
+          }
+        ],
+        "responses": {
+          "200": {
+            "description": "Successful Response",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ReferenceDetail"
+                }
+              }
+            }
+          },
+          "404": {
+            "description": "Not found",
+            "content": {
+              "application/problem+json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ProblemDetails"
+                }
+              }
+            }
+          },
+          "422": {
+            "description": "Invalid input",
+            "content": {
+              "application/problem+json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ProblemDetails"
+                }
+              }
+            }
+          },
+          "403": {
+            "description": "Cross-origin request refused",
+            "content": {
+              "application/problem+json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ProblemDetails"
+                }
+              }
+            }
+          }
+        }
+      },
+      "put": {
+        "tags": [
+          "library"
+        ],
+        "summary": "Replace Reference",
+        "description": "Replace the entry with exactly one BibTeX entry; the citekey may change if it is free.\nRegenerates ``pliego.bib`` of every project that uses it.",
+        "operationId": "replaceReference",
+        "parameters": [
+          {
+            "name": "referenceId",
+            "in": "path",
+            "required": true,
+            "schema": {
+              "type": "string",
+              "format": "uuid",
+              "title": "Referenceid"
+            }
+          }
+        ],
+        "requestBody": {
+          "required": true,
+          "content": {
+            "application/json": {
+              "schema": {
+                "$ref": "#/components/schemas/BibtexRequest"
+              }
+            }
+          }
+        },
+        "responses": {
+          "200": {
+            "description": "Successful Response",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Reference"
+                }
+              }
+            }
+          },
+          "403": {
+            "description": "Forbidden",
+            "content": {
+              "application/problem+json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ProblemDetails"
+                }
+              }
+            }
+          },
+          "404": {
+            "description": "Not found",
+            "content": {
+              "application/problem+json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ProblemDetails"
+                }
+              }
+            }
+          },
+          "409": {
+            "description": "Conflict",
+            "content": {
+              "application/problem+json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ProblemDetails"
+                }
+              }
+            }
+          },
+          "413": {
+            "description": "Payload too large",
+            "content": {
+              "application/problem+json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ProblemDetails"
+                }
+              }
+            }
+          },
+          "422": {
+            "description": "Invalid input",
+            "content": {
+              "application/problem+json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ProblemDetails"
+                }
+              }
+            }
+          },
+          "415": {
+            "description": "Content-Type must be application/json",
+            "content": {
+              "application/problem+json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ProblemDetails"
+                }
+              }
+            }
+          }
+        }
+      },
+      "delete": {
+        "tags": [
+          "library"
+        ],
+        "summary": "Delete Reference",
+        "description": "Delete the reference and its usages; the projects that used it are regenerated.",
+        "operationId": "deleteReference",
+        "parameters": [
+          {
+            "name": "referenceId",
+            "in": "path",
+            "required": true,
+            "schema": {
+              "type": "string",
+              "format": "uuid",
+              "title": "Referenceid"
+            }
+          }
+        ],
+        "responses": {
+          "204": {
+            "description": "Successful Response"
+          },
+          "403": {
+            "description": "Forbidden",
+            "content": {
+              "application/problem+json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ProblemDetails"
+                }
+              }
+            }
+          },
+          "404": {
+            "description": "Not found",
+            "content": {
+              "application/problem+json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ProblemDetails"
+                }
+              }
+            }
+          },
+          "422": {
+            "description": "Invalid input",
+            "content": {
+              "application/problem+json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ProblemDetails"
+                }
+              }
+            }
+          },
+          "415": {
+            "description": "Content-Type must be application/json",
+            "content": {
+              "application/problem+json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ProblemDetails"
+                }
+              }
+            }
+          }
+        }
+      }
+    },
+    "/api/v1/library/import/preview": {
+      "post": {
+        "tags": [
+          "library"
+        ],
+        "summary": "Preview Import",
+        "description": "Classify each entry as ``new``, ``identical`` or ``conflict`` (by citekey or DOI). Writes\nnothing.",
+        "operationId": "previewLibraryImport",
+        "requestBody": {
+          "content": {
+            "application/json": {
+              "schema": {
+                "$ref": "#/components/schemas/BibtexRequest"
+              }
+            }
+          },
+          "required": true
+        },
+        "responses": {
+          "200": {
+            "description": "Successful Response",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ImportPreview"
+                }
+              }
+            }
+          },
+          "413": {
+            "description": "Payload too large",
+            "content": {
+              "application/problem+json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ProblemDetails"
+                }
+              }
+            }
+          },
+          "422": {
+            "description": "Invalid input",
+            "content": {
+              "application/problem+json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ProblemDetails"
+                }
+              }
+            }
+          },
+          "403": {
+            "description": "Cross-origin request refused",
+            "content": {
+              "application/problem+json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ProblemDetails"
+                }
+              }
+            }
+          },
+          "415": {
+            "description": "Content-Type must be application/json",
+            "content": {
+              "application/problem+json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ProblemDetails"
+                }
+              }
+            }
+          }
+        }
+      }
+    },
+    "/api/v1/library/import": {
+      "post": {
+        "tags": [
+          "library"
+        ],
+        "summary": "Import Library",
+        "description": "Import a ``.bib`` in one transaction (all or nothing); conflicts are skipped unless\nresolved with ``replace``.",
+        "operationId": "importLibrary",
+        "requestBody": {
+          "content": {
+            "application/json": {
+              "schema": {
+                "$ref": "#/components/schemas/ImportRequest"
+              }
+            }
+          },
+          "required": true
+        },
+        "responses": {
+          "200": {
+            "description": "Successful Response",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ImportResult"
+                }
+              }
+            }
+          },
+          "403": {
+            "description": "Forbidden",
+            "content": {
+              "application/problem+json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ProblemDetails"
+                }
+              }
+            }
+          },
+          "413": {
+            "description": "Payload too large",
+            "content": {
+              "application/problem+json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ProblemDetails"
+                }
+              }
+            }
+          },
+          "422": {
+            "description": "Invalid input",
+            "content": {
+              "application/problem+json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ProblemDetails"
+                }
+              }
+            }
+          },
+          "415": {
+            "description": "Content-Type must be application/json",
+            "content": {
+              "application/problem+json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ProblemDetails"
+                }
+              }
+            }
+          }
+        }
+      }
+    },
+    "/api/v1/library/export": {
+      "get": {
+        "tags": [
+          "library"
+        ],
+        "summary": "Export Library",
+        "description": "BibTeX of the library (or a subset), sorted by citekey.",
+        "operationId": "exportLibrary",
+        "parameters": [
+          {
+            "name": "projectId",
+            "in": "query",
+            "required": false,
+            "schema": {
+              "anyOf": [
+                {
+                  "type": "string",
+                  "format": "uuid"
+                },
+                {
+                  "type": "null"
+                }
+              ],
+              "description": "Only the references this project uses",
+              "title": "Projectid"
+            },
+            "description": "Only the references this project uses"
+          },
+          {
+            "name": "ids",
+            "in": "query",
+            "required": false,
+            "schema": {
+              "anyOf": [
+                {
+                  "type": "string",
+                  "maxLength": 20000
+                },
+                {
+                  "type": "null"
+                }
+              ],
+              "description": "Comma-separated reference ids (unknown ignored)",
+              "title": "Ids"
+            },
+            "description": "Comma-separated reference ids (unknown ignored)"
+          }
+        ],
+        "responses": {
+          "200": {
+            "description": "BibTeX",
+            "content": {
+              "text/x-bibtex": {
+                "schema": {
+                  "type": "string"
+                }
+              }
+            }
+          },
+          "404": {
+            "description": "Not found",
+            "content": {
+              "application/problem+json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ProblemDetails"
+                }
+              }
+            }
+          },
+          "422": {
+            "description": "Invalid input",
+            "content": {
+              "application/problem+json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ProblemDetails"
+                }
+              }
+            }
+          },
+          "403": {
+            "description": "Cross-origin request refused",
+            "content": {
+              "application/problem+json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ProblemDetails"
+                }
+              }
+            }
+          }
+        }
+      }
+    },
+    "/api/v1/projects/{projectId}/references": {
+      "get": {
+        "tags": [
+          "library"
+        ],
+        "summary": "List Project References",
+        "description": "The library references this project uses (same shape as ``GET /library/references``).",
+        "operationId": "listProjectReferences",
+        "parameters": [
+          {
+            "name": "projectId",
+            "in": "path",
+            "required": true,
+            "schema": {
+              "type": "string",
+              "format": "uuid",
+              "title": "Projectid"
+            }
+          },
+          {
+            "name": "query",
+            "in": "query",
+            "required": false,
+            "schema": {
+              "type": "string",
+              "maxLength": 200,
+              "description": "Case-insensitive AND of terms",
+              "default": "",
+              "title": "Query"
+            },
+            "description": "Case-insensitive AND of terms"
+          },
+          {
+            "name": "cursor",
+            "in": "query",
+            "required": false,
+            "schema": {
+              "anyOf": [
+                {
+                  "type": "string",
+                  "maxLength": 2048
+                },
+                {
+                  "type": "null"
+                }
+              ],
+              "title": "Cursor"
+            }
+          },
+          {
+            "name": "limit",
+            "in": "query",
+            "required": false,
+            "schema": {
+              "type": "integer",
+              "maximum": 200,
+              "minimum": 1,
+              "default": 50,
+              "title": "Limit"
+            }
+          }
+        ],
+        "responses": {
+          "200": {
+            "description": "Successful Response",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ReferenceList"
+                }
+              }
+            }
+          },
+          "404": {
+            "description": "Not found",
+            "content": {
+              "application/problem+json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ProblemDetails"
+                }
+              }
+            }
+          },
+          "422": {
+            "description": "Invalid input",
+            "content": {
+              "application/problem+json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ProblemDetails"
+                }
+              }
+            }
+          },
+          "403": {
+            "description": "Cross-origin request refused",
+            "content": {
+              "application/problem+json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ProblemDetails"
+                }
+              }
+            }
+          }
+        }
+      }
+    },
+    "/api/v1/projects/{projectId}/references/{referenceId}": {
+      "put": {
+        "tags": [
+          "library"
+        ],
+        "summary": "Use Reference",
+        "description": "Use the reference in the project (idempotent); regenerates ``pliego.bib``.",
+        "operationId": "useReference",
+        "parameters": [
+          {
+            "name": "projectId",
+            "in": "path",
+            "required": true,
+            "schema": {
+              "type": "string",
+              "format": "uuid",
+              "title": "Projectid"
+            }
+          },
+          {
+            "name": "referenceId",
+            "in": "path",
+            "required": true,
+            "schema": {
+              "type": "string",
+              "format": "uuid",
+              "title": "Referenceid"
+            }
+          }
+        ],
+        "responses": {
+          "200": {
+            "description": "Successful Response",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Reference"
+                }
+              }
+            }
+          },
+          "403": {
+            "description": "Forbidden",
+            "content": {
+              "application/problem+json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ProblemDetails"
+                }
+              }
+            }
+          },
+          "404": {
+            "description": "Not found",
+            "content": {
+              "application/problem+json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ProblemDetails"
+                }
+              }
+            }
+          },
+          "422": {
+            "description": "Invalid input",
+            "content": {
+              "application/problem+json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ProblemDetails"
+                }
+              }
+            }
+          },
+          "415": {
+            "description": "Content-Type must be application/json",
+            "content": {
+              "application/problem+json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ProblemDetails"
+                }
+              }
+            }
+          }
+        }
+      },
+      "delete": {
+        "tags": [
+          "library"
+        ],
+        "summary": "Unuse Reference",
+        "description": "Stop using the reference in the project (idempotent); regenerates ``pliego.bib``.",
+        "operationId": "unuseReference",
+        "parameters": [
+          {
+            "name": "projectId",
+            "in": "path",
+            "required": true,
+            "schema": {
+              "type": "string",
+              "format": "uuid",
+              "title": "Projectid"
+            }
+          },
+          {
+            "name": "referenceId",
+            "in": "path",
+            "required": true,
+            "schema": {
+              "type": "string",
+              "format": "uuid",
+              "title": "Referenceid"
+            }
+          }
+        ],
+        "responses": {
+          "200": {
+            "description": "Successful Response",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Reference"
+                }
+              }
+            }
+          },
+          "403": {
+            "description": "Forbidden",
+            "content": {
+              "application/problem+json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ProblemDetails"
+                }
+              }
+            }
+          },
+          "404": {
+            "description": "Not found",
+            "content": {
+              "application/problem+json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ProblemDetails"
+                }
+              }
+            }
+          },
+          "422": {
+            "description": "Invalid input",
+            "content": {
+              "application/problem+json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ProblemDetails"
+                }
+              }
+            }
+          },
+          "415": {
+            "description": "Content-Type must be application/json",
+            "content": {
+              "application/problem+json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ProblemDetails"
+                }
+              }
+            }
+          }
+        }
+      }
+    },
+    "/api/v1/projects/{projectId}/library-file": {
+      "get": {
+        "tags": [
+          "library"
+        ],
+        "summary": "Get Library File",
+        "description": "State of the generated ``pliego.bib`` and whether the root ``.tex`` loads it.",
+        "operationId": "getLibraryFile",
+        "parameters": [
+          {
+            "name": "projectId",
+            "in": "path",
+            "required": true,
+            "schema": {
+              "type": "string",
+              "format": "uuid",
+              "title": "Projectid"
+            }
+          }
+        ],
+        "responses": {
+          "200": {
+            "description": "Successful Response",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/LibraryFileStatus"
+                }
+              }
+            }
+          },
+          "404": {
+            "description": "Not found",
+            "content": {
+              "application/problem+json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ProblemDetails"
+                }
+              }
+            }
+          },
+          "422": {
+            "description": "Invalid input",
+            "content": {
+              "application/problem+json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ProblemDetails"
+                }
+              }
+            }
+          },
+          "403": {
+            "description": "Cross-origin request refused",
+            "content": {
+              "application/problem+json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ProblemDetails"
+                }
+              }
+            }
+          }
+        }
+      }
+    },
+    "/api/v1/projects/{projectId}/library-file/restore": {
+      "post": {
+        "tags": [
+          "library"
+        ],
+        "summary": "Restore Library File",
+        "description": "Overwrite ``pliego.bib`` with the generated version (discarding edits made on disk).",
+        "operationId": "restoreLibraryFile",
+        "parameters": [
+          {
+            "name": "projectId",
+            "in": "path",
+            "required": true,
+            "schema": {
+              "type": "string",
+              "format": "uuid",
+              "title": "Projectid"
+            }
+          }
+        ],
+        "responses": {
+          "200": {
+            "description": "Successful Response",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/LibraryFileStatus"
+                }
+              }
+            }
+          },
+          "403": {
+            "description": "Forbidden",
+            "content": {
+              "application/problem+json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ProblemDetails"
+                }
+              }
+            }
+          },
+          "404": {
+            "description": "Not found",
+            "content": {
+              "application/problem+json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ProblemDetails"
+                }
+              }
+            }
+          },
+          "409": {
+            "description": "Conflict",
+            "content": {
+              "application/problem+json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ProblemDetails"
+                }
+              }
+            }
+          },
+          "503": {
+            "description": "Service unavailable",
+            "content": {
+              "application/problem+json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ProblemDetails"
+                }
+              }
+            }
+          },
+          "422": {
+            "description": "Invalid input",
+            "content": {
+              "application/problem+json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ProblemDetails"
+                }
+              }
+            }
+          },
+          "415": {
+            "description": "Content-Type must be application/json",
+            "content": {
+              "application/problem+json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ProblemDetails"
+                }
+              }
+            }
+          }
+        }
+      }
+    },
+    "/api/v1/projects/{projectId}/library-file/adopt-edits": {
+      "post": {
+        "tags": [
+          "library"
+        ],
+        "summary": "Adopt Library File Edits",
+        "description": "Import the edited ``pliego.bib`` into the library (update or create each entry and use\nit; drop usages the file no longer lists), then regenerate it.",
+        "operationId": "adoptLibraryFileEdits",
+        "parameters": [
+          {
+            "name": "projectId",
+            "in": "path",
+            "required": true,
+            "schema": {
+              "type": "string",
+              "format": "uuid",
+              "title": "Projectid"
+            }
+          }
+        ],
+        "responses": {
+          "200": {
+            "description": "Successful Response",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/AdoptEditsResult"
+                }
+              }
+            }
+          },
+          "403": {
+            "description": "Forbidden",
+            "content": {
+              "application/problem+json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ProblemDetails"
+                }
+              }
+            }
+          },
+          "404": {
+            "description": "Not found",
+            "content": {
+              "application/problem+json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ProblemDetails"
+                }
+              }
+            }
+          },
+          "409": {
+            "description": "Conflict",
+            "content": {
+              "application/problem+json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ProblemDetails"
+                }
+              }
+            }
+          },
+          "413": {
+            "description": "Payload too large",
+            "content": {
+              "application/problem+json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ProblemDetails"
+                }
+              }
+            }
+          },
+          "422": {
+            "description": "Invalid input",
+            "content": {
+              "application/problem+json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ProblemDetails"
+                }
+              }
+            }
+          },
+          "503": {
+            "description": "Service unavailable",
+            "content": {
+              "application/problem+json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ProblemDetails"
+                }
+              }
+            }
+          },
+          "415": {
+            "description": "Content-Type must be application/json",
+            "content": {
+              "application/problem+json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ProblemDetails"
+                }
+              }
+            }
+          }
+        }
+      }
     }
   },
   "components": {
@@ -5959,6 +7226,51 @@
         ],
         "title": "ActivityList"
       },
+      "AdoptEditsResult": {
+        "properties": {
+          "created": {
+            "items": {
+              "type": "string"
+            },
+            "type": "array",
+            "title": "Created",
+            "description": "Citekeys added to the library"
+          },
+          "updated": {
+            "items": {
+              "type": "string"
+            },
+            "type": "array",
+            "title": "Updated",
+            "description": "Citekeys whose library reference was replaced"
+          },
+          "unchanged": {
+            "type": "integer",
+            "minimum": 0.0,
+            "title": "Unchanged"
+          },
+          "removed": {
+            "items": {
+              "type": "string"
+            },
+            "type": "array",
+            "title": "Removed",
+            "description": "Citekeys the project stopped using"
+          },
+          "file": {
+            "$ref": "#/components/schemas/LibraryFileStatus"
+          }
+        },
+        "type": "object",
+        "required": [
+          "created",
+          "updated",
+          "unchanged",
+          "removed",
+          "file"
+        ],
+        "title": "AdoptEditsResult"
+      },
       "Artifact": {
         "properties": {
           "id": {
@@ -6060,6 +7372,16 @@
             "title": "Path",
             "description": "Project-relative path of the ``.bib`` file"
           },
+          "source": {
+            "type": "string",
+            "enum": [
+              "project",
+              "library"
+            ],
+            "title": "Source",
+            "description": "``library`` for entries of the generated ``pliego.bib``, else ``project``",
+            "default": "project"
+          },
           "range": {
             "$ref": "#/components/schemas/BibRange",
             "description": "The whole entry, ``@`` to closing delimiter"
@@ -6083,6 +7405,15 @@
           "path": {
             "type": "string",
             "title": "Path"
+          },
+          "source": {
+            "type": "string",
+            "enum": [
+              "project",
+              "library"
+            ],
+            "title": "Source",
+            "default": "project"
           },
           "entryCount": {
             "type": "integer",
@@ -6129,7 +7460,8 @@
             "enum": [
               "duplicate-key",
               "malformed",
-              "unreadable"
+              "unreadable",
+              "library-conflict"
             ],
             "title": "Kind"
           },
@@ -6210,7 +7542,7 @@
             },
             "type": "array",
             "title": "Warnings",
-            "description": "All project-wide warnings (not filtered by ``query``), capped at 500"
+            "description": "All project-wide warnings (not filtered by ``query``), capped at 500. ``library-conflict``: a key defined both in a project ``.bib`` and in ``pliego.bib`` (reported on the project file's entry)"
           },
           "files": {
             "items": {
@@ -6245,6 +7577,23 @@
           "total"
         ],
         "title": "BibliographyIndex"
+      },
+      "BibtexRequest": {
+        "properties": {
+          "bibtex": {
+            "type": "string",
+            "maxLength": 5242880,
+            "minLength": 1,
+            "title": "Bibtex",
+            "description": "BibTeX text. Create/replace: exactly one entry. Import: at most 5 MiB (UTF-8) and 5000 entries."
+          }
+        },
+        "additionalProperties": false,
+        "type": "object",
+        "required": [
+          "bibtex"
+        ],
+        "title": "BibtexRequest"
       },
       "Body_createFile": {
         "properties": {
@@ -7848,6 +9197,214 @@
         ],
         "title": "HealthResponse"
       },
+      "ImportItem": {
+        "properties": {
+          "citekey": {
+            "type": "string",
+            "title": "Citekey"
+          },
+          "entryType": {
+            "type": "string",
+            "title": "Entrytype"
+          },
+          "title": {
+            "anyOf": [
+              {
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Title"
+          },
+          "status": {
+            "type": "string",
+            "enum": [
+              "new",
+              "identical",
+              "conflict"
+            ],
+            "title": "Status"
+          },
+          "existingId": {
+            "anyOf": [
+              {
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Existingid",
+            "description": "The library reference it conflicts with or is identical to"
+          },
+          "reason": {
+            "anyOf": [
+              {
+                "type": "string",
+                "enum": [
+                  "citekey",
+                  "doi"
+                ]
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Reason",
+            "description": "`citekey`: the key exists with other content (or repeats in the payload); `doi`: the DOI belongs to a reference with another key"
+          }
+        },
+        "type": "object",
+        "required": [
+          "citekey",
+          "entryType",
+          "status"
+        ],
+        "title": "ImportItem"
+      },
+      "ImportPreview": {
+        "properties": {
+          "items": {
+            "items": {
+              "$ref": "#/components/schemas/ImportItem"
+            },
+            "type": "array",
+            "title": "Items",
+            "description": "Every valid parsed entry, in source order"
+          },
+          "warnings": {
+            "items": {
+              "$ref": "#/components/schemas/ImportWarning"
+            },
+            "type": "array",
+            "title": "Warnings",
+            "description": "Malformed entries (not importable), entries over the limits (`invalid`, skipped on import) and keys repeated in the payload"
+          }
+        },
+        "type": "object",
+        "required": [
+          "items",
+          "warnings"
+        ],
+        "title": "ImportPreview"
+      },
+      "ImportRequest": {
+        "properties": {
+          "bibtex": {
+            "type": "string",
+            "maxLength": 5242880,
+            "minLength": 1,
+            "title": "Bibtex",
+            "description": "BibTeX text. Create/replace: exactly one entry. Import: at most 5 MiB (UTF-8) and 5000 entries."
+          },
+          "resolutions": {
+            "additionalProperties": {
+              "type": "string",
+              "enum": [
+                "skip",
+                "replace"
+              ]
+            },
+            "type": "object",
+            "maxProperties": 5000,
+            "title": "Resolutions",
+            "description": "Per citekey (case-insensitive) choice for conflicts: `skip` (default) or `replace` (overwrite the existing reference named by `existingId` in the preview). Identical entries and duplicates inside the payload are always skipped."
+          }
+        },
+        "additionalProperties": false,
+        "type": "object",
+        "required": [
+          "bibtex"
+        ],
+        "title": "ImportRequest"
+      },
+      "ImportResult": {
+        "properties": {
+          "created": {
+            "type": "integer",
+            "minimum": 0.0,
+            "title": "Created"
+          },
+          "replaced": {
+            "type": "integer",
+            "minimum": 0.0,
+            "title": "Replaced"
+          },
+          "skipped": {
+            "type": "integer",
+            "minimum": 0.0,
+            "title": "Skipped",
+            "description": "Identical, unresolved conflicts, duplicates, invalid"
+          }
+        },
+        "type": "object",
+        "required": [
+          "created",
+          "replaced",
+          "skipped"
+        ],
+        "title": "ImportResult"
+      },
+      "ImportWarning": {
+        "properties": {
+          "kind": {
+            "type": "string",
+            "enum": [
+              "malformed",
+              "invalid",
+              "duplicate-key"
+            ],
+            "title": "Kind"
+          },
+          "message": {
+            "type": "string",
+            "title": "Message"
+          },
+          "line": {
+            "anyOf": [
+              {
+                "type": "integer"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Line",
+            "description": "1-based line (malformed entries)"
+          },
+          "key": {
+            "anyOf": [
+              {
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Key"
+          },
+          "reason": {
+            "anyOf": [
+              {
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Reason",
+            "description": "Parser code for `malformed`"
+          }
+        },
+        "type": "object",
+        "required": [
+          "kind",
+          "message"
+        ],
+        "title": "ImportWarning"
+      },
       "InverseSyncRequest": {
         "properties": {
           "direction": {
@@ -8041,6 +9598,63 @@
           "active"
         ],
         "title": "LeaseStatus"
+      },
+      "LibraryFileStatus": {
+        "properties": {
+          "path": {
+            "type": "string",
+            "title": "Path",
+            "description": "Project-relative path of the generated file"
+          },
+          "state": {
+            "type": "string",
+            "enum": [
+              "absent",
+              "synced",
+              "modified",
+              "missing",
+              "unavailable"
+            ],
+            "title": "State",
+            "description": "`absent`: never generated; `synced`: Pliego's last generation; `modified`: changed on disk or not written by Pliego (never overwritten silently); `missing`: removed after Pliego generated it; `unavailable`: project root unavailable or in the trash"
+          },
+          "stale": {
+            "type": "boolean",
+            "title": "Stale",
+            "description": "The file is Pliego's but older than the library (a regeneration was skipped, e.g. while the project root was unavailable); `restore` brings it up to date"
+          },
+          "referenceCount": {
+            "type": "integer",
+            "minimum": 0.0,
+            "title": "Referencecount",
+            "description": "References used by the project"
+          },
+          "loaded": {
+            "type": "boolean",
+            "title": "Loaded",
+            "description": "The root .tex loads the file (`\\addbibresource{pliego.bib}` or `\\bibliography{…}` listing `pliego`), ignoring commented lines"
+          },
+          "rootTex": {
+            "anyOf": [
+              {
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Roottex"
+          }
+        },
+        "type": "object",
+        "required": [
+          "path",
+          "state",
+          "stale",
+          "referenceCount",
+          "loaded"
+        ],
+        "title": "LibraryFileStatus"
       },
       "LogChunk": {
         "properties": {
@@ -8515,6 +10129,24 @@
         "additionalProperties": false,
         "type": "object",
         "title": "ProjectSettingsPatch"
+      },
+      "ProjectSummary": {
+        "properties": {
+          "id": {
+            "type": "string",
+            "title": "Id"
+          },
+          "displayName": {
+            "type": "string",
+            "title": "Displayname"
+          }
+        },
+        "type": "object",
+        "required": [
+          "id",
+          "displayName"
+        ],
+        "title": "ProjectSummary"
       },
       "ProjectTrashRequest": {
         "properties": {
@@ -9090,6 +10722,317 @@
           "end"
         ],
         "title": "Range"
+      },
+      "Reference": {
+        "properties": {
+          "id": {
+            "type": "string",
+            "title": "Id"
+          },
+          "citekey": {
+            "type": "string",
+            "maxLength": 200,
+            "title": "Citekey"
+          },
+          "entryType": {
+            "type": "string",
+            "title": "Entrytype",
+            "description": "Lowercased entry type, e.g. `article`"
+          },
+          "fields": {
+            "items": {
+              "$ref": "#/components/schemas/ReferenceField"
+            },
+            "type": "array",
+            "maxItems": 100,
+            "title": "Fields",
+            "description": "In source order"
+          },
+          "doi": {
+            "anyOf": [
+              {
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Doi",
+            "description": "Normalised: lowercase, without the doi.org or `doi:` prefix"
+          },
+          "author": {
+            "anyOf": [
+              {
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Author",
+            "description": "Plain text (braces removed)"
+          },
+          "title": {
+            "anyOf": [
+              {
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Title"
+          },
+          "year": {
+            "anyOf": [
+              {
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Year"
+          },
+          "projectCount": {
+            "type": "integer",
+            "minimum": 0.0,
+            "title": "Projectcount",
+            "description": "Projects that use this reference"
+          },
+          "createdAt": {
+            "type": "string",
+            "format": "date-time",
+            "title": "Createdat"
+          },
+          "updatedAt": {
+            "type": "string",
+            "format": "date-time",
+            "title": "Updatedat"
+          }
+        },
+        "type": "object",
+        "required": [
+          "id",
+          "citekey",
+          "entryType",
+          "fields",
+          "projectCount",
+          "createdAt",
+          "updatedAt"
+        ],
+        "title": "Reference"
+      },
+      "ReferenceBatchResult": {
+        "properties": {
+          "items": {
+            "items": {
+              "$ref": "#/components/schemas/Reference"
+            },
+            "type": "array",
+            "title": "Items",
+            "description": "The references, in request order"
+          }
+        },
+        "type": "object",
+        "required": [
+          "items"
+        ],
+        "title": "ReferenceBatchResult"
+      },
+      "ReferenceBatchUsageRequest": {
+        "properties": {
+          "referenceIds": {
+            "items": {
+              "type": "string"
+            },
+            "type": "array",
+            "maxItems": 500,
+            "minItems": 1,
+            "title": "Referenceids",
+            "description": "Unique reference ids (1 to 500)"
+          },
+          "projectId": {
+            "type": "string",
+            "title": "Projectid"
+          },
+          "used": {
+            "type": "boolean",
+            "title": "Used",
+            "description": "true: use in the project; false: stop using"
+          }
+        },
+        "additionalProperties": false,
+        "type": "object",
+        "required": [
+          "referenceIds",
+          "projectId",
+          "used"
+        ],
+        "title": "ReferenceBatchUsageRequest"
+      },
+      "ReferenceDetail": {
+        "properties": {
+          "id": {
+            "type": "string",
+            "title": "Id"
+          },
+          "citekey": {
+            "type": "string",
+            "maxLength": 200,
+            "title": "Citekey"
+          },
+          "entryType": {
+            "type": "string",
+            "title": "Entrytype",
+            "description": "Lowercased entry type, e.g. `article`"
+          },
+          "fields": {
+            "items": {
+              "$ref": "#/components/schemas/ReferenceField"
+            },
+            "type": "array",
+            "maxItems": 100,
+            "title": "Fields",
+            "description": "In source order"
+          },
+          "doi": {
+            "anyOf": [
+              {
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Doi",
+            "description": "Normalised: lowercase, without the doi.org or `doi:` prefix"
+          },
+          "author": {
+            "anyOf": [
+              {
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Author",
+            "description": "Plain text (braces removed)"
+          },
+          "title": {
+            "anyOf": [
+              {
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Title"
+          },
+          "year": {
+            "anyOf": [
+              {
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Year"
+          },
+          "projectCount": {
+            "type": "integer",
+            "minimum": 0.0,
+            "title": "Projectcount",
+            "description": "Projects that use this reference"
+          },
+          "createdAt": {
+            "type": "string",
+            "format": "date-time",
+            "title": "Createdat"
+          },
+          "updatedAt": {
+            "type": "string",
+            "format": "date-time",
+            "title": "Updatedat"
+          },
+          "projects": {
+            "items": {
+              "$ref": "#/components/schemas/ProjectSummary"
+            },
+            "type": "array",
+            "title": "Projects",
+            "description": "Projects that use this reference"
+          }
+        },
+        "type": "object",
+        "required": [
+          "id",
+          "citekey",
+          "entryType",
+          "fields",
+          "projectCount",
+          "createdAt",
+          "updatedAt",
+          "projects"
+        ],
+        "title": "ReferenceDetail"
+      },
+      "ReferenceField": {
+        "properties": {
+          "name": {
+            "type": "string",
+            "title": "Name",
+            "description": "Lowercased field name"
+          },
+          "value": {
+            "type": "string",
+            "title": "Value",
+            "description": "Raw BibTeX value as written: delimiters, `#` concatenation and macros kept"
+          }
+        },
+        "type": "object",
+        "required": [
+          "name",
+          "value"
+        ],
+        "title": "ReferenceField"
+      },
+      "ReferenceList": {
+        "properties": {
+          "items": {
+            "items": {
+              "$ref": "#/components/schemas/Reference"
+            },
+            "type": "array",
+            "title": "Items"
+          },
+          "total": {
+            "type": "integer",
+            "minimum": 0.0,
+            "title": "Total",
+            "description": "References matching the filters across all pages"
+          },
+          "nextCursor": {
+            "anyOf": [
+              {
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Nextcursor"
+          }
+        },
+        "type": "object",
+        "required": [
+          "items",
+          "total"
+        ],
+        "title": "ReferenceList"
       },
       "SessionState": {
         "properties": {

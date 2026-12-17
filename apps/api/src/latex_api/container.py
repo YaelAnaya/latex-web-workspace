@@ -18,6 +18,8 @@ from .application.files_service import FilesService
 from .application.git_service import GitService
 from .application.guard import Guard
 from .application.health_service import HealthService
+from .application.library_file_service import LibraryFileService
+from .application.library_service import LibraryService
 from .application.lsp_service import LspService
 from .application.project_locks import ProjectLocks
 from .application.projects_service import ProjectService
@@ -27,6 +29,7 @@ from .application.workspaces_service import WorkspaceService
 from .config import Settings
 from .infrastructure.artifacts import LocalArtifactStore
 from .infrastructure.bibliography.parser import parse_bibtex
+from .infrastructure.bibliography.serializer import serialize_entries
 from .infrastructure.db import migrate
 from .infrastructure.db.engine import create_sqlite_engine
 from .infrastructure.db.git_settings import SqlGitIdentityStore
@@ -68,6 +71,8 @@ class Container:
     activity: ActivityService = field(init=False)
     git: GitService = field(init=False)
     workspaces: WorkspaceService = field(init=False)
+    library: LibraryService = field(init=False)
+    library_file: LibraryFileService = field(init=False)
 
 
 def build_container(settings: Settings) -> Container:
@@ -150,6 +155,27 @@ def _wire_files(
         fs=fs,
         parse=parse_bibtex,
         max_source_bytes=s.max_source_bytes,
+    )
+    container.library_file = LibraryFileService(
+        uow_factory=uow,
+        clock=clock,
+        guard=guard,
+        fs=fs,
+        events=container.bus,
+        locks=locks,
+        tracker=watcher,
+        parse=parse_bibtex,
+        serialize=serialize_entries,
+        max_source_bytes=s.max_source_bytes,
+    )
+    container.library = LibraryService(
+        uow_factory=uow,
+        clock=clock,
+        guard=guard,
+        events=container.bus,
+        files=container.library_file,
+        parse=parse_bibtex,
+        serialize=serialize_entries,
     )
 
 

@@ -106,6 +106,7 @@ READ_TOOLS = {
     "read_file",
     "get_diagnostics",
     "get_bibliography",
+    "search_library",
     "get_build",
     "get_build_logs",
     "get_pdf_metadata",

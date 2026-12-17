@@ -10,7 +10,7 @@ import pytest
 from latex_cli.config import Profile, ProfileStore
 from latexws_client import LatexwsClient
 from mcp.shared.exceptions import MCPError
-from mcp_support import FULL, READ_TOOLS, LiveApi, call, connect, envelope
+from mcp_support import FULL, READ_TOOLS, LiveApi, call, connect, envelope, http_json
 
 from latex_mcp.config import ConfigError, load_settings
 from latex_mcp.tools import FORBIDDEN_TOOL_RE
@@ -21,6 +21,7 @@ EXPECTED_TOOLS = {
     "read_file",
     "get_diagnostics",
     "get_bibliography",
+    "search_library",
     "get_build",
     "get_build_logs",
     "get_pdf_metadata",
@@ -225,6 +226,44 @@ async def test_read_tools(live_api: LiveApi, thesis, human: LatexwsClient) -> No
         assert pdf["error"]["status"] == 404
 
 
+async def test_search_library_is_read_only_and_reports_usage(live_api: LiveApi, thesis) -> None:
+    pid = thesis["id"]
+    human = {"X-Latexws-Client": "cli"}
+    ids = {}
+    for bib in (
+        "@book{knuth1984, author = {Donald Knuth}, title = {The TeXbook}, year = 1984}",
+        "@book{lamport1994, author = {Leslie Lamport}, title = {LaTeX}, doi = {10.1/L}}",
+    ):
+        r = http_json(live_api, "POST", "/library/references", json={"bibtex": bib}, headers=human)
+        assert r.status_code == 201, r.text
+        ids[r.json()["citekey"]] = r.json()["id"]
+    r = http_json(
+        live_api, "PUT", f"/projects/{pid}/references/{ids['lamport1994']}", headers=human
+    )
+    assert r.status_code == 200, r.text
+    # the adapter's own identity (mcp) cannot write the library
+    r = http_json(live_api, "POST", "/library/references", json={"bibtex": "@misc{x,}"})
+    assert r.status_code == 403 and r.json()["code"] == "HUMAN_REQUIRED"
+
+    async with connect(live_api, pid) as client:
+        found = await call(client, "search_library")
+        assert found["status"] == "ok" and found["data"]["total"] == 2
+        assert [(i["citekey"], i["usedInProject"]) for i in found["data"]["items"]] == [
+            ("knuth1984", False),
+            ("lamport1994", True),
+        ]
+        assert found["data"]["items"][1]["doi"] == "10.1/l"
+        assert found["untrusted"] is not None
+        one = await call(client, "search_library", query="knuth texbook", limit=5)
+        assert [i["citekey"] for i in one["data"]["items"]] == ["knuth1984"]
+        used = await call(client, "search_library", used_only=True)
+        assert [i["citekey"] for i in used["data"]["items"]] == ["lamport1994"]
+        page = await call(client, "search_library", limit=1)
+        assert page["truncated"] is True and len(page["data"]["items"]) == 1
+        too_many = await call(client, "search_library", limit=51)
+        assert too_many["status"] == "error"
+
+
 async def test_path_traversal_rejected(live_api: LiveApi, thesis) -> None:
     pid = thesis["id"]
     async with connect(live_api, pid) as client:
@@ -365,6 +404,7 @@ async def test_tools_cannot_target_another_project(
             ("list_files", {}),
             ("read_file", {"path": "main.tex"}),
             ("get_git_status", {}),
+            ("search_library", {}),
         ):
             env = await call(client, name, project_id=other.id, **args)  # no such argument
             assert env["status"] == "error", name

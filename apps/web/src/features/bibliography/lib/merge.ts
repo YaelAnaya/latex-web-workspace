@@ -20,7 +20,8 @@ export interface BibRecord {
   live: boolean;
 }
 
-export const ISSUE_KIND = { DUPLICATE: 'duplicate-key', MALFORMED: 'malformed', UNREADABLE: 'unreadable' } as const;
+/** `library-conflict` (a key in both a project `.bib` and the generated `pliego.bib`) comes from the server only. */
+export const ISSUE_KIND = { DUPLICATE: 'duplicate-key', LIBRARY_CONFLICT: 'library-conflict', MALFORMED: 'malformed', UNREADABLE: 'unreadable' } as const;
 export type IssueKind = (typeof ISSUE_KIND)[keyof typeof ISSUE_KIND];
 
 export interface BibIssue {
@@ -98,7 +99,11 @@ export function duplicateIssues(records: readonly BibRecord[]): BibIssue[] {
 
 export function mergeBibliography(server: ServerIndex | undefined, buffers: ReadonlyMap<string, ParseResult>): MergedBibliography {
   const records: BibRecord[] = (server?.entries ?? []).filter((e) => !buffers.has(e.path));
-  const issues: BibIssue[] = (server?.warnings ?? []).filter((w) => w.kind !== ISSUE_KIND.DUPLICATE && !buffers.has(w.path));
+  // Key clashes are recomputed below over saved + live entries, which also covers the server's
+  // library-conflict pairs (reported as duplicates until the editor reference panel lands, ADR-0007 phase 3).
+  const issues: BibIssue[] = (server?.warnings ?? []).filter(
+    (w) => w.kind !== ISSUE_KIND.DUPLICATE && w.kind !== ISSUE_KIND.LIBRARY_CONFLICT && !buffers.has(w.path),
+  );
   const files = new Set(server?.files ?? []);
   for (const [path, result] of buffers) {
     files.add(path);

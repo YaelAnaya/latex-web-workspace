@@ -2,12 +2,15 @@
 
 from __future__ import annotations
 
+import unicodedata
 from pathlib import Path
 from typing import Any
 
 from sqlalchemy import URL, Engine, create_engine, event
 
 BUSY_TIMEOUT_MS = 5000
+#: SQL function ``lws_fold(text)``: NFC + casefold, for case-insensitive search beyond ASCII.
+FOLD_FUNCTION = "lws_fold"
 _BEGIN_MODES = {"DEFERRED", "IMMEDIATE"}
 
 
@@ -18,6 +21,7 @@ def create_sqlite_engine(db_path: Path) -> Engine:
     * The sqlite3 driver's legacy implicit transactions are disabled and SQLAlchemy emits
       ``BEGIN`` itself, so DDL is transactional and writers can request ``BEGIN IMMEDIATE``
       via ``connection.execution_options(sqlite_begin="IMMEDIATE")``.
+    * ``lws_fold(text)`` (deterministic) folds case and Unicode normalisation for searches.
     """
     url = URL.create("sqlite", database=str(db_path))
     engine = create_engine(
@@ -28,6 +32,7 @@ def create_sqlite_engine(db_path: Path) -> Engine:
     @event.listens_for(engine, "connect")
     def _on_connect(dbapi_connection: Any, _record: Any) -> None:
         dbapi_connection.isolation_level = None
+        dbapi_connection.create_function(FOLD_FUNCTION, 1, _fold, deterministic=True)
         cursor = dbapi_connection.cursor()
         try:
             cursor.execute("PRAGMA foreign_keys=ON")
@@ -44,3 +49,9 @@ def create_sqlite_engine(db_path: Path) -> Engine:
         conn.exec_driver_sql(f"BEGIN {mode}")
 
     return engine
+
+
+def _fold(value: object) -> str | None:
+    if value is None:
+        return None
+    return unicodedata.normalize("NFC", str(value)).casefold()

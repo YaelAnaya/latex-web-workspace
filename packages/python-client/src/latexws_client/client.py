@@ -40,6 +40,7 @@ from latexws_contracts import bibliography as bib_dto
 from latexws_contracts import builds as builds_dto
 from latexws_contracts import files as files_dto
 from latexws_contracts import git as git_dto
+from latexws_contracts import library as library_dto
 from latexws_contracts import proposals as proposals_dto
 from latexws_contracts.errors import PROBLEM_CONTENT_TYPE
 from pydantic import BaseModel, TypeAdapter
@@ -869,6 +870,41 @@ class LatexwsClient:
             params={"query": query, "cursor": cursor, "limit": limit},
         )
         return self._model(bib_dto.BibliographyIndex, resp)
+
+    # -- reference library (read-only here; writes are made in the web UI) -------------
+
+    def list_references(
+        self,
+        *,
+        query: str | None = None,
+        project_id: str | None = None,
+        cursor: str | None = None,
+        limit: int | None = None,
+    ) -> library_dto.ReferenceList:
+        """Search the library (``project_id``: only the references that project uses)."""
+        resp = self._request(
+            "GET",
+            "/library/references",
+            params={"query": query, "projectId": project_id, "cursor": cursor, "limit": limit},
+        )
+        return self._model(library_dto.ReferenceList, resp)
+
+    def get_reference(self, reference_id: str) -> library_dto.ReferenceDetail:
+        resp = self._request("GET", f"/library/references/{_seg(reference_id)}")
+        return self._model(library_dto.ReferenceDetail, resp)
+
+    def export_library(
+        self, *, project_id: str | None = None, reference_ids: list[str] | None = None
+    ) -> str:
+        """BibTeX of the library (or of a project's references / the given ids)."""
+        ids = ",".join(reference_ids) if reference_ids else None
+        resp = self._request("GET", "/library/export", params={"projectId": project_id, "ids": ids})
+        return resp.text
+
+    def get_library_file(self, project_id: str) -> library_dto.LibraryFileStatus:
+        """State of the project's generated ``pliego.bib``."""
+        resp = self._request("GET", f"/projects/{_seg(project_id)}/library-file")
+        return self._model(library_dto.LibraryFileStatus, resp)
 
     # -- git (local only: no remotes) --------------------------------------------------
 

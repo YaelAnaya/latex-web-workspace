@@ -20,6 +20,7 @@ from starlette.concurrency import run_in_threadpool
 from . import __version__
 from .config import Settings
 from .container import Container, build_container, prepare_runtime
+from .domain.library import IMPORT_MAX_BYTES
 from .transport.http.access import AccessGuardMiddleware
 from .transport.http.middleware import RequestContextMiddleware
 from .transport.http.problems import install_exception_handlers
@@ -29,6 +30,7 @@ from .transport.http.routes import documents as documents_routes
 from .transport.http.routes import editor as editor_routes
 from .transport.http.routes import files as files_routes
 from .transport.http.routes import git as git_routes
+from .transport.http.routes import library as library_routes
 from .transport.http.routes import proposals as proposals_routes
 from .transport.http.routes import workspaces as workspaces_routes
 from .transport.http.routes.activity import router as activity_router
@@ -163,10 +165,17 @@ def _route_body_limits(settings: Settings) -> list[tuple[str, str, int]]:
     """Larger request bodies for asset uploads and document/draft text (M2-02/05)."""
     project = API_PREFIX + r"/projects/[^/]+"
     text_json = 2 * max(settings.max_source_bytes, 5 * 1024 * 1024) + 64 * 1024
+    # BibTeX bodies (≤ 5 MiB of text, JSON-escaped) for the library (ADR-0007 §3).
+    bibtex_json = 2 * IMPORT_MAX_BYTES + 64 * 1024
+    library = API_PREFIX + "/library"
     return [
         ("POST", project + "/files", settings.max_asset_bytes + 1024 * 1024),
         ("PUT", project + "/document", text_json),
         ("PUT", project + "/drafts", text_json),
+        ("POST", library + "/references", bibtex_json),
+        ("PUT", library + "/references/[^/]+", bibtex_json),
+        ("POST", library + "/import", bibtex_json),
+        ("POST", library + "/import/preview", bibtex_json),
     ]
 
 
@@ -201,6 +210,7 @@ def create_app(settings: Settings | None = None) -> FastAPI:
     app.include_router(activity_router, prefix=API_PREFIX)
     app.include_router(git_routes.router, prefix=API_PREFIX)
     app.include_router(workspaces_routes.router, prefix=API_PREFIX)
+    app.include_router(library_routes.router, prefix=API_PREFIX)
     # add_middleware wraps: the last added is outermost.
     app.add_middleware(
         AccessGuardMiddleware,

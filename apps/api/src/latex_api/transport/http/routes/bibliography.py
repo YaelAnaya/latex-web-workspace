@@ -31,6 +31,7 @@ def _entry(e: IndexedEntry) -> dto.BibEntry:
         title=e.title,
         year=e.year,
         path=e.path,
+        source=e.source,  # type: ignore[arg-type]
         range=_range(e.range),
         key_range=_range(e.key_range),
     )
@@ -72,7 +73,12 @@ def get_bibliography(
         entries=[_entry(e) for e in page.entries],
         warnings=[_warning(w) for w in page.warnings],
         files=[
-            dto.BibFile(path=f.path, entry_count=f.entry_count, disk_hash=f.disk_hash)
+            dto.BibFile(
+                path=f.path,
+                source=f.source,  # type: ignore[arg-type]
+                entry_count=f.entry_count,
+                disk_hash=f.disk_hash,
+            )
             for f in page.files
         ],
         total=page.total,

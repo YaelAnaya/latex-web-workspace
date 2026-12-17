@@ -748,6 +748,49 @@ def test_bibliography_and_activity(rec: Recorder, make: Callable[..., LatexwsCli
     assert client.list_activity(PID).items == []
 
 
+def test_library_read_methods(rec: Recorder, make: Callable[..., LatexwsClient]) -> None:
+    RID = "55555555-5555-4555-8555-555555555555"
+    ref = {
+        "id": RID,
+        "citekey": "knuth1984",
+        "entryType": "book",
+        "fields": [{"name": "year", "value": "1984"}],
+        "doi": None,
+        "author": "Knuth",
+        "title": "TeX",
+        "year": "1984",
+        "projectCount": 1,
+        "createdAt": NOW,
+        "updatedAt": NOW,
+    }
+    rec.on("GET", "/library/references", {"items": [ref], "total": 1, "nextCursor": None})
+    rec.on(
+        "GET", f"/library/references/{RID}", {**ref, "projects": [{"id": PID, "displayName": "p"}]}
+    )
+    rec.on("GET", "/library/export", httpx.Response(200, text="@book{knuth1984,\n}\n"))
+    rec.on(
+        "GET",
+        f"/projects/{PID}/library-file",
+        {
+            "path": "pliego.bib",
+            "state": "synced",
+            "stale": False,
+            "referenceCount": 1,
+            "loaded": True,
+            "rootTex": "main.tex",
+        },
+    )
+    client = make()
+    page = client.list_references(query="knuth", project_id=PID, limit=5)
+    assert page.items[0].citekey == "knuth1984" and page.items[0].project_count == 1
+    params = rec.calls("GET", "/library/references")[0].url.params
+    assert params["query"] == "knuth" and params["projectId"] == PID and params["limit"] == "5"
+    assert client.get_reference(RID).projects[0].display_name == "p"
+    assert client.export_library(reference_ids=[RID, PID]).startswith("@book{knuth1984")
+    assert rec.calls("GET", "/library/export")[0].url.params["ids"] == f"{RID},{PID}"
+    assert client.get_library_file(PID).state == "synced"
+
+
 def test_workspace_filters_batches_and_projects_root(
     rec: Recorder, make: Callable[..., LatexwsClient]
 ) -> None:

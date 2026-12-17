@@ -34,7 +34,7 @@ latexws-mcp --project <id|name> [--allow-propose] [--allow-apply] [--allow-build
 
 | Capability | Flag | Tools |
 |---|---|---|
-| read (default) | none | `get_project`, `list_files`, `read_file`, `get_diagnostics`, `get_bibliography`, `get_build`, `get_build_logs`, `get_pdf_metadata` |
+| read (default) | none | `get_project`, `list_files`, `read_file`, `get_diagnostics`, `get_bibliography`, `search_library`, `get_build`, `get_build_logs`, `get_pdf_metadata` |
 | propose | `--allow-propose` | adds `propose_patch`, `get_proposal` |
 | apply | `--allow-apply` (needs `--allow-propose`) | adds `apply_patch` (approved proposals only) |
 | build | `--allow-build` | adds `start_build`, `cancel_build` (the project must also be trusted by a human) |

@@ -125,6 +125,43 @@ def get_bibliography(
     return ok(data, untrusted=["entries[]", "warnings[].message", "files[].path"])
 
 
+LIBRARY_USAGE_PAGES = 25  # 25 x 200 references: usage lookup bound for one search
+
+
+def search_library(
+    client: LatexwsClient,
+    pid: str,
+    query: str | None = None,
+    used_only: bool = False,
+    limit: int = 20,
+) -> Envelope:
+    """Search the global reference library (read-only). ``usedInProject`` tells whether the
+    bound project uses each reference; ``used_only`` keeps only those."""
+    page = client.list_references(query=query, project_id=pid if used_only else None, limit=limit)
+    used: set[str] = {r.id for r in page.items} if used_only else set()
+    cursor: str | None = None
+    for _ in range(0 if used_only else LIBRARY_USAGE_PAGES):
+        usage = client.list_references(query=query, project_id=pid, cursor=cursor, limit=200)
+        used.update(r.id for r in usage.items)
+        cursor = usage.next_cursor
+        if not cursor:
+            break
+    items = [
+        {
+            "citekey": r.citekey,
+            "type": r.entry_type,
+            "author": r.author,
+            "title": r.title,
+            "year": r.year,
+            "doi": r.doi,
+            "usedInProject": r.id in used,
+        }
+        for r in page.items
+    ]
+    data = {"total": page.total, "items": items}
+    return ok(data, untrusted=["items[]"], truncated=page.total > len(items))
+
+
 def get_build(client: LatexwsClient, pid: str, build_id: str) -> Envelope:
     return ok(dump(client.get_build(pid, build_id)), untrusted=["errorMessage"])
 

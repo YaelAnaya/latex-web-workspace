@@ -14,7 +14,7 @@ from latex_api.infrastructure.db.engine import create_sqlite_engine
 from latex_api.infrastructure.db.tables import metadata
 
 SCHEMA_SQL = REPO_ROOT / "docs" / "schema.sql"
-HEAD = "0004_single_workspace"
+HEAD = "0005_library"
 
 
 def _normalize(sql: str) -> str:
@@ -42,7 +42,7 @@ def test_upgrade_reproduces_reference_ddl(engine, tmp_path: Path) -> None:
     reference.executescript(SCHEMA_SQL.read_text())
     migrated = sqlite3.connect(tmp_path / "db.sqlite")
     expected = _master(reference)
-    assert len(expected) == 20  # 15 tables + 5 indexes (autoindexes excluded)
+    assert len(expected) == 25  # 18 tables + 7 indexes (autoindexes excluded)
     assert _master(migrated) == expected
     assert migrate.current_revision(engine) == migrate.head_revision() == HEAD
 
@@ -417,4 +417,64 @@ def test_0004_downgrade_relaxes_the_index_and_keeps_rows(engine) -> None:
         assert conn.exec_driver_sql("SELECT count(*) FROM workspace_project").scalar() == 3
         conn.exec_driver_sql("INSERT INTO workspace_project VALUES ('w-b', 'p3', 'now')")
     migrate.upgrade(engine)  # collapses again
+    assert migrate.current_revision(engine) == HEAD
+
+
+# -- 0005: reference library -----------------------------------------------------------------------
+
+
+def _seed_library(conn) -> None:  # noqa: ANN001 - SQLAlchemy connection
+    def sql(statement: str, *params: object) -> None:
+        conn.exec_driver_sql(statement, params)
+
+    sql("INSERT INTO project VALUES ('p1', 'p1', 'p1', 'p1', 0, ?, ?)", T, T)
+    sql(
+        "INSERT INTO reference(id, citekey, citekey_folded, entry_type, fields, created_at, "
+        "updated_at) VALUES ('r1', 'Knuth84', 'knuth84', 'book', '[[\"year\", \"1984\"]]', ?, ?)",
+        T,
+        T,
+    )
+    sql("INSERT INTO project_reference VALUES ('p1', 'r1', ?)", T)
+    sql("INSERT INTO project_library_file(project_id, generated_hash) VALUES ('p1', 'h')")
+
+
+def test_0005_library_tables_constraints_and_cascades(engine) -> None:
+    migrate.upgrade(engine)
+    with engine.begin() as conn:
+        _seed_library(conn)
+        assert (
+            conn.exec_driver_sql("SELECT path FROM project_library_file").scalar() == "pliego.bib"
+        )
+    for bad in (
+        # citekeys are unique ignoring case (folded column)
+        "INSERT INTO reference(id, citekey, citekey_folded, entry_type, fields, created_at, "
+        "updated_at) VALUES ('r2', 'KNUTH84', 'knuth84', 'book', '[]', 't', 't')",
+        # fields must be JSON
+        "INSERT INTO reference(id, citekey, citekey_folded, entry_type, fields, created_at, "
+        "updated_at) VALUES ('r3', 'x', 'x', 'book', 'not json', 't', 't')",
+        # usage needs an existing reference
+        "INSERT INTO project_reference VALUES ('p1', 'missing', 't')",
+    ):
+        with engine.connect() as conn, pytest.raises(Exception, match="UNIQUE|CHECK|FOREIGN"):
+            with conn.begin():
+                conn.exec_driver_sql(bad)
+    with engine.begin() as conn:
+        conn.exec_driver_sql("DELETE FROM reference WHERE id = 'r1'")
+        assert conn.exec_driver_sql("SELECT count(*) FROM project_reference").scalar() == 0
+        conn.exec_driver_sql("DELETE FROM project WHERE id = 'p1'")
+        assert conn.exec_driver_sql("SELECT count(*) FROM project_library_file").scalar() == 0
+
+
+def test_0005_downgrade_drops_the_library(engine) -> None:
+    migrate.upgrade(engine)
+    with engine.begin() as conn:
+        _seed_library(conn)
+    migrate.downgrade(engine, "0004_single_workspace")
+    with engine.connect() as conn:
+        names = set(
+            conn.exec_driver_sql("SELECT name FROM sqlite_master WHERE type='table'").scalars()
+        )
+        assert not names & {"reference", "project_reference", "project_library_file"}
+        assert conn.exec_driver_sql("SELECT count(*) FROM project").scalar() == 1
+    migrate.upgrade(engine)
     assert migrate.current_revision(engine) == HEAD

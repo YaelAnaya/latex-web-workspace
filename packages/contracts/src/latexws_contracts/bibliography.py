@@ -14,7 +14,8 @@ from pydantic import Field
 
 from ._base import CamelModel
 
-BibWarningKind = Literal["duplicate-key", "malformed", "unreadable"]
+BibWarningKind = Literal["duplicate-key", "malformed", "unreadable", "library-conflict"]
+BibSource = Literal["project", "library"]
 
 
 class BibRange(CamelModel):
@@ -29,6 +30,10 @@ class BibEntry(CamelModel):
     title: str | None = None
     year: str | None = None
     path: str = Field(description="Project-relative path of the ``.bib`` file")
+    source: BibSource = Field(
+        default="project",
+        description="``library`` for entries of the generated ``pliego.bib``, else ``project``",
+    )
     range: BibRange = Field(description="The whole entry, ``@`` to closing delimiter")
     key_range: BibRange
 
@@ -47,6 +52,7 @@ class BibWarning(CamelModel):
 
 class BibFile(CamelModel):
     path: str
+    source: BibSource = "project"
     entry_count: int
     disk_hash: str = Field(description="SHA-256 of the indexed bytes")
 
@@ -54,7 +60,11 @@ class BibFile(CamelModel):
 class BibliographyIndex(CamelModel):
     entries: list[BibEntry]
     warnings: list[BibWarning] = Field(
-        description="All project-wide warnings (not filtered by ``query``), capped at 500"
+        description=(
+            "All project-wide warnings (not filtered by ``query``), capped at 500. "
+            "``library-conflict``: a key defined both in a project ``.bib`` and in ``pliego.bib`` "
+            "(reported on the project file's entry)"
+        )
     )
     files: list[BibFile] = Field(description="Every ``.bib`` file that was indexed")
     total: int = Field(description="Entries matching ``query`` across all pages")

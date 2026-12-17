@@ -1,6 +1,6 @@
 # Backend Schema · v0.2.0
 
-Versioned REST contract and WebSocket events, Pydantic models, reference DDL [schema.sql](schema.sql) (head, after migration `0004_single_workspace`; `0002_local_access` is described in [ADR-0006](adr/ADR-0006-local-no-auth.md), workspaces in [ADR-0007](adr/ADR-0007-projects-workspaces-library.md)). Alembic migrations and SQLAlchemy 2 repositories to be implemented. Do not expose the DB to CLI/MCP/worker.
+Versioned REST contract and WebSocket events, Pydantic models, reference DDL [schema.sql](schema.sql) (head, after migration `0005_library`; `0002_local_access` is described in [ADR-0006](adr/ADR-0006-local-no-auth.md), workspaces in [ADR-0007](adr/ADR-0007-projects-workspaces-library.md)). Alembic migrations and SQLAlchemy 2 repositories to be implemented. Do not expose the DB to CLI/MCP/worker.
 
 ## 1. Data model
 
@@ -19,6 +19,9 @@ erDiagram
   WORKSPACE ||--o{ WORKSPACE_PROJECT : groups
   PROJECT ||--o| WORKSPACE_PROJECT : "belongs to at most one"
   PROJECT ||--o| PROJECT_LIFECYCLE : "archived / trashed"
+  REFERENCE ||--o{ PROJECT_REFERENCE : "used by"
+  PROJECT ||--o{ PROJECT_REFERENCE : uses
+  PROJECT ||--o| PROJECT_LIBRARY_FILE : "owns pliego.bib"
 ```
 
 | Entity | Responsibility / constraints |
@@ -36,6 +39,9 @@ erDiagram
 | workspace | UUID, name (1..80 characters after trimming, unique ignoring case), timestamps. A named group of projects; deleting it leaves its projects registered with no workspace |
 | workspace_project | `(workspace_id, project_id)` link with `added_at`; `UNIQUE(project_id)` (a project is in at most one workspace); both foreign keys cascade |
 | project_lifecycle | optional `archived_at` / `trashed_at` per project; no row means active. Archive and trash keep the workspace membership |
+| reference | One entry of the global reference library: UUID, `citekey` (1..200 chars), `citekey_folded` (NFC + casefold, UNIQUE: keys are unique ignoring case), `entry_type` (lowercase), `fields` (JSON `[[name, rawValue], …]` in source order, raw values with delimiters, `#` and macros kept; ≤ 100 fields, each ≤ 20 000 chars), `doi` (normalised: lowercase, no `https://(dx.)doi.org/` or `doi:` prefix; indexed), derived plain `author`/`title`/`year` for search, timestamps |
+| project_reference | `(project_id, reference_id)` explicit usage with `added_at`; both foreign keys cascade |
+| project_library_file | ownership record of the generated `pliego.bib`: `path` (default `pliego.bib`), `generated_hash` (SHA-256 of Pliego's last successful write), `generated_at`; cascades with the project |
 | audit_event | action, outcome, `client_kind`, `client_label` (self-declared, not an identity), project, request ID, metadata without secrets |
 
 SQLite local volume, WAL, foreign_keys=ON per connection, busy_timeout=5000, single writer/short operations; timestamps UTC RFC3339, UUID text, SHA256 hex. SQLAlchemy session per use case, avoid external I/O inside a transaction; filesystem/DB state reconciled. Migrations and backup with SQLite backup API, do not copy the active DB without WAL. Do not store data in the container's ephemeral layer. The .tex/.bib/assets files and Git remain on the filesystem. Patch approval requires verifying `status=pending`, an approver client key different from the proposer's and not declared `mcp`, digest/hash, TTL; apply CAS transition to `applying`, persist the expected result hash before rename, reconcile on restart against disk hash, mark interrupted if ambiguous. Do not automatically re-run changes after a crash. Audit retention configurable at 30 days, expired proposals purge patch content per policy. Quotas, cleanup and artifact pin in TRD.
@@ -43,6 +49,8 @@ SQLite local volume, WAL, foreign_keys=ON per connection, busy_timeout=5000, sin
 Migration `0002_local_access` (down revision `0001_initial`): drops `browser_login_code` and `principal`; renames `build.principal_id` to `client_id`; drops `editor_lease.principal_id`; `patch_proposal.proposer_id` becomes `client_id` plus `client_kind` and `client_label`, and `approved_by` becomes `approved_by_kind` and `approved_by_label`; `audit_event.principal_id` becomes `client_kind` and `client_label`. Data is preserved: kind and label are copied from the old principal and kind `browser` maps to `web`.
 
 Migration `0004_single_workspace` (down revision `0003_workspaces`): collapses multi-memberships keeping, per project, the membership with the earliest `added_at` (ties: lowest `workspace_id`) and makes `idx_workspace_project_project` UNIQUE. Downgrade only relaxes the index (collapsed rows are not restored).
+
+Migration `0005_library` (down revision `0004_single_workspace`): creates `reference` (+ `idx_reference_doi`), `project_reference` (+ `idx_project_reference_reference`) and `project_library_file` ([ADR-0007](adr/ADR-0007-projects-workspaces-library.md) §3). Downgrade drops them (the library is lost). Connections register the deterministic SQL function `lws_fold(text)` (NFC + casefold) used by library search.
 
 ## 2. API conventions
 
@@ -85,7 +93,21 @@ In tables, `P` = `/api/v1/projects/{projectId}`; `A` = `/api/v1`. Permission voc
 | GET P/artifacts/latest | latest good + stale | local |
 | GET P/artifacts/{id}/pdf | Range/206, ETag, optional download | local |
 | POST P/artifacts/{id}/sync | forward/inverse + hash → locations/boxes | local |
-| GET P/bibliography | entries and warnings | local |
+| GET P/bibliography | entries and warnings; entries/files of the generated `pliego.bib` carry `source: "library"` (others `"project"`), and a key defined both there and in a project `.bib` gives one `library-conflict` warning on the project file's entry (instead of `duplicate-key`) | local |
+| GET A/library/references | `query` (case-insensitive AND of terms over citekey/author/title/year/type/doi), `projectId` (only references that project uses; unknown → 404 `PROJECT_NOT_FOUND`), cursor, limit 1..200 → `{items: Reference[], total, nextCursor}` sorted by citekey; `Reference` = id, citekey, entryType, fields `[{name, value}]` (raw values), doi, author, title, year, projectCount, createdAt, updatedAt | local |
+| POST A/library/references | `{bibtex}` with exactly one entry → 201 Reference; 422 `REFERENCE_BIBTEX_INVALID` (malformed, zero or several entries), 422 `REFERENCE_INVALID` (limits), 409 `REFERENCE_CITEKEY_TAKEN` (key exists ignoring case; `existingId` in the problem), 413 `LIBRARY_IMPORT_TOO_LARGE` (> 5 MiB) | human (not mcp) |
+| GET A/library/references/{referenceId} | Reference + `projects: [{id, displayName}]` using it; 404 `REFERENCE_NOT_FOUND` | local |
+| PUT A/library/references/{referenceId} | `{bibtex}` (one entry) replaces type, key and fields; the citekey may change when free (409 `REFERENCE_CITEKEY_TAKEN`); regenerates `pliego.bib` of every project using it | human (not mcp) |
+| DELETE A/library/references/{referenceId} | 204; removes its usages and regenerates the affected projects | human (not mcp) |
+| POST A/library/references/batch/usage | `{referenceIds: string[1..500 unique], projectId, used}` → `{items: Reference[]}` in request order; all or nothing (404 `PROJECT_NOT_FOUND` / `REFERENCE_NOT_FOUND`, 422 `BATCH_SIZE_INVALID` / `BATCH_DUPLICATE_IDS` / `ID_INVALID`); regenerates the project | human (not mcp) |
+| POST A/library/import/preview | `{bibtex}` (≤ 5 MiB UTF-8, ≤ 5000 entries, else 413 `LIBRARY_IMPORT_TOO_LARGE`) → `{items: [{citekey, entryType, title, status: new\|identical\|conflict, existingId?, reason?: citekey\|doi}], warnings: [{kind: malformed\|invalid\|duplicate-key, message, line?, key?, reason?}]}`; writes nothing | local |
+| POST A/library/import | `{bibtex, resolutions: {[citekey]: "skip"\|"replace"}}` → `{created, replaced, skipped}`; one transaction; identical entries, duplicates inside the payload and entries over the limits are skipped; conflicts are skipped unless resolved with `replace` (overwrites `existingId`); affected projects regenerated after commit | human (not mcp) |
+| GET A/library/export | `projectId?`, `ids?` (comma-separated, unknown ignored; 422 `ID_INVALID`) → `text/x-bibtex` sorted by citekey (whole library without filters) | local |
+| GET P/references | same query and shape as `GET A/library/references` filtered to the project | local |
+| PUT/DELETE P/references/{referenceId} | use / stop using (idempotent) → Reference; regenerates `pliego.bib` | human (not mcp) |
+| GET P/library-file | `{path, state: absent\|synced\|modified\|missing\|unavailable, stale, referenceCount, loaded, rootTex}`; `loaded` = the root `.tex` has `\addbibresource{pliego.bib}` or a `\bibliography{…}` listing `pliego` (commented lines ignored); `stale` = Pliego's file but older than the library | local |
+| POST P/library-file/restore | overwrite with the generated version → library-file status; 409 `PROJECT_TRASHED`, 503 `PROJECT_ROOT_UNAVAILABLE` | human (not mcp) |
+| POST P/library-file/adopt-edits | parse the on-disk file: each entry updates the library reference with its citekey (or creates it) and is used by the project; used references missing from the file stop being used; then regenerate → `{created[], updated[], unchanged, removed[], file}`; 404 `LIBRARY_FILE_NOT_FOUND`, 422 `LIBRARY_FILE_UNREADABLE` / `REFERENCE_INVALID`, 409 `PROJECT_TRASHED` | human (not mcp) |
 | GET P/git/status, /git/diff, /git/log | path/staged filters | local + trust |
 | POST P/git/init, /git/stage, /git/unstage, /git/commit | base state and typed args | human (not mcp) + trust |
 | GET/POST P/proposals | list / path, baseHash, unified diff → proposal; clients declaring `mcp` see only their own | local |
@@ -98,6 +120,8 @@ In tables, `P` = `/api/v1/projects/{projectId}`; `A` = `/api/v1`. Permission voc
 | WS P/lsp | allowlisted methods and versions; allowed `Origin` required, global cap 16 (close 4429), trust | web (Origin required) + trust |
 
 Removed with ADR-0006: `/auth/*` (bootstrap, browser codes, session) and `/tokens*`.
+
+**Generated `pliego.bib`.** Written at the project root after every change of the project's usage or of a reference it uses: a two-line `%` header ("Generated by Pliego … Do not edit") then the used references sorted by citekey (`@type{key,\n  name = value,\n}`, raw values verbatim). Created on first usage; when usage drops to zero a file Pliego owns becomes header-only (never deleted). Before writing, the on-disk SHA-256 must equal `generated_hash` (or the file be absent, or already equal the new content); otherwise it is left alone (`modified`) until restore/adopt-edits. Writes hold the project lock, use the atomic symlink-safe write and publish `file.created`/`document.changed` (origin of the caller) like any other write; trashed projects and unavailable roots are skipped (`unavailable`). Untrusted projects are written like document saves (trust gates TeX, LSP and Git only). Library writes are audited as `library.reference.create|update|delete`, `library.import`, `library.usage.add|remove` (with the project), `library.file.restore` and `library.file.adopt_edits`; usage changes also publish `project.changed` with `change: "library"`.
 
 Text file create uses PUT with `If-None-Match`; POST files restricted to new directories/assets, no overwrite. `GET /projects` returns all registered projects to any client (each carries `workspaceId`, nullable: the one workspace it belongs to); the MCP adapter itself is bound to one project with `--project`. `build` validates configured root and engine, not free paths or shell arguments. The bibliography parser for the active buffer may run in the frontend; the API indexes saved disk content.
 
@@ -127,7 +151,7 @@ Inverse requires validating current hash and dirty state of the target before ju
 {"schemaVersion":1,"epoch":"boot-uuid","seq":42,"projectId":"project-uuid","type":"document.changed","data":{"path":"main.tex","diskHash":"sha256","origin":"mcp"}}
 ```
 
-Types: `document.changed`, `file.created`, `file.deleted`, `file.renamed`, `build.status`, `build.log_available`, `artifact.ready`, `diagnostics.updated`, `lsp.status`, `proposal.changed`, `lease.changed`, `git.changed`, `project.changed`. Stream sequence per project. Ring replay max 1000 per project; `resume` epoch/lastSeq → replay or `resync_required`; GET state to recover. Allowed `Origin` required on the WebSocket handshake (no cookies, no tokens); the event stream is not available to clients without an Origin (CLI/MCP poll REST). Event `origin`: `ui` for web, `cli`, `mcp` by declared client kind. Messages limited and heartbeat. Events are not authority for metadata; refetch/invalidate.
+Types: `document.changed`, `file.created`, `file.deleted`, `file.renamed`, `build.status`, `build.log_available`, `artifact.ready`, `diagnostics.updated`, `lsp.status`, `proposal.changed`, `lease.changed`, `git.changed`, `project.changed` (`change`: created, registered, settings, trust, unregistered, lifecycle, workspaces, library). Stream sequence per project. Ring replay max 1000 per project; `resume` epoch/lastSeq → replay or `resync_required`; GET state to recover. Allowed `Origin` required on the WebSocket handshake (no cookies, no tokens); the event stream is not available to clients without an Origin (CLI/MCP poll REST). Event `origin`: `ui` for web, `cli`, `mcp` by declared client kind. Messages limited and heartbeat. Events are not authority for metadata; refetch/invalidate.
 
 LSP WS envelope `requestId`, `method`, `path`, `version`, `params`; server `requestId`, `result/error`, `version`. Allowlist `open`, `change`, `close`, `save`, `complete`, `resolve`, `hover`, `definition`, `references`, `symbols`, `cancel`; map to LSP internally. `resolve` (`completionItem/resolve`) fills `documentation`/`detail` of one completion item, for example citation details: request `{requestId, method:"resolve", path, version, params:{item:{label, data}}}`, where `data` is the opaque string the server put on an item of an earlier `complete` result. The result is one completion item (same DTO as `complete` items, `data` echoed), sanitized like hover (HTML stripped, links and images flattened, size capped). `complete` items carry `data` (`"<requestId>:<n>"`, an index into a bounded per-session LRU cache of the raw TexLab items, 2048 entries; TexLab's own `data` is never sent to the client). Unknown, expired or other-document `data` gives `error.code = "RESOLVE_UNAVAILABLE"`; an older document `version` gives `stale: true`. The status message lists `resolve` in `methods` only when TexLab advertises `completionProvider.resolveProvider`. Do not send arbitrary JSON-RPC or execution. JSON Schema tests, TS codegen and OpenAPI review in CI.
 

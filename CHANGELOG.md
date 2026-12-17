@@ -8,6 +8,29 @@ Personal, non-commercial project. The only supported target is Chrome on macOS (
 
 ## [Unreleased]
 
+### Added (backend: reference library, ADR-0007 phase 2)
+
+- **Reference library API.** `GET/POST /library/references`, `GET/PUT/DELETE
+  /library/references/{id}` (create and replace take one BibTeX entry; citekeys are unique
+  ignoring case, 409 `REFERENCE_CITEKEY_TAKEN`), search over citekey/author/title/year/type/DOI
+  with cursor paging and `projectId` filter, `POST /library/import/preview` and
+  `POST /library/import` (de-duplication by citekey and normalised DOI, per-citekey
+  `skip`/`replace`, all or nothing, up to 5 MiB / 5000 entries), `GET /library/export`
+  (`text/x-bibtex`, sorted by citekey). Writes are human-only and audited.
+- **Explicit usage.** `GET /projects/{id}/references`, `PUT/DELETE
+  /projects/{id}/references/{referenceId}` and `POST /library/references/batch/usage`.
+- **Generated `pliego.bib`.** Each project that uses references gets `pliego.bib` at its root,
+  regenerated after every usage or reference change. Pliego never overwrites a copy changed on
+  disk: `GET /projects/{id}/library-file` reports `absent|synced|modified|missing|unavailable`
+  (plus `stale` and whether the root `.tex` loads it), and
+  `POST …/library-file/restore|adopt-edits` resolve a modified file.
+- `GET /projects/{id}/bibliography` marks entries of `pliego.bib` with `source: "library"` and
+  reports keys defined both there and in a project `.bib` as `library-conflict`.
+- BibTeX serializer (round-trips the tolerant parser's raw values); migration `0005_library`;
+  `project.changed` events with `change: "library"`.
+- MCP: read-only `search_library` tool (`usedInProject` for the bound project); Python client:
+  `list_references`, `get_reference`, `export_library`, `get_library_file`.
+
 ### Changed (backend: projects and workspaces, ADR-0007)
 
 - **A project belongs to at most one workspace.** `Project.workspaceIds` is now `workspaceId`

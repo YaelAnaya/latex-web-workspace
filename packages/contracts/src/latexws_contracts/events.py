@@ -45,7 +45,14 @@ class EventEnvelope(CamelModel):
 
 
 ProjectChange = Literal[
-    "created", "registered", "settings", "trust", "unregistered", "lifecycle", "workspaces"
+    "created",
+    "registered",
+    "settings",
+    "trust",
+    "unregistered",
+    "lifecycle",
+    "workspaces",
+    "library",
 ]
 
 

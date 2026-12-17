@@ -77,6 +77,35 @@ existing multi-memberships, keeping the oldest membership of each project.
   `.bib` and in `pliego.bib` is reported as a conflict in the editor's reference panel.
 - **Agents.** MCP gets a read-only `search_library` tool; writes stay human-only (`require_human`).
 
+### Phase 2 notes (library backend)
+
+Decisions taken while implementing §3 beyond what it states:
+
+- **Storage.** No separate `raw` column: `reference.fields` keeps every value raw (delimiters,
+  `#`, macros) and the serializer reproduces the entry (`@type{key,\n  name = value,\n}`).
+  Search folds case and Unicode normalisation with a SQL function (`lws_fold`).
+- **Import.** "Identical" = exact citekey and the same type and fields, ignoring field order and
+  runs of whitespace. Entries over the limits are reported as `invalid` warnings (not items) and
+  counted as skipped. A key or DOI repeated inside the payload is a `conflict` without
+  `existingId` and is always skipped. `replace` acts once per existing reference; on a DOI
+  conflict it overwrites that reference, so its citekey becomes the imported one.
+- **Create/replace** refuse any malformed text (422), not only a wrong entry count.
+- **Generated file.** A file Pliego generated and the user deleted is re-created on the next
+  change while the project uses references (never when usage is zero). A file without an
+  ownership record whose bytes already equal the generated content is adopted. The status adds
+  `stale` (Pliego's file, but older than the library, e.g. after a regeneration skipped while the
+  root was unavailable). Untrusted projects are written, as document saves are (trust gates TeX,
+  LSP and Git). Unsaved editor buffers are not consulted: the write emits the usual
+  `document.changed` and the editor's conflict flow handles a dirty tab. Events carry the
+  caller's origin; usage changes also publish `project.changed` (`change: "library"`).
+- **Adopt edits** is all or nothing: an entry over the limits gives 422 `REFERENCE_INVALID`; a key
+  repeated in the file keeps its first entry; trashed projects give 409 `PROJECT_TRASHED`.
+- **Bibliography index.** For a key in both `pliego.bib` and a project `.bib`, `library-conflict`
+  replaces the `duplicate-key` warning of that pair; `files[]` also carries `source`.
+- **MCP.** The adapter is bound to one project and no tool takes a project argument, so
+  `search_library` has no `project_id`: every item reports `usedInProject` for the bound project
+  and `used_only` filters to those.
+
 ## Consequences
 
 - Breaking contract changes (`workspaceIds` → `workspaceId`, renamed root-directory route and

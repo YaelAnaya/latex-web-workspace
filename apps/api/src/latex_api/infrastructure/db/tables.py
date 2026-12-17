@@ -62,6 +62,41 @@ project_lifecycle = Table(
     Column("trashed_at", Text),
 )
 
+# --- reference library (0005) ------------------------------------------------------------
+
+reference = Table(
+    "reference",
+    metadata,
+    Column("id", Text, primary_key=True),
+    Column("citekey", Text, nullable=False),
+    Column("citekey_folded", Text, nullable=False),  # UNIQUE
+    Column("entry_type", Text, nullable=False),
+    Column("fields", Text, nullable=False),  # JSON [[name, rawValue], …]
+    Column("doi", Text),
+    Column("title", Text),
+    Column("author", Text),
+    Column("year", Text),
+    Column("created_at", Text, nullable=False),
+    Column("updated_at", Text, nullable=False),
+)
+
+project_reference = Table(
+    "project_reference",
+    metadata,
+    Column("project_id", Text, primary_key=True),
+    Column("reference_id", Text, primary_key=True),
+    Column("added_at", Text, nullable=False),
+)
+
+project_library_file = Table(
+    "project_library_file",
+    metadata,
+    Column("project_id", Text, primary_key=True),
+    Column("path", Text, nullable=False),
+    Column("generated_hash", Text),
+    Column("generated_at", Text),
+)
+
 app_setting = Table(
     "app_setting",
     metadata,

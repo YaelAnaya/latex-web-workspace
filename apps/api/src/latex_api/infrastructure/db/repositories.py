@@ -23,6 +23,7 @@ from latex_api.domain.workspaces import Workspace
 from . import tables as t
 from .build_repository import SqlBuildRepository
 from .editor_repositories import SqlDraftRepository, SqlLeaseRepository, SqlSessionRepository
+from .library_repository import SqlLibraryRepository
 from .patch_repository import SqlActivityRepository, SqlProposalRepository
 from .timefmt import from_db, to_db
 
@@ -330,6 +331,7 @@ class SqlUnitOfWork:
     sessions: SqlSessionRepository
     proposals: SqlProposalRepository
     activity: SqlActivityRepository
+    library: SqlLibraryRepository
 
     def __init__(self, engine: Engine, *, write: bool) -> None:
         self._engine = engine
@@ -352,6 +354,7 @@ class SqlUnitOfWork:
         self.sessions = SqlSessionRepository(conn)
         self.proposals = SqlProposalRepository(conn)
         self.activity = SqlActivityRepository(conn)
+        self.library = SqlLibraryRepository(conn)
         return self
 
     def commit(self) -> None:

@@ -7,6 +7,7 @@
 - ``latexws_contracts.builds``: builds, logs, diagnostics, artifacts and SyncTeX DTOs.
 - ``latexws_contracts.files``: files, documents, editor lease, drafts, session + file events.
 - ``latexws_contracts.git``: local Git status/diff/log/init/stage/unstage/commit.
+- ``latexws_contracts.library``: reference library, import/export, usage and ``pliego.bib``.
 - ``latexws_contracts.lsp``: ``WS …/lsp`` domain RPC + JSON Schema export (``lsp_json_schema``).
 - ``latexws_contracts.proposals``: patch proposals (propose/approve/apply), activity feed.
 """
@@ -15,4 +16,5 @@ from . import bibliography as bibliography
 from . import builds as builds
 from . import files as files
 from . import git as git
+from . import library as library
 from . import proposals as proposals

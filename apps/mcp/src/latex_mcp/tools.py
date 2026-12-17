@@ -8,7 +8,7 @@ project argument. Tools that were not allowed are **not registered at all**: the
 capability            tools
 ====================  ==================================================================
 (default, read-only)  get_project, list_files, read_file, get_diagnostics, get_bibliography,
-                      get_build, get_build_logs, get_pdf_metadata
+                      search_library, get_build, get_build_logs, get_pdf_metadata
 ``--allow-propose``   propose_patch, get_proposal
 ``--allow-apply``     apply_patch (needs ``--allow-propose``)
 ``--allow-build``     start_build, cancel_build
@@ -16,7 +16,8 @@ capability            tools
 ====================  ==================================================================
 
 There is intentionally no tool, under any flag combination, for: command execution, direct file
-writes, arbitrary fetch, Git commit/stage, trust changes, or proposal approval/rejection (see
+writes, arbitrary fetch, Git commit/stage, trust changes, reference library writes (create, edit,
+import, use in a project: human-only in the API), or proposal approval/rejection (see
 :data:`FORBIDDEN_TOOL_RE`, checked at registration time). Approval is a human act in the web UI
 or with ``latexws proposal approve``.
 
@@ -77,6 +78,7 @@ READ_TOOLS = (
     "read_file",
     "get_diagnostics",
     "get_bibliography",
+    "search_library",
     "get_build",
     "get_build_logs",
     "get_pdf_metadata",
@@ -123,6 +125,7 @@ ANNOTATIONS: dict[str, ToolAnnotations] = {
     "read_file": READ,
     "get_diagnostics": READ,
     "get_bibliography": READ,
+    "search_library": READ,
     "get_build": READ,
     "get_build_logs": READ,
     "get_pdf_metadata": READ,
@@ -223,6 +226,22 @@ def register_tools(server: LatexMcpServer, access: Access) -> None:
     ) -> Annotated[CallToolResult, Envelope]:
         return await run(lambda c, p: ops.get_bibliography(c, p, query, cursor, limit))
 
+    @tool(
+        "search_library",
+        "Search the user's global reference library (citekey, type, author, title, year, DOI). "
+        "usedInProject tells whether this project uses each reference (its generated "
+        "pliego.bib); used_only keeps only those. Read-only: the library is changed by the user "
+        "in the web UI." + _UNTRUSTED,
+    )
+    async def search_library(
+        query: Annotated[
+            str | None, Field(max_length=200, description="Case-insensitive AND of terms")
+        ] = None,
+        used_only: Annotated[bool, Field(description="Only references this project uses")] = False,
+        limit: Annotated[int, Field(strict=True, ge=1, le=50)] = 20,
+    ) -> Annotated[CallToolResult, Envelope]:
+        return await run(lambda c, p: ops.search_library(c, p, query, used_only, limit))
+
     @tool("get_build", "Status and outcome of a build.")
     async def get_build(build_id: BuildId) -> Annotated[CallToolResult, Envelope]:
         return await run(lambda c, p: ops.get_build(c, p, build_id))
@@ -316,7 +335,8 @@ def register_tools(server: LatexMcpServer, access: Access) -> None:
 
     # keep references so linters do not flag the decorated functions as unused
     _ = (
-        get_project, list_files, read_file, get_diagnostics, get_bibliography, get_build,
+        get_project, list_files, read_file, get_diagnostics, get_bibliography, search_library,
+        get_build,
         get_build_logs, get_pdf_metadata, propose_patch, get_proposal, apply_patch,
         start_build, cancel_build, get_git_status,
     )  # fmt: skip

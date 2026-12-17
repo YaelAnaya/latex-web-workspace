@@ -9,6 +9,7 @@ from typing import Any, Protocol, Self
 
 from .builds import BuildRepository
 from .editor import DraftRepository, LeaseRepository, SessionRepository
+from .library import LibraryRepository
 from .projects import Project, ProjectSettings, ProjectStatus
 from .proposals import ActivityRepository, ProposalRepository
 from .workspaces import Workspace
@@ -82,6 +83,7 @@ class UnitOfWork(Protocol):
     sessions: SessionRepository
     proposals: ProposalRepository
     activity: ActivityRepository
+    library: LibraryRepository
 
     def __enter__(self) -> Self: ...
     def __exit__(self, *exc: object) -> None: ...

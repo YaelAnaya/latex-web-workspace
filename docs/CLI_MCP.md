@@ -51,6 +51,7 @@ Launch: `latexws-mcp --project <id|name> [--allow-propose] [--allow-apply] [--al
 | `read_file` | path | default, text/baseHash |
 | `get_diagnostics` | build_id?, path? | default |
 | `get_bibliography` | query?, cursor? | default |
+| `search_library` | query?, used_only?, limit? (≤ 50) | default, read-only search of the global reference library; `usedInProject` per item for the bound project |
 | `get_build` | build_id | default |
 | `get_build_logs` | build_id, offset, limit | default, bounded |
 | `get_pdf_metadata` | artifact_id? | default, no raw large PDF |

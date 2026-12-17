@@ -22,6 +22,7 @@ from typing import TYPE_CHECKING
 
 from latex_api.domain.errors import InvalidInput, PayloadTooLarge
 from latex_api.domain.files import FileKind, ProjectFilesystem, natural_key, sha256_hex
+from latex_api.domain.library import LIBRARY_FILE
 from latex_api.domain.ports import UnitOfWorkFactory
 
 from .context import CallContext
@@ -65,6 +66,7 @@ class IndexedEntry:
     path: str
     range: Span
     key_range: Span
+    source: str = "project"  # "library" for the generated pliego.bib
 
 
 @dataclass(frozen=True, slots=True)
@@ -83,6 +85,7 @@ class IndexedFile:
     path: str
     entry_count: int
     disk_hash: str
+    source: str = "project"
 
 
 @dataclass(frozen=True, slots=True)
@@ -228,13 +231,16 @@ class BibliographyService:
         limit = max(1, min(limit, MAX_PAGE))
         with self._uow() as uow:
             root = load_project(uow, project_id).root_relative_path
+            record = uow.library.file_record(project_id)
+        library_path = record.path if record is not None else LIBRARY_FILE
 
         entries: list[IndexedEntry] = []
         warnings: list[IndexWarning] = []
         files: list[IndexedFile] = []
         for path in self._bib_paths(root):
             info, result, problem = self._index_file(root, path)
-            files.append(info)
+            source = "library" if path == library_path else "project"
+            files.append(IndexedFile(info.path, info.entry_count, info.disk_hash, source))
             if problem is not None:
                 warnings.append(problem)
             if result is None:
@@ -251,6 +257,7 @@ class BibliographyService:
                         path=path,
                         range=e.range,
                         key_range=e.key_range,
+                        source=source,
                     )
                 )
         warnings.extend(self._duplicate_warnings(entries))
@@ -280,12 +287,26 @@ class BibliographyService:
     @staticmethod
     def _duplicate_warnings(entries: list[IndexedEntry]) -> list[IndexWarning]:
         """Entries arrive in (path, source) order; every later occurrence of a key (case
-        insensitive, as BibTeX does) is reported against the first one."""
+        insensitive, as BibTeX does) is reported against the first one. A key defined both in
+        the generated ``pliego.bib`` and in a project ``.bib`` is a ``library-conflict``,
+        reported on the project file's entry."""
         first: dict[str, IndexedEntry] = {}
         out: list[IndexWarning] = []
         for e in entries:
             original = first.setdefault(e.key.casefold(), e)
             if original is e:
+                continue
+            if original.source != e.source:
+                ours, library = (e, original) if e.source == "project" else (original, e)
+                out.append(
+                    IndexWarning(
+                        "library-conflict",
+                        f"Key '{ours.key}' is also defined by the library in {library.path}",
+                        ours.path,
+                        range=ours.key_range,
+                        key=ours.key,
+                    )
+                )
                 continue
             where = original.path if original.path != e.path else "the same file"
             out.append(
