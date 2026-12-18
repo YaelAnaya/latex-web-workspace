@@ -121,6 +121,9 @@ export const es = {
       more: 'Más acciones',
     },
     editorToolbar: {
+      outline: 'Esquema',
+      breadcrumb: 'Ubicación en el documento',
+      preamble: 'Preámbulo',
       label: 'Herramientas del editor',
       undo: 'Deshacer',
       redo: 'Rehacer',
@@ -485,6 +488,13 @@ export const es = {
       saveUnavailable: 'Guardar estará disponible cuando se integre la API de documentos.',
       saved: 'Guardado',
       mixedEol: 'El archivo mezcla finales de línea; guardar los unificará.',
+      stickySection: 'Ir a la sección {{title}}',
+    },
+    commandDocs: {
+      optional: 'opcional',
+      more: 'Ejemplo y argumentos',
+      less: 'Menos',
+      show: 'Mostrar documentación',
     },
     pdf: {
       title: 'PDF',

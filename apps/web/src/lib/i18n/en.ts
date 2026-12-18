@@ -119,6 +119,9 @@ export const en: Catalog = {
       more: 'More actions',
     },
     editorToolbar: {
+      outline: 'Outline',
+      breadcrumb: 'Location in document',
+      preamble: 'Preamble',
       label: 'Editor tools',
       undo: 'Undo',
       redo: 'Redo',
@@ -483,6 +486,13 @@ export const en: Catalog = {
       saveUnavailable: 'Saving will be available once the documents API is integrated.',
       saved: 'Saved',
       mixedEol: 'This file mixes line endings; saving will unify them.',
+      stickySection: 'Go to section {{title}}',
+    },
+    commandDocs: {
+      optional: 'optional',
+      more: 'Example and arguments',
+      less: 'Less',
+      show: 'Show documentation',
     },
     pdf: {
       title: 'PDF',

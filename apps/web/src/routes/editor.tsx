@@ -169,7 +169,13 @@ function Workspace({ project }: { project: Project }) {
       setCompactSidebarOpen(true);
     } else useLayoutStore.setState({ activity: next, sidebarVisible: true });
   };
-  const editorTools = { canEdit: builders.canInsert, onEquation: openEquationBuilder, onTable: openTableBuilder, onCite: () => showActivity(ACTIVITIES.BIBLIOGRAPHY) };
+  const editorTools = {
+    canEdit: builders.canInsert,
+    onEquation: openEquationBuilder,
+    onTable: openTableBuilder,
+    onCite: () => showActivity(ACTIVITIES.BIBLIOGRAPHY),
+    outline: { open: sidebarOpen && activity === ACTIVITIES.OUTLINE, toggle: () => onSelectActivity(ACTIVITIES.OUTLINE) },
+  };
 
   // ⌃1–⌃4: layout presets (Escribir, Enfoque, Depurar, Leer).
   useEffect(() => {
