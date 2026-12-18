@@ -15,6 +15,13 @@ export const queryKeys = {
     all: () => ['workspaces'] as const,
     detail: (workspaceId: string) => ['workspaces', workspaceId] as const,
   },
+  /** Reference library (ADR-0007 §3). Every library write invalidates `all()`. */
+  library: {
+    all: () => ['library'] as const,
+    list: () => ['library', 'list'] as const,
+    search: (query: string) => ['library', 'search', query] as const,
+    detail: (referenceId: string) => ['library', 'detail', referenceId] as const,
+  },
   /** Folders of the projects root (register-folder picker). */
   directoriesAll: () => ['projects-root', 'directories'] as const,
   directories: (parent: string) => ['projects-root', 'directories', parent] as const,
@@ -28,6 +35,10 @@ export const queryKeys = {
     latestArtifact: () => ['projects', projectId, 'artifacts', 'latest'] as const,
     diagnostics: (source: string) => ['projects', projectId, 'diagnostics', source] as const,
     bibliography: () => ['projects', projectId, 'bibliography'] as const,
+    /** Library references this project uses. */
+    references: () => ['projects', projectId, 'references'] as const,
+    /** State of the generated `pliego.bib`. */
+    libraryFile: () => ['projects', projectId, 'library-file'] as const,
     git: () => ['projects', projectId, 'git'] as const,
     gitStatus: () => ['projects', projectId, 'git', 'status'] as const,
     gitDiff: (path: string, staged: boolean) => ['projects', projectId, 'git', 'diff', path, staged] as const,

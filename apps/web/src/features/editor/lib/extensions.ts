@@ -1,4 +1,4 @@
-import { closeBrackets, closeBracketsKeymap, completionKeymap } from '@codemirror/autocomplete';
+import { closeBrackets, closeBracketsKeymap, completionKeymap, type CompletionSource } from '@codemirror/autocomplete';
 import { defaultKeymap, history, historyKeymap, indentWithTab } from '@codemirror/commands';
 import { bracketMatching, foldGutter, foldKeymap, indentOnInput, indentUnit } from '@codemirror/language';
 import { lintGutter, lintKeymap } from '@codemirror/lint';
@@ -55,6 +55,8 @@ export interface EditorExtensionOptions {
   label: string;
   /** Location history (Alt+Left/Right; Ctrl+- / Ctrl+Shift+- on macOS, where Alt+Arrow moves by word). */
   navigation?: { back: () => void; forward: () => void };
+  /** Completion sources next to the LSP's (e.g. library references inside `\cite{}`). */
+  completions?: readonly CompletionSource[];
 }
 
 const runAndHandle = (fn: () => void) => () => {
@@ -96,7 +98,7 @@ export function createEditorExtensions(options: EditorExtensionOptions): Extensi
     languageExtension(options.languageId),
     editorHighlighting,
     editorTheme,
-    lspExtensions(options.lsp),
+    lspExtensions(options.lsp, options.completions),
     ...(options.navigation
       ? [
           keymap.of([

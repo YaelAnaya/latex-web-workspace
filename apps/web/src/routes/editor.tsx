@@ -29,6 +29,7 @@ import { SAVE_OUTCOMES } from '@/features/editor/lib/document-controller';
 import { lspUsable, texlabStatus } from '@/features/editor/lib/lsp-status';
 import { useEditorWorkspace } from '@/features/editor/use-editor-workspace';
 import { SourceControlPanel } from '@/features/git/components/SourceControlPanel';
+import { useLibrarySync } from '@/features/library/use-library-sync';
 import { useProposalsBadge } from '@/features/integrations/api';
 import { ProposalsPanel } from '@/features/integrations/components/ProposalsPanel';
 import { OutlinePanel } from '@/features/outline/components/OutlinePanel';
@@ -77,6 +78,7 @@ function Workspace({ project }: { project: Project }) {
   const { session, workspace, documents } = docs;
   const commands = workspace.commands;
   const { restored } = useWorkspaceSession(project.id, workspace);
+  useLibrarySync(project.id, workspace);
   const recovery = useRecovery({
     projectId: project.id,
     workspace,

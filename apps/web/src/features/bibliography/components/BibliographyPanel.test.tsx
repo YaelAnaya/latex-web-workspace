@@ -1,3 +1,4 @@
+import { undo } from '@codemirror/commands';
 import { EditorView } from '@codemirror/view';
 import { ApiError } from '@latexws/api-client';
 import { QueryClient, QueryClientProvider, queryOptions } from '@tanstack/react-query';
@@ -9,7 +10,7 @@ import { EditorSessionContext } from '@/features/editor/editor-context';
 import { EditorSession } from '@/features/editor/lib/editor-session';
 import { createEditorExtensions } from '@/features/editor/lib/extensions';
 import { nullLspAdapter } from '@/features/editor/lib/lsp-adapter';
-import { ISSUE_KIND, recordsFromParse, type ServerIndex } from '../lib/merge';
+import { BIB_SOURCE, ISSUE_KIND, recordsFromParse, type ServerIndex } from '../lib/merge';
 import { parseBibtex } from '../lib/parser';
 import { BibliographyPanel } from './BibliographyPanel';
 
@@ -49,7 +50,10 @@ const MAIN = '\\documentclass{article}\n\\usepackage[numbers]{natbib}\n\\begin{d
 const CITING =
   '\\documentclass{article}\n\\usepackage{natbib}\n\\begin{document}\nAs shown by \\citep{doe2020}, and \\citet[p.~2]{extra1,doe2020}.\n% \\cite{knuth1984}\n\\end{document}\n';
 
-const documents: Record<string, string> = { 'refs.bib': REFS, 'main.tex': MAIN, 'extra.bib': '@misc{extra1, title={Extra}}\n' };
+/** A biblatex root that does not load pliego.bib yet. */
+const THESIS = '\\documentclass{article}\n\\usepackage{biblatex}\n\\addbibresource{refs.bib}\n\\begin{document}\nx\n\\end{document}\n';
+
+const documents: Record<string, string> = { 'refs.bib': REFS, 'main.tex': MAIN, 'extra.bib': '@misc{extra1, title={Extra}}\n', 'thesis.tex': THESIS };
 
 const serverIndex = (): ServerIndex => ({
   entries: [...recordsFromParse('refs.bib', parseBibtex(REFS)), ...recordsFromParse('extra.bib', parseBibtex(documents['extra.bib']!))].map((r) => ({ ...r, live: false })),
@@ -477,6 +481,196 @@ describe('BibliographyPanel', () => {
       expect(posinsets(panel)).toContain(3001);
       expect(posinsets(panel)).toContain(1);
       expect(firstOpen(panel).tabIndex).toBe(0);
+    });
+  });
+
+  describe('Project and Library sections (ADR-0007 phase 3)', () => {
+    const NOW = '2026-12-12T10:00:00Z';
+    const LIB_ENTRY = '@article{lib2021,\n  author = {Ada Lovelace},\n  title = {Notas},\n  year = {2021},\n}\n';
+    const libRef = (id: string, citekey: string, over: Record<string, unknown> = {}) => ({
+      id,
+      citekey,
+      entryType: 'article',
+      fields: [],
+      doi: null,
+      author: 'Ada Lovelace',
+      title: `Notas ${citekey}`,
+      year: '2021',
+      projectCount: 1,
+      createdAt: NOW,
+      updatedAt: NOW,
+      ...over,
+    });
+    type Status = { path: string; state: string; stale: boolean; referenceCount: number; loaded: boolean; rootTex: string | null };
+    let fake: {
+      used: ReturnType<typeof libRef>[];
+      library: ReturnType<typeof libRef>[];
+      file: Status;
+      create: (bibtex: string) => Response;
+      calls: { method: string; path: string; body: unknown }[];
+    };
+    const json = (body: unknown, status = 200) => new Response(JSON.stringify(body), { status, headers: { 'content-type': 'application/json' } });
+    const problem = (status: number, code: string) =>
+      new Response(JSON.stringify({ title: code, status, detail: code, code, requestId: null, retryable: false, existingId: 'x' }), { status, headers: { 'content-type': 'application/problem+json' } });
+    const writes = () => fake.calls.filter((c) => c.method !== 'GET');
+
+    beforeEach(() => {
+      fake = {
+        used: [libRef('r1', 'lib2021'), libRef('r2', 'doe2020', { author: 'Jane Doe', title: 'Biblioteca' })],
+        library: [libRef('r1', 'lib2021'), libRef('r3', 'turing1950', { author: 'Alan Turing', title: 'Computing Machinery', year: '1950', projectCount: 0 })],
+        file: { path: 'pliego.bib', state: 'synced', stale: false, referenceCount: 2, loaded: true, rootTex: 'main.tex' },
+        create: () => json(libRef('r9', 'knuth1984'), 201),
+        calls: [],
+      };
+      vi.stubGlobal(
+        'fetch',
+        vi.fn(async (input: Request) => {
+          const url = new URL(input.url);
+          const text = input.method === 'GET' || input.method === 'DELETE' ? '' : await input.text();
+          const body = text ? (JSON.parse(text) as unknown) : null;
+          fake.calls.push({ method: input.method, path: `${url.pathname}${url.search}`, body });
+          const p = url.pathname;
+          if (p === '/api/v1/projects/p1/references' && input.method === 'GET') return json({ items: fake.used, total: fake.used.length, nextCursor: null });
+          if (p === '/api/v1/projects/p1/library-file') return json(fake.file);
+          if (p === '/api/v1/projects/p1/library-file/restore') return json({ ...fake.file, state: 'synced' });
+          if (p === '/api/v1/projects/p1/library-file/adopt-edits') return json({ created: ['nuevo'], updated: ['lib2021'], unchanged: 0, removed: [], file: { ...fake.file, state: 'synced' } });
+          const usage = /^\/api\/v1\/projects\/p1\/references\/(\w+)$/.exec(p);
+          if (usage) {
+            const ref = fake.library.find((r) => r.id === usage[1]) ?? fake.used.find((r) => r.id === usage[1])!;
+            if (input.method === 'PUT' && !fake.used.includes(ref)) fake.used.push(ref);
+            if (input.method === 'DELETE') fake.used = fake.used.filter((r) => r.id !== ref.id);
+            return json(ref);
+          }
+          if (p === '/api/v1/library/references' && input.method === 'GET') return json({ items: fake.library, total: fake.library.length, nextCursor: null });
+          if (p === '/api/v1/library/references' && input.method === 'POST') return fake.create((body as { bibtex: string }).bibtex);
+          return json({});
+        }),
+      );
+      // pliego.bib (library) next to the project's .bib files; doe2020 is in both → a library conflict.
+      const index = serverIndex();
+      bibState.override = {
+        ...index,
+        entries: [...index.entries, ...recordsFromParse('pliego.bib', parseBibtex(LIB_ENTRY + '@article{doe2020, title={Biblioteca}}\n'), BIB_SOURCE.LIBRARY).map((r) => ({ ...r, live: false }))],
+        libraryFiles: ['pliego.bib'],
+      };
+    });
+
+    afterEach(() => {
+      bibState.override = null;
+      vi.unstubAllGlobals();
+    });
+
+    const openLibrary = async (panel: ReturnType<typeof renderPanel>) => {
+      await userEvent.setup().click(panel.getByRole('tab', { name: /Biblioteca/ }));
+      return panel.findByRole('list', { name: 'Referencias de la biblioteca en este proyecto' });
+    };
+
+    it('Proyecto lists only the project .bib entries; a key also in pliego.bib is a library conflict, not a duplicate', async () => {
+      const panel = renderPanel();
+      expect(panel.getByRole('tab', { name: /Proyecto/ })).toHaveAttribute('aria-selected', 'true');
+      expect(panel.getByRole('tab', { name: /Proyecto/ })).toHaveTextContent('3');
+      await waitFor(() => expect(panel.getByRole('tab', { name: /Biblioteca/ })).toHaveTextContent('2'));
+      const list = panel.getByRole('list', { name: 'Entradas de la bibliografía' });
+      expect(within(list).queryByText('lib2021')).not.toBeInTheDocument(); // pliego.bib stays out of the project list
+      expect(within(within(list).getByText('doe2020').closest('li')!).getByText('También en pliego.bib')).toBeInTheDocument();
+      await userEvent.setup().click(panel.getByRole('button', { name: /2 avisos/ }));
+      expect(panel.getByText('La clave «doe2020» también está en pliego.bib (biblioteca): BibTeX verá dos definiciones.')).toBeInTheDocument();
+      expect(panel.queryByText(/Clave duplicada/)).not.toBeInTheDocument();
+    });
+
+    it('Biblioteca lists the references in use: click cites, × removes from the project, conflicts are marked', async () => {
+      session.open({ path: 'main.tex', text: MAIN, diskHash: 'm'.repeat(64) });
+      const at = MAIN.indexOf('Hello');
+      act(() => view.dispatch({ selection: { anchor: at } }));
+      const panel = renderPanel();
+      const list = await openLibrary(panel);
+      const doe = within(list).getByText('doe2020').closest('li')!;
+      expect(within(doe).getByText('También en refs.bib')).toBeInTheDocument();
+      const user = userEvent.setup();
+      await user.click(within(within(list).getByText('lib2021').closest('li')!).getAllByRole('button')[0]!);
+      expect(session.getText('main.tex')).toBe(MAIN.slice(0, at) + '\\cite{lib2021}' + MAIN.slice(at));
+      await user.click(within(doe).getByRole('button', { name: 'Quitar doe2020 del proyecto' }));
+      await waitFor(() => expect(writes()).toContainEqual({ method: 'DELETE', path: '/api/v1/projects/p1/references/r2', body: null }));
+      expect(await panel.findByText('«doe2020» quitada del proyecto.')).toBeInTheDocument();
+      await waitFor(() => expect(within(list).queryByText('doe2020')).not.toBeInTheDocument());
+    });
+
+    it('adds from the library: search, add and cite links the reference to the project first', async () => {
+      session.open({ path: 'main.tex', text: MAIN, diskHash: 'm'.repeat(64) });
+      act(() => view.dispatch({ selection: { anchor: MAIN.indexOf('Hello') } }));
+      const panel = renderPanel();
+      await openLibrary(panel);
+      const user = userEvent.setup();
+      await user.click(panel.getByRole('button', { name: 'Añadir de la biblioteca' }));
+      const results = await panel.findByRole('list', { name: 'Resultados de la biblioteca' });
+      expect(within(within(results).getByText('lib2021').closest('li')!).getByText('En el proyecto')).toBeInTheDocument();
+      await user.click(within(results).getByRole('button', { name: 'Añadir turing1950 y citarla' }));
+      await waitFor(() => expect(writes()).toContainEqual({ method: 'PUT', path: '/api/v1/projects/p1/references/r3', body: null }));
+      await waitFor(() => expect(session.getText('main.tex')).toContain('\\cite{turing1950}Hello'));
+      expect(panel.getByRole('status')).toHaveTextContent('Insertado \\cite{turing1950}; «turing1950» añadida al proyecto.');
+    });
+
+    it('pliego.bib edited on disk: move the edits to the library, or restore after confirming', async () => {
+      fake.file = { ...fake.file, state: 'modified' };
+      const panel = renderPanel();
+      await openLibrary(panel);
+      const user = userEvent.setup();
+      const notice = await panel.findByRole('region', { name: 'Estado de pliego.bib' });
+      expect(notice).toHaveTextContent('pliego.bib se modificó fuera de Pliego');
+      await user.click(within(notice).getByRole('button', { name: 'Pasar ediciones a la biblioteca' }));
+      await waitFor(() => expect(writes()).toContainEqual({ method: 'POST', path: '/api/v1/projects/p1/library-file/adopt-edits', body: null }));
+      expect(await panel.findByText('Ediciones pasadas a la biblioteca: 1 nuevas, 1 actualizadas, 0 quitadas.')).toBeInTheDocument();
+
+      fake.file = { ...fake.file, state: 'modified' };
+      await user.click(panel.getByRole('button', { name: 'Actualizar' }));
+      const restore = await within(await panel.findByRole('region', { name: 'Estado de pliego.bib' })).findByRole('button', { name: 'Restaurar' });
+      await user.click(restore);
+      const dialog = await screen.findByRole('alertdialog', { name: '¿Restaurar pliego.bib?' });
+      await user.click(within(dialog).getByRole('button', { name: 'Restaurar' }));
+      await waitFor(() => expect(writes()).toContainEqual({ method: 'POST', path: '/api/v1/projects/p1/library-file/restore', body: null }));
+    });
+
+    it('missing / stale / unavailable states explain themselves', async () => {
+      fake.file = { ...fake.file, state: 'missing' };
+      const panel = renderPanel();
+      await openLibrary(panel);
+      const region = await panel.findByRole('region', { name: 'Estado de pliego.bib' });
+      expect(region).toHaveTextContent('pliego.bib no está en el proyecto');
+      expect(within(region).getByRole('button', { name: 'Regenerar' })).toBeInTheDocument();
+    });
+
+    it('offers to load pliego.bib from the root .tex as ONE undoable edit of the buffer (not a disk write)', async () => {
+      fake.file = { ...fake.file, loaded: false, rootTex: 'thesis.tex' };
+      const panel = renderPanel();
+      await openLibrary(panel);
+      const region = await panel.findByRole('region', { name: 'Estado de pliego.bib' });
+      expect(region).toHaveTextContent('thesis.tex no carga pliego.bib');
+      const user = userEvent.setup();
+      await user.click(await within(region).findByRole('button', { name: 'Añadir \\addbibresource{pliego.bib}' }));
+      await waitFor(() => expect(session.getActivePath()).toBe('thesis.tex'));
+      expect(session.getText('thesis.tex')).toBe(THESIS.replace('\\addbibresource{refs.bib}\n', '\\addbibresource{refs.bib}\n\\addbibresource{pliego.bib}\n'));
+      expect(transactions).toBe(1);
+      expect(session.isDirty('thesis.tex')).toBe(true);
+      expect(writes()).toEqual([]);
+      expect(panel.getByRole('status')).toHaveTextContent('Añadido \\addbibresource{pliego.bib} a thesis.tex');
+      // The offer turns into "save to apply" while the buffer is unsaved.
+      expect(await panel.findByText('thesis.tex ya carga pliego.bib; guarda el archivo para aplicarlo.')).toBeInTheDocument();
+      act(() => void undo(view));
+      expect(session.getText('thesis.tex')).toBe(THESIS);
+    });
+
+    it('"Añadir a la biblioteca" sends the entry\'s BibTeX; a taken key is reported', async () => {
+      const panel = renderPanel();
+      const user = userEvent.setup();
+      const knuth = within(panel.getByText('knuth1984').closest('li')!);
+      await user.click(knuth.getByRole('button', { name: 'Añadir a la biblioteca' }));
+      const entry = REFS.slice(REFS.indexOf('@book{knuth1984'), REFS.indexOf('}\n\n@article') + 1);
+      await waitFor(() => expect(writes()).toEqual([{ method: 'POST', path: '/api/v1/library/references', body: { bibtex: entry } }]));
+      expect(await panel.findByText('«knuth1984» añadida a la biblioteca.')).toBeInTheDocument();
+
+      fake.create = () => problem(409, 'REFERENCE_CITEKEY_TAKEN');
+      await user.click(knuth.getByRole('button', { name: 'Añadir a la biblioteca' }));
+      expect(await panel.findByText('«knuth1984» ya está en la biblioteca.')).toBeInTheDocument();
     });
   });
 });

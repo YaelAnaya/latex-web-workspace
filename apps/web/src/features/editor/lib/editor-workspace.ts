@@ -1,3 +1,4 @@
+import type { CompletionSource } from '@codemirror/autocomplete';
 import type { Diagnostic, DocumentSnapshot, DocVersion } from '@/lib/api-contract';
 import type { SaveDocumentInput, SaveDocumentResult } from '../api';
 import { DocumentController, NOTICES, type Notice } from './document-controller';
@@ -9,6 +10,7 @@ import { nullLspAdapter, type LspAdapter, type LspLocation, type LspSymbol } fro
 import { LspClient, type LspClientOptions } from './lsp-client';
 import { clearLspDiagnostics, markLspDiagnosticsStale, setLspDiagnostics } from './lsp-diagnostics';
 import { isLspPath, type LspDiagnosticsMessage } from './lsp-protocol';
+import { LANGUAGE_IDS } from './languages';
 import { createWsLspAdapter } from './lsp-ws-adapter';
 
 /**
@@ -85,6 +87,13 @@ export class EditorWorkspace {
   onSaved: ((path: string, version: number, result: SaveDocumentResult) => void) | null = null;
   onDiscarded: ((path: string, version: number) => void) | null = null;
   onLeaseError: (() => void) | null = null;
+  /** Extra completion for LaTeX buffers, next to the LSP's (library references inside `\cite{}`, ADR-0007). */
+  private extraCompletion: CompletionSource | null = null;
+
+  /** Installs (or removes, with `null`) the extra completion source; open tabs pick it up at once. */
+  setExtraCompletion(source: CompletionSource | null): void {
+    this.extraCompletion = source;
+  }
 
   constructor(options: EditorWorkspaceOptions) {
     this.options = options;
@@ -110,6 +119,7 @@ export class EditorWorkspace {
           onReferences: (locations, origin) => this.showReferences(locations, origin, 'references'),
         },
         navigation: { back: () => void this.goBack(), forward: () => void this.goForward() },
+        completions: languageId === LANGUAGE_IDS.LATEX ? [(context) => this.extraCompletion?.(context) ?? null] : [],
       }),
     );
     this.diagnostics = new EditorDiagnostics(this.session);

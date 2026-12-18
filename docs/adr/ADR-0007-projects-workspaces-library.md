@@ -106,6 +106,40 @@ Decisions taken while implementing §3 beyond what it states:
   `search_library` has no `project_id`: every item reports `usedInProject` for the bound project
   and `used_only` filters to those.
 
+### Phase 3 notes (library UI)
+
+Decisions taken while building the web UI beyond what §3 states:
+
+- **Library table data.** The page loads every page of `GET /library/references` (200 per
+  request) and filters, sorts and pages client-side like the other root views; the search folds
+  accents and case as the server does. The editor's "add from the library" search and the
+  completion use the server search instead (one page of 30).
+- **Panel sections.** The reference panel has two tabs. *Proyecto* lists only the project's own
+  `.bib` entries (entries with `source: "library"`, or of a file listed as `library` in `files[]`,
+  are kept apart, and `pliego.bib` is never offered as a target for "Nueva entrada"). Key clashes
+  are recomputed client-side over saved and unsaved buffers: duplicates among project files, and
+  `library-conflict` for a project key also in `pliego.bib` (the server's warnings of both kinds are
+  replaced by the recomputed ones). *Biblioteca* lists `GET /projects/{id}/references`.
+- **Loading `pliego.bib`.** Order of preference: append the stem to an existing `\bibliography{…}`
+  list; with biblatex, a `\addbibresource{pliego.bib}` line after the last `\addbibresource` (or
+  after `\usepackage{biblatex}`); otherwise a BibTeX `\bibliography{pliego}` before
+  `\end{document}`, preceded by `\bibliographystyle{plain}` when the root has no style. Commented
+  lines are ignored (same rule as the server's `loaded`). The edit opens the root in the editor and
+  is one CodeMirror transaction; while the unsaved buffer already loads the file the panel asks to
+  save instead of offering it again.
+- **Citing links.** "Añadir y citar" in the panel and a picked library completion both `PUT` the
+  usage; the panel does it before inserting the citation (a failed request leaves the text
+  untouched), the completion inserts the key first and reports a failed `PUT` in a toast.
+  Completion only offers references whose key the project does not already have (its `.bib` files
+  or `pliego.bib`), so TexLab's items are not duplicated.
+- **"Añadir a la biblioteca"** re-reads the entry from the open buffer (else the saved file) by key
+  instead of trusting the index range, and only creates the reference: it does not use it in the
+  project, which would make the same key a library conflict. A taken key is reported, not merged.
+- **Restore** asks for confirmation (it discards the edits on disk); **adopt edits** does not: the
+  button names the action (the edits become the library's version) and its result is reported.
+- **Deleting several references** sends one `DELETE` per reference (there is no batch delete) and
+  reports how many failed.
+
 ## Consequences
 
 - Breaking contract changes (`workspaceIds` → `workspaceId`, renamed root-directory route and

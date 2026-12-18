@@ -375,10 +375,10 @@ function definitionOnModClick(options: LspBindingOptions): Extension {
   });
 }
 
-/** All LSP-backed extensions for one editor. */
-export function lspExtensions(options: LspBindingOptions): Extension {
+/** All LSP-backed extensions for one editor; `extraSources` complete alongside the LSP. */
+export function lspExtensions(options: LspBindingOptions, extraSources: readonly CompletionSource[] = []): Extension {
   return [
-    autocompletion({ override: [lspCompletionSource(options)], activateOnTyping: true, icons: true }),
+    autocompletion({ override: [lspCompletionSource(options), ...extraSources], activateOnTyping: true, icons: true }),
     lspHover(options),
     navigationKeymap(options),
     definitionOnModClick(options),

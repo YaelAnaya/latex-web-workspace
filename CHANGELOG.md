@@ -8,6 +8,34 @@ Personal, non-commercial project. The only supported target is Chrome on macOS (
 
 ## [Unreleased]
 
+### Added (web: reference library UI, ADR-0007 phase 3)
+
+- **`/library` is a real table**: key, title, authors, year, type and project count, with the
+  Ledger tabs (Todas / En uso / Sin usar), accent-insensitive search (key, author, title, year,
+  type, DOI), sort, paging, row selection, ••• and right-click menus. The empty state keeps its
+  illustration and offers Import.
+- **Import**: paste BibTeX or choose/drop a `.bib` (5 MiB checked client-side), review the preview
+  (new / identical / conflict with a per-conflict Omitir/Reemplazar and "all" shortcuts; parser
+  warnings listed), apply in one all-or-nothing request and see created/replaced/skipped.
+  **Export** of the whole library or of the selection.
+- **Inspector** for the clicked row: metadata, DOI link, projects that use it (link, stop using,
+  "Usar en proyecto" toggles), BibTeX editing saved with `PUT` (⌘S; key-taken and invalid-BibTeX
+  errors in Spanish) and delete with confirmation. "Usar en proyecto" for one or many references is
+  a single batch request.
+- **Editor reference panel with two sections**: *Proyecto* (the project's own `.bib` entries, as
+  before, minus `pliego.bib`) and *Biblioteca* (the library references the project uses: cite on
+  click or `\citep`/`\citet`, remove, "Añadir de la biblioteca" with search, add or add-and-cite).
+  A key defined both in a project `.bib` and in `pliego.bib` is shown as a library conflict, no
+  longer as a duplicate. Entries of a project `.bib` get "Añadir a la biblioteca".
+- **`pliego.bib` state** in the Biblioteca section (dot on its tab when it needs attention):
+  modified → "Pasar ediciones a la biblioteca" or "Restaurar" (confirmed); missing → Regenerar;
+  stale → Actualizar; unavailable explained. When the root `.tex` does not load it, one click adds
+  `\addbibresource{pliego.bib}` (biblatex) or the `\bibliography{…}` entry as ONE undoable edit of
+  the editor buffer (never a disk write).
+- **Completion**: inside `\cite{…}` (any `*cite*` command) the editor also offers library
+  references the project does not know yet; picking one uses it in the project.
+- `project.changed` (`change: "library"`), `.bib` and `.tex` writes refresh the panel's data.
+
 ### Added (backend: reference library, ADR-0007 phase 2)
 
 - **Reference library API.** `GET/POST /library/references`, `GET/PUT/DELETE

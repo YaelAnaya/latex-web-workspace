@@ -6,16 +6,28 @@ import { LANGUAGE_IDS } from '@/features/editor/lib/languages';
 import { insertSnippet } from '@/features/editor/lib/insert-snippet';
 import { offsetsToRange } from '@/features/editor/lib/positions';
 import { citationOptions, formatCitation, styleFromSources, type CiteCommand, type CitationOptions } from './lib/citation';
+import { planLibraryLoad, type LoadPlan } from '@/features/library/lib/load-plan';
 import { planEntryInsertion } from './lib/new-entry';
-import type { Span } from './lib/parser';
+import { parseBibtex, type Span } from './lib/parser';
 
 export const ACTION_FAILURE = {
   NO_TEX: 'no-tex',
   READ_ONLY: 'read-only',
   STALE: 'stale',
   OPEN_FAILED: 'open-failed',
+  /** The root `.tex` already loads the file, or has no place for the command. */
+  NO_PLACE: 'no-place',
 } as const;
 export type ActionFailure = (typeof ACTION_FAILURE)[keyof typeof ACTION_FAILURE];
+
+/** i18n key of each failure, for the panel's status line. */
+export const FAILURE_MESSAGE_KEY = {
+  [ACTION_FAILURE.NO_TEX]: 'workspace.bibliography.status.no-tex',
+  [ACTION_FAILURE.READ_ONLY]: 'workspace.bibliography.status.read-only',
+  [ACTION_FAILURE.STALE]: 'workspace.bibliography.status.stale',
+  [ACTION_FAILURE.OPEN_FAILED]: 'workspace.bibliography.status.open-failed',
+  [ACTION_FAILURE.NO_PLACE]: 'workspace.bibliography.status.no-place',
+} as const satisfies Record<ActionFailure, string>;
 
 export type ActionResult<T = void> = { ok: true; value: T } | { ok: false; reason: ActionFailure };
 
@@ -32,6 +44,13 @@ export interface BibliographyActions {
   appendEntry: (path: string, entryText: string) => Promise<ActionResult>;
   /** Reveals a range of `path` in the editor (opened first if needed). */
   openRange: (path: string, span: Span) => Promise<ActionResult>;
+  /** The BibTeX text of the entry `key` of `path` (open buffer, else the saved file); `null` when it is gone. */
+  entryText: (path: string, key: string, near?: number) => Promise<string | null>;
+  /**
+   * Makes `rootTex` load `pliego.bib` (ADR-0007 §3): opens it and applies ONE undoable edit
+   * (`\addbibresource{pliego.bib}` or the `\bibliography{…}` entry). The buffer stays unsaved.
+   */
+  loadLibraryFile: (rootTex: string, libraryPath?: string) => Promise<ActionResult<LoadPlan>>;
 }
 
 export function useBibliographyActions(projectId: string): BibliographyActions {
@@ -103,6 +122,36 @@ export function useBibliographyActions(projectId: string): BibliographyActions {
         session.setSelection(path, range.start, range.end, { scroll: 'center', focus: true });
       }
       return ok(undefined);
+    },
+    entryText: async (path, key, near = 0) => {
+      let text = session.getText(path);
+      if (text === null) {
+        try {
+          text = (await queryClient.fetchQuery({ ...documentQueryOptions(projectId, path), gcTime: 0 })).text.replace(/^\uFEFF/, '');
+        } catch {
+          return null;
+        }
+      }
+      // Re-parse instead of trusting a range from the index: the file may have moved on since.
+      const matches = parseBibtex(text).entries.filter((e) => e.key.toLowerCase() === key.toLowerCase());
+      const entry = matches.sort((a, b) => Math.abs(a.range.start - near) - Math.abs(b.range.start - near))[0];
+      return entry ? text.slice(entry.range.start, entry.range.end) : null;
+    },
+    loadLibraryFile: async (rootTex, libraryPath) => {
+      if (session.isReadOnly()) return fail(ACTION_FAILURE.READ_ONLY);
+      if (!(await ensureActive(rootTex))) return fail(ACTION_FAILURE.OPEN_FAILED);
+      const view = session.getActiveView();
+      if (!view || session.getActivePath() !== rootTex) return fail(ACTION_FAILURE.STALE);
+      const plan = planLibraryLoad(view.state.doc.toString(), libraryPath);
+      if (!plan) return fail(ACTION_FAILURE.NO_PLACE);
+      view.dispatch({
+        changes: { from: plan.from, to: plan.to, insert: plan.insert },
+        selection: EditorSelection.cursor(plan.from + plan.insert.length),
+        scrollIntoView: true,
+        userEvent: 'input.insert',
+      });
+      view.focus();
+      return ok(plan);
     },
   };
 }

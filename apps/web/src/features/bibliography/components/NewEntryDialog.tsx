@@ -62,6 +62,7 @@ const FAILURE_KEY = {
   [ACTION_FAILURE.READ_ONLY]: 'workspace.bibliography.status.read-only',
   [ACTION_FAILURE.STALE]: 'workspace.bibliography.status.stale',
   [ACTION_FAILURE.OPEN_FAILED]: 'workspace.bibliography.status.open-failed',
+  [ACTION_FAILURE.NO_PLACE]: 'workspace.bibliography.status.no-place',
 } as const satisfies Record<ActionFailure, string>;
 
 const SELECT_CLASS =

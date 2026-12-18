@@ -142,6 +142,20 @@ export type GitCommitResult = Schemas['GitCommitResult'];
 export type GitIdentity = Schemas['GitIdentity'];
 
 
+/* ---------- reference library, ADR-0007 §3 (generated) ---------- */
+export type Reference = Schemas['Reference'];
+export type ReferenceList = Schemas['ReferenceList'];
+export type ReferenceDetail = Schemas['ReferenceDetail'];
+export type ReferenceBatchResult = Schemas['ReferenceBatchResult'];
+export type ImportPreview = Schemas['ImportPreview'];
+export type ImportItem = Schemas['ImportItem'];
+export type ImportWarning = Schemas['ImportWarning'];
+export type ImportResult = Schemas['ImportResult'];
+export type ImportResolution = NonNullable<Schemas['ImportRequest']['resolutions']>[string];
+export type LibraryFileStatus = Schemas['LibraryFileStatus'];
+export type LibraryFileState = LibraryFileStatus['state'];
+export type AdoptEditsResult = Schemas['AdoptEditsResult'];
+
 /* ---------- agent patch proposals, audit activity (generated) ---------- */
 export type Proposal = Schemas['Proposal'];
 export type ProposalSummary = Schemas['ProposalSummary'];

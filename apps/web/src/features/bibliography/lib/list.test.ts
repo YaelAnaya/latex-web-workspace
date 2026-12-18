@@ -3,6 +3,7 @@ import { FILTER, buildItems } from './list';
 import type { BibRecord } from './merge';
 
 const record = (key: string): BibRecord => ({
+  source: 'project',
   key,
   type: 'article',
   author: null,

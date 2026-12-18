@@ -1,6 +1,9 @@
 /**
  * Merges the server index (saved disk content) with live parses of dirty `.bib` buffers.
  * A buffer parse replaces everything the server knows about that path.
+ *
+ * Entries of the generated `pliego.bib` (`source: 'library'`, ADR-0007 §3) are kept apart from the
+ * project's own `.bib` entries: a key in both is a `library-conflict`, not a duplicate.
  */
 import { keyId } from './new-entry';
 import type { ParseResult, Span } from './parser';
@@ -18,7 +21,12 @@ export interface BibRecord {
   keyRange: Span;
   /** Comes from an unsaved editor buffer. */
   live: boolean;
+  /** `library` for entries of the generated `pliego.bib`. */
+  source: BibSource;
 }
+
+export const BIB_SOURCE = { PROJECT: 'project', LIBRARY: 'library' } as const;
+export type BibSource = (typeof BIB_SOURCE)[keyof typeof BIB_SOURCE];
 
 /** `library-conflict` (a key in both a project `.bib` and the generated `pliego.bib`) comes from the server only. */
 export const ISSUE_KIND = { DUPLICATE: 'duplicate-key', LIBRARY_CONFLICT: 'library-conflict', MALFORMED: 'malformed', UNREADABLE: 'unreadable' } as const;
@@ -38,13 +46,19 @@ export interface BibIssue {
 export interface ServerIndex {
   entries: readonly BibRecord[];
   warnings: readonly BibIssue[];
-  /** Every indexed `.bib` path. */
+  /** Every indexed `.bib` path of the project's own (not the generated `pliego.bib`). */
   files: readonly string[];
+  /** Indexed generated files (`pliego.bib`). */
+  libraryFiles?: readonly string[];
 }
 
 export interface MergedBibliography {
+  /** Entries of the project's own `.bib` files. */
   records: BibRecord[];
+  /** Entries of the generated `pliego.bib` (the library references the project uses, as on disk). */
+  libraryRecords: BibRecord[];
   issues: BibIssue[];
+  /** The project's own `.bib` paths (targets for a new entry; never `pliego.bib`). */
   files: string[];
 }
 
@@ -53,7 +67,7 @@ const collator = new Intl.Collator('en', { numeric: true, sensitivity: 'base' })
 /** Where a work appeared, in order of preference. */
 const VENUE_FIELDS = ['journal', 'journaltitle', 'booktitle', 'publisher', 'school', 'institution'] as const;
 
-export function recordsFromParse(path: string, result: ParseResult): BibRecord[] {
+export function recordsFromParse(path: string, result: ParseResult, source: BibSource = BIB_SOURCE.PROJECT): BibRecord[] {
   return result.entries.map((entry) => {
     const plain = (name: string) => entry.fields.find((f) => f.name === name)?.plain || null;
     return {
@@ -67,6 +81,7 @@ export function recordsFromParse(path: string, result: ParseResult): BibRecord[]
       range: entry.range,
       keyRange: entry.keyRange,
       live: true,
+      source,
     };
   });
 }
@@ -97,17 +112,42 @@ export function duplicateIssues(records: readonly BibRecord[]): BibIssue[] {
   return issues;
 }
 
+/** A project entry whose key is also in `pliego.bib`: BibTeX would see the key twice. */
+export function libraryConflictIssues(records: readonly BibRecord[], libraryRecords: readonly BibRecord[]): BibIssue[] {
+  const library = new Map(libraryRecords.map((r) => [keyId(r.key), r] as const));
+  return records.flatMap((record) => {
+    const other = library.get(keyId(record.key));
+    if (!other) return [];
+    return [
+      {
+        kind: ISSUE_KIND.LIBRARY_CONFLICT,
+        message: `Key '${record.key}' is also defined in ${other.path} (library)`,
+        reason: other.path,
+        path: record.path,
+        range: record.keyRange,
+        line: null,
+        key: record.key,
+      },
+    ];
+  });
+}
+
 export function mergeBibliography(server: ServerIndex | undefined, buffers: ReadonlyMap<string, ParseResult>): MergedBibliography {
-  const records: BibRecord[] = (server?.entries ?? []).filter((e) => !buffers.has(e.path));
-  // Key clashes are recomputed below over saved + live entries, which also covers the server's
-  // library-conflict pairs (reported as duplicates until the editor reference panel lands, ADR-0007 phase 3).
+  const libraryFiles = new Set(server?.libraryFiles ?? []);
+  const isLibrary = (path: string) => libraryFiles.has(path);
+  const saved = (server?.entries ?? []).filter((e) => !buffers.has(e.path));
+  const records: BibRecord[] = saved.filter((e) => e.source !== BIB_SOURCE.LIBRARY && !isLibrary(e.path));
+  const libraryRecords: BibRecord[] = saved.filter((e) => e.source === BIB_SOURCE.LIBRARY || isLibrary(e.path));
+  // Key clashes (duplicates among the project's files, conflicts with pliego.bib) are recomputed
+  // below over saved + live entries, so an edit in a buffer updates them at once.
   const issues: BibIssue[] = (server?.warnings ?? []).filter(
     (w) => w.kind !== ISSUE_KIND.DUPLICATE && w.kind !== ISSUE_KIND.LIBRARY_CONFLICT && !buffers.has(w.path),
   );
-  const files = new Set(server?.files ?? []);
+  const files = new Set((server?.files ?? []).filter((path) => !isLibrary(path)));
   for (const [path, result] of buffers) {
-    files.add(path);
-    records.push(...recordsFromParse(path, result));
+    const library = isLibrary(path);
+    if (!library) files.add(path);
+    (library ? libraryRecords : records).push(...recordsFromParse(path, result, library ? BIB_SOURCE.LIBRARY : BIB_SOURCE.PROJECT));
     for (const warning of result.warnings) {
       issues.push({
         kind: ISSUE_KIND.MALFORMED,
@@ -120,8 +160,8 @@ export function mergeBibliography(server: ServerIndex | undefined, buffers: Read
       });
     }
   }
-  issues.push(...duplicateIssues(records));
-  return { records, issues, files: [...files].sort(collator.compare) };
+  issues.push(...duplicateIssues(records), ...libraryConflictIssues(records, libraryRecords));
+  return { records, libraryRecords, issues, files: [...files].sort(collator.compare) };
 }
 
 /** Case-insensitive AND of terms over key/author/title/year/type, like the server. */

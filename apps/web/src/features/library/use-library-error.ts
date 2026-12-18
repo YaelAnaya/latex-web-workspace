@@ -1,0 +1,41 @@
+import { isApiError } from '@latexws/api-client';
+import { useTranslation } from 'react-i18next';
+import { useErrorMessage } from '@/lib/use-error-message';
+
+/** API error codes of the library routes (ADR-0007 §3). */
+export const LIBRARY_ERRORS = {
+  CITEKEY_TAKEN: 'REFERENCE_CITEKEY_TAKEN',
+  BIBTEX_INVALID: 'REFERENCE_BIBTEX_INVALID',
+  INVALID: 'REFERENCE_INVALID',
+  NOT_FOUND: 'REFERENCE_NOT_FOUND',
+  IMPORT_TOO_LARGE: 'LIBRARY_IMPORT_TOO_LARGE',
+  FILE_NOT_FOUND: 'LIBRARY_FILE_NOT_FOUND',
+  FILE_UNREADABLE: 'LIBRARY_FILE_UNREADABLE',
+  PROJECT_TRASHED: 'PROJECT_TRASHED',
+} as const;
+
+const MESSAGE_KEY = {
+  [LIBRARY_ERRORS.CITEKEY_TAKEN]: 'views.library.errors.citekeyTaken',
+  [LIBRARY_ERRORS.BIBTEX_INVALID]: 'views.library.errors.bibtexInvalid',
+  [LIBRARY_ERRORS.INVALID]: 'views.library.errors.invalid',
+  [LIBRARY_ERRORS.NOT_FOUND]: 'views.library.errors.notFound',
+  [LIBRARY_ERRORS.IMPORT_TOO_LARGE]: 'views.library.errors.tooLarge',
+  [LIBRARY_ERRORS.FILE_NOT_FOUND]: 'views.library.errors.fileNotFound',
+  [LIBRARY_ERRORS.FILE_UNREADABLE]: 'views.library.errors.fileUnreadable',
+  [LIBRARY_ERRORS.PROJECT_TRASHED]: 'views.library.errors.projectTrashed',
+} as const;
+
+export const errorCode = (error: unknown): string | null => (isApiError(error) ? error.code : null);
+
+/** Spanish message for a library error; the server's (English) detail only when the code is unknown. */
+export function useLibraryErrorMessage() {
+  const { t } = useTranslation();
+  const generic = useErrorMessage();
+  return (error: unknown): string => {
+    const code = errorCode(error);
+    const key = code ? MESSAGE_KEY[code as keyof typeof MESSAGE_KEY] : undefined;
+    // A request over the size limit can also be rejected by the body validation (413 without our code).
+    if (!key && isApiError(error) && error.status === 413) return t('views.library.errors.tooLarge');
+    return key ? t(key) : generic(error);
+  };
+}

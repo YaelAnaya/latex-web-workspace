@@ -1,47 +1,103 @@
-import { LibraryBigIcon } from 'lucide-react';
+import { DownloadIcon, FileUpIcon, LibraryBigIcon } from 'lucide-react';
 import { useState } from 'react';
 import { useTranslation } from 'react-i18next';
-import { DataTable } from '@/components/app/DataTable';
-import { FilterInput, ViewHeader, ViewTabs } from '@/features/shell/ViewHeader';
+import { DataTableFooter, type DataTableEmpty } from '@/components/app/DataTable';
+import { Toaster } from '@/components/app/toast/Toaster';
+import { Button } from '@/components/ui/button';
+import { useLibrary } from '@/features/library/api';
+import { ConfirmDeleteReferences } from '@/features/library/components/ConfirmDeleteReferences';
+import { ImportDialog } from '@/features/library/components/ImportDialog';
+import { LibraryBulkActions, LibraryTable } from '@/features/library/components/LibraryTable';
+import { ReferenceInspector } from '@/features/library/components/ReferenceInspector';
+import { LIBRARY_SORT_KEYS, LIBRARY_TABS, useLibraryTableState, type LibraryTab } from '@/features/library/components/use-library-table';
+import { useExportReferences } from '@/features/library/use-reference-actions';
+import { QueryNoticeChip, QueryNoticeToast } from '@/features/shell/QueryNotice';
+import { useQueryNotice } from '@/features/shell/use-query-notice';
+import { FilterInput, RefreshButton, SelectionBar, SortMenu, ViewHeader, ViewTabs } from '@/features/shell/ViewHeader';
+import type { Reference } from '@/lib/api-contract';
 
-interface LibraryRow {
-  key: string;
-}
-
-/** /library: the shared reference bank. Phase 2 fills it (import, edit, inspector, use in projects). */
+/** /library: the shared reference bank (ADR-0007 §3) — table, import, export, inspector and "use in project". */
 export function LibraryPage() {
   const { t } = useTranslation();
-  const [query, setQuery] = useState('');
-  const c = (k: 'key' | 'type' | 'authors' | 'year' | 'title' | 'projects') => t(`views.library.columns.${k}`);
+  const library = useLibrary();
+  const table = useLibraryTableState(library.data);
+  const [inspected, setInspected] = useState<string | null>(null);
+  const [importing, setImporting] = useState(false);
+  const [toDelete, setToDelete] = useState<Reference[] | null>(null);
+  const exportRefs = useExportReferences();
+  const notice = useQueryNotice(library);
+  const selected = table.rows.filter((r) => table.selection.has(r.id));
+
+  const importButton = (label: string, size?: 'sm') => (
+    <Button size={size} onClick={() => setImporting(true)}>
+      <FileUpIcon data-icon="inline-start" />
+      {label}
+    </Button>
+  );
+  const emptyCopy: DataTableEmpty =
+    table.total === 0
+      ? { illustration: 'library', title: t('views.library.empty'), description: t('views.library.emptyDescription'), actions: importButton(t('views.library.actions.import'), 'sm') }
+      : { title: table.query ? t('views.library.noMatch', { query: table.query }) : t('views.noRowsInTab'), ghost: false };
+  const empty = notice.failing && !notice.hasData ? { title: t('states.loadFailedTitle'), ghost: false } : emptyCopy;
+
   return (
-    <div className="flex h-full min-h-0 flex-col">
+    <div className="relative flex h-full min-h-0 flex-col">
       <ViewHeader
         icon={LibraryBigIcon}
         title={t('views.library.title')}
-        toolbar={
+        titleAddon={<QueryNoticeChip notice={notice} />}
+        actions={
           <>
-            <ViewTabs tabs={[{ id: 'all', label: t('views.tabs.allReferences'), count: 0 }]} value="all" onChange={() => undefined} />
-            <FilterInput value={query} onChange={setQuery} />
+            <Button variant="outline" disabled={table.total === 0} onClick={() => exportRefs()} title={t('views.library.actions.exportAll')}>
+              <DownloadIcon data-icon="inline-start" />
+              {t('views.library.actions.export')}
+            </Button>
+            {importButton(t('views.library.actions.import'))}
           </>
         }
+        selecting={selected.length > 0}
+        toolbar={
+          selected.length > 0 ? (
+            <SelectionBar count={selected.length} onClear={() => table.setSelection(new Set())}>
+              <LibraryBulkActions selected={selected} onDone={() => table.setSelection(new Set())} onDelete={setToDelete} />
+            </SelectionBar>
+          ) : (
+            <>
+              <ViewTabs tabs={LIBRARY_TABS.map((id) => ({ id, label: t(`views.library.tabs.${id}`), count: table.counts[id] }))} value={table.tab} onChange={(id) => table.setTab(id as LibraryTab)} />
+              <FilterInput value={table.query} onChange={table.setQuery} placeholder={t('views.library.filterPlaceholder')} />
+              <SortMenu value={table.sort} onChange={table.setSort} options={LIBRARY_SORT_KEYS.map((key) => ({ key, label: t(`views.sortBy.${key}`) }))} />
+              <RefreshButton onRefresh={() => void library.refetch()} pending={library.isFetching} />
+            </>
+          )
+        }
       />
-      <main id="main" tabIndex={-1} className="min-h-0 flex-1 overflow-auto">
-        <DataTable<LibraryRow>
-          ariaLabel={t('views.library.title')}
-          rows={[]}
-          getRowId={(r) => r.key}
-          getRowLabel={(r) => r.key}
-          columns={[
-            { id: 'key', header: c('key'), className: 'w-44', cell: (r) => r.key },
-            { id: 'title', header: c('title'), cell: () => null },
-            { id: 'authors', header: c('authors'), className: 'w-[22%]', cell: () => null },
-            { id: 'year', header: c('year'), className: 'w-16', align: 'right', cell: () => null },
-            { id: 'type', header: c('type'), className: 'w-24', cell: () => null },
-            { id: 'projects', header: c('projects'), className: 'w-28', align: 'right', cell: () => null },
-          ]}
-          empty={{ illustration: 'library', title: t('views.library.empty'), description: t('views.library.emptyDescription') }}
-        />
-      </main>
+      <div className="flex min-h-0 flex-1">
+        <main id="main" tabIndex={-1} className="min-h-0 min-w-0 flex-1 overflow-auto">
+          <LibraryTable
+            rows={table.pageRows}
+            loading={library.isPending && !library.isError}
+            selection={table.selection}
+            onSelectionChange={table.setSelection}
+            inspectedId={inspected}
+            onInspect={(r) => setInspected(r.id)}
+            onDelete={setToDelete}
+            empty={empty}
+          />
+        </main>
+        {inspected && <ReferenceInspector key={inspected} referenceId={inspected} onClose={() => setInspected(null)} onDelete={setToDelete} />}
+      </div>
+      <DataTableFooter selected={table.selection.size} total={table.rows.length} pagination={table.pagination} />
+      <QueryNoticeToast notice={notice} className="right-4 bottom-14" />
+      {importing && <ImportDialog onClose={() => setImporting(false)} />}
+      <ConfirmDeleteReferences
+        references={toDelete}
+        onClose={() => setToDelete(null)}
+        onDeleted={(ids) => {
+          if (inspected && ids.includes(inspected)) setInspected(null);
+          table.setSelection(new Set());
+        }}
+      />
+      <Toaster />
     </div>
   );
 }

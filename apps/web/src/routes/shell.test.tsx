@@ -71,6 +71,7 @@ function renderAt(path: string, fixture: Fixture = {}) {
       }
       const one = /^\/api\/v1\/workspaces\/([^/]+)$/.exec(url.pathname);
       if (one) return json(workspaces.find((w) => w.id === one[1]) ?? workspace(one[1]!, '?'));
+      if (url.pathname === '/api/v1/library/references') return json({ items: [], total: 0, nextCursor: null });
       if (url.pathname === '/api/v1/git/identity') return json({ identity: null });
       const diag = /^\/api\/v1\/projects\/([^/]+)\/diagnostics$/.exec(url.pathname);
       if (diag) return json({ buildId: 'b1', items: fixture.diagnostics?.[diag[1]!] ?? [], stale: false });
@@ -235,12 +236,13 @@ describe('root views are tables', () => {
     expect(within(dialog).getByText(/siguen en disco/)).toBeInTheDocument();
   });
 
-  it('/library is a table (filled in the next phase)', async () => {
+  it('/library is a table (details in library.test.tsx)', async () => {
     renderAt('/library');
     const table = await screen.findByRole('table', { name: 'Biblioteca' });
     for (const col of ['Clave', 'Tipo', 'Autores', 'Año', 'Título', 'Proyectos']) {
       expect(within(table).getByRole('columnheader', { name: col })).toBeInTheDocument();
     }
+    expect(await within(table).findByText('La biblioteca está vacía')).toBeInTheDocument();
   });
 });
 

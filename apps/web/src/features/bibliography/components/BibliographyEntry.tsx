@@ -1,4 +1,4 @@
-import { ExternalLinkIcon } from 'lucide-react';
+import { ExternalLinkIcon, LibraryBigIcon } from 'lucide-react';
 import type { CSSProperties } from 'react';
 import { useTranslation } from 'react-i18next';
 import { cn } from '@/lib/utils';
@@ -60,9 +60,13 @@ interface EntryProps {
   variants: readonly CiteCommand[];
   onCite: (command: CiteCommand) => void;
   onOpen: () => void;
+  /** "Add to library": sends the entry's BibTeX to the reference library (ADR-0007 §3). */
+  onAddToLibrary?: () => void;
+  /** The key is also in `pliego.bib` (library conflict): the file that defines it there. */
+  conflictWith?: string | null;
 }
 
-export function BibliographyEntry({ record, ordinal, total, uses, placement, measure, tabStop, onFocusRow, showPath, canCite, variants, onCite, onOpen }: EntryProps) {
+export function BibliographyEntry({ record, ordinal, total, uses, placement, measure, tabStop, onFocusRow, showPath, canCite, variants, onCite, onOpen, onAddToLibrary, conflictWith }: EntryProps) {
   const { t } = useTranslation();
   const authors = formatAuthors(record.author ? plainText(record.author) : null);
   const tabIndex = tabStop ? 0 : -1;
@@ -103,6 +107,11 @@ export function BibliographyEntry({ record, ordinal, total, uses, placement, mea
             <span className="mt-1 flex h-6 items-center gap-2">
               <span className="truncate font-mono text-[11px] text-muted-foreground">{record.key}</span>
               {record.live && <span className="shrink-0 text-[11px] text-muted-foreground italic">{t('workspace.bibliography.unsaved')}</span>}
+              {conflictWith && (
+                <span className="shrink-0 border border-warning/50 px-1 text-[10.5px] text-warning" title={t('workspace.bibliography.library.conflictTitle', { path: conflictWith })}>
+                  {t('workspace.bibliography.library.conflict', { path: conflictWith })}
+                </span>
+              )}
               {showPath && <span className="min-w-0 flex-1 truncate font-mono text-[11px] text-muted-foreground/70">{record.path}</span>}
               <span className={cn(!showPath && 'flex-1')} />
               {uses > 0 && (
@@ -129,6 +138,18 @@ export function BibliographyEntry({ record, ordinal, total, uses, placement, mea
               {`\\${command}`}
             </button>
           ))}
+          {onAddToLibrary && (
+            <button
+              type="button"
+              tabIndex={tabIndex}
+              aria-label={t('workspace.bibliography.addToLibrary')}
+              title={t('workspace.bibliography.addToLibrary')}
+              onClick={onAddToLibrary}
+              className="flex size-6 items-center justify-center border border-border bg-background text-muted-foreground outline-none hover:border-foreground/40 hover:text-foreground focus-visible:ring-2 focus-visible:ring-ring/50 active:scale-[0.96]"
+            >
+              <LibraryBigIcon aria-hidden strokeWidth={1.5} className="size-3.5" />
+            </button>
+          )}
           <button
             type="button"
             tabIndex={tabIndex}

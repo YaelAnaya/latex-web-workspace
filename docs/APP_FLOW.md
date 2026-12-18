@@ -6,7 +6,7 @@
 |---|---|---|
 | `/projects` | Active projects (tabs: All, Recent, No workspace), new, open registered folder; the app opens here (no login) | Choose a folder of the projects root, not an arbitrary host path |
 | `/workspaces/$workspaceId` | Active projects of one workspace; add/move projects, create a project inside it, rename, delete | Deleting leaves its projects without a workspace |
-| `/library` | Global reference bank: import, edit, use in projects ([ADR-0007](adr/ADR-0007-projects-workspaces-library.md)) | Using a reference regenerates the project's `pliego.bib` |
+| `/library` | Global reference bank (tabs: All, In use, Unused): import (paste/upload → preview → all-or-nothing apply), export, inspector with BibTeX editing and delete, use in projects ([ADR-0007](adr/ADR-0007-projects-workspaces-library.md)) | Using, editing or deleting a reference regenerates the `pliego.bib` of the projects that use it |
 | `/archive`, `/trash` | Archived and trashed projects; restore, empty trash (unregisters, files stay) | — |
 | `/projects/$projectId` | Editor: explorer, editor and PDF | Save/compile/recover; switching project releases lease |
 | `/config` (`/settings` redirects) | Editor, appearance, build, toolchain, Agents (MCP) | Installation config and Agents (MCP) |
@@ -103,6 +103,18 @@ sequenceDiagram
 ## 5. Bibliography, equations and tables (FR-11/13/15)
 
 Bib panel: search by key/author/title/year; open entry; create article/book entry with key and field validation; insert citation at current selection. Dirty `.bib` is modified in editor as a transaction; do not rewrite everything or query DOI. If parser does not recognize an entry, keep bytes and offer to open source.
+
+The panel has two sections ([ADR-0007](adr/ADR-0007-projects-workspaces-library.md) phase 3): **Proyecto** (the project's own `.bib` entries, with "Añadir a la biblioteca" per entry) and **Biblioteca** (library references the project uses, through the generated `pliego.bib`). A key in both is a conflict. From Biblioteca: cite, remove from the project, "Añadir de la biblioteca" (search → add, or add and cite). It also shows the state of `pliego.bib`: modified → "Pasar ediciones a la biblioteca" or "Restaurar"; missing/stale → regenerate; unavailable → explanation; root `.tex` not loading it → one-click insertion of `\addbibresource{pliego.bib}` / `\bibliography{…,pliego}` as a single undoable edit (save to apply). Completion inside `\cite{…}` also offers library references; picking one uses it in the project.
+
+```mermaid
+flowchart LR
+  Library[/library: import, edit, export/] -->|Usar en proyecto| Usage[(project_reference)]
+  Panel[Editor panel · Biblioteca] -->|add / cite / completion| Usage
+  Usage --> Gen[pliego.bib regenerated]
+  Gen -->|edited on disk| Choice{Restaurar or pasar ediciones}
+  Gen --> Root{root .tex loads it?}
+  Root -->|no| Insert[One undoable edit in the buffer]
+```
 
 Builders: open from toolbar or selection; freeze range and version; MathLive equation with inline/display/equation mode or editable table with rows/columns/alignment/style. Preview code and package dependencies. Confirm insertion only if version matches (otherwise ask for new location); a single undo operation. Cancel does not mutate. Compile to validate actual output.
 

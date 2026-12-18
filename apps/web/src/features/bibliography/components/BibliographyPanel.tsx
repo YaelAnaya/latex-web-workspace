@@ -14,13 +14,18 @@ import { LANGUAGE_IDS } from '@/features/editor/lib/languages';
 import { PanelHeader } from '@/features/projects/components/Explorer';
 import { queryKeys } from '@/lib/query-keys';
 import { cn } from '@/lib/utils';
-import { useBibliographyActions, type ActionFailure, type BibliographyActions } from '../use-bibliography-actions';
-import { useBibliographyData } from '../use-bibliography-data';
+import { useCreateReference, useLibraryFile, useProjectReferences } from '@/features/library/api';
+import { libraryFileNeedsAttention } from '@/features/library/lib/file-status';
+import { LIBRARY_FILE } from '@/features/library/lib/load-plan';
+import { errorCode, LIBRARY_ERRORS, useLibraryErrorMessage } from '@/features/library/use-library-error';
+import { FAILURE_MESSAGE_KEY, useBibliographyActions, type ActionFailure, type BibliographyActions } from '../use-bibliography-actions';
+import { useBibliographyData, type BibliographyData } from '../use-bibliography-data';
 import { useCitedKeys } from '../use-cited-keys';
 import { CITE_COMMAND, type CiteCommand } from '../lib/citation';
 import { FILTER, buildItems, type Filter } from '../lib/list';
 import { ISSUE_KIND, filterRecords, type BibIssue, type BibRecord } from '../lib/merge';
 import { BibliographyEntry, GroupHeader } from './BibliographyEntry';
+import { LibrarySection } from './LibrarySection';
 import { NewEntryDialog } from './NewEntryDialog';
 import '../scroll-fade.css';
 
@@ -38,12 +43,7 @@ const FALLBACK_VIEWPORT = { width: 320, height: 600 };
 const DEFAULT_PAGE_STEP = 8;
 const BIB_FILE = /\.bib$/i;
 
-const FAILURE_KEY = {
-  'no-tex': 'workspace.bibliography.status.no-tex',
-  'read-only': 'workspace.bibliography.status.read-only',
-  stale: 'workspace.bibliography.status.stale',
-  'open-failed': 'workspace.bibliography.status.open-failed',
-} as const satisfies Record<ActionFailure, string>;
+const FAILURE_KEY = FAILURE_MESSAGE_KEY;
 
 const MALFORMED_KEY = {
   'missing-type': 'workspace.bibliography.issue.malformed.missing-type',
@@ -71,6 +71,8 @@ function hoverVariants(suggested: readonly CiteCommand[]): readonly CiteCommand[
   return variants.length === 2 ? variants : NATBIB_VARIANTS;
 }
 
+type Section = 'project' | 'library';
+
 export function BibliographyPanel({ projectId }: { projectId: string }) {
   const { t } = useTranslation();
   const queryClient = useQueryClient();
@@ -78,16 +80,16 @@ export function BibliographyPanel({ projectId }: { projectId: string }) {
   const actions = useBibliographyActions(projectId);
   const uses = useCitedKeys();
   const { tabs, activePath } = useEditorTabs();
-  const [query, setQuery] = useState('');
-  const [filter, setFilter] = useState<Filter>(FILTER.ALL);
-  const scrollRef = useRef<HTMLDivElement>(null);
-  const listRef = useRef<HTMLUListElement>(null);
-  // Roving tabindex: the entry (0-based among entries, headers excluded) that holds the list's single tab stop.
-  const [activeRow, setActiveRow] = useState(0);
-  const pendingFocus = useRef<number | null>(null);
+  const libraryRefs = useProjectReferences(projectId);
+  const libraryFile = useLibraryFile(projectId);
+  const createReference = useCreateReference();
+  const libraryError = useLibraryErrorMessage();
+  const [section, setSection] = useState<Section>('project');
   const [notice, setNotice] = useState<Notice | null>(null);
   const [dialogOpen, setDialogOpen] = useState(false);
-  const [warningsOpen, setWarningsOpen] = useState(false);
+  const [adding, setAdding] = useState(false);
+  // Entries the project section lists after its search and filter (the footer count).
+  const [listed, setListed] = useState(0);
 
   const activeTab = tabs.find((tab) => tab.path === activePath);
   const canCite = activeTab?.languageId === LANGUAGE_IDS.LATEX;
@@ -108,6 +110,189 @@ export function BibliographyPanel({ projectId }: { projectId: string }) {
     previousDirty.current = current;
   }, [dirtyKey, projectId, queryClient]);
 
+  /** "Añadir a la biblioteca": POST the entry's BibTeX (one entry) to the library. */
+  const addToLibrary = async (record: BibRecord) => {
+    const text = await actions.entryText(record.path, record.key, record.range.start);
+    if (text === null) {
+      setNotice({ kind: 'error', text: t('workspace.bibliography.toLibrary.gone', { key: record.key, path: record.path }) });
+      return;
+    }
+    createReference.mutate(text, {
+      onSuccess: (ref) => setNotice({ kind: 'info', text: t('workspace.bibliography.toLibrary.added', { key: ref.citekey }) }),
+      onError: (error) =>
+        setNotice({
+          kind: 'error',
+          text:
+            errorCode(error) === LIBRARY_ERRORS.CITEKEY_TAKEN
+              ? t('workspace.bibliography.toLibrary.taken', { key: record.key })
+              : t('workspace.bibliography.toLibrary.failed', { message: libraryError(error) }),
+        }),
+    });
+  };
+
+  const libraryCount = libraryRefs.data?.length ?? 0;
+  const attention = libraryFileNeedsAttention(libraryFile.data);
+  const refresh = () => {
+    data.refetch();
+    void libraryRefs.refetch();
+    void libraryFile.refetch();
+  };
+
+  return (
+    <div className="flex h-full min-h-0 flex-col">
+      <PanelHeader title={t('workspace.bibliography.title')}>
+        <IconButton label={t('workspace.bibliography.refresh')} onClick={refresh}>
+          <RefreshCwIcon strokeWidth={1.5} />
+        </IconButton>
+        {section === 'project' ? (
+          <IconButton label={t('workspace.bibliography.newEntry')} onClick={() => setDialogOpen(true)}>
+            <PlusIcon strokeWidth={1.5} />
+          </IconButton>
+        ) : (
+          <IconButton label={t('workspace.bibliography.library.add')} onClick={() => setAdding(true)}>
+            <PlusIcon strokeWidth={1.5} />
+          </IconButton>
+        )}
+      </PanelHeader>
+      <SectionTabs
+        value={section}
+        onChange={(next) => {
+          setSection(next);
+          setNotice(null);
+        }}
+        counts={{ project: data.records.length, library: libraryCount }}
+        attention={attention}
+      />
+
+      {section === 'project' ? (
+        <ProjectSection
+          data={data}
+          uses={uses}
+          canCite={canCite}
+          variants={variants}
+          actions={actions}
+          setNotice={setNotice}
+          onNewEntry={() => setDialogOpen(true)}
+          onAddToLibrary={(record) => void addToLibrary(record)}
+          onListed={setListed}
+        />
+      ) : (
+        <LibrarySection
+          projectId={projectId}
+          references={{ data: libraryRefs.data, isPending: libraryRefs.isPending, isFetching: libraryRefs.isFetching, error: libraryRefs.error, refetch: () => void libraryRefs.refetch() }}
+          file={libraryFile.data}
+          conflicts={data.libraryConflicts}
+          uses={uses}
+          canCite={canCite}
+          variants={variants}
+          actions={actions}
+          notify={setNotice}
+          adding={adding}
+          onAddingChange={setAdding}
+        />
+      )}
+
+      <p role="status" aria-live="polite" className={cn('min-h-0 shrink-0 px-3 text-[11px]', notice && 'py-1', notice?.kind === 'error' ? 'text-destructive' : 'text-muted-foreground')}>
+        {notice?.text}
+      </p>
+      {section === 'project' && data.records.length > 0 && (
+        <p className="shrink-0 border-t border-border px-3 py-1.5 text-[11px] text-muted-foreground">
+          <span className="tabular-nums">{t('workspace.bibliography.count', { count: listed })}</span> · <span>{canCite ? t('workspace.bibliography.hint') : t('workspace.bibliography.citeUnavailable')}</span>
+        </p>
+      )}
+      {section === 'library' && libraryCount > 0 && !adding && (
+        <p className="shrink-0 border-t border-border px-3 py-1.5 text-[11px] text-muted-foreground">
+          <span className="tabular-nums">{t('workspace.bibliography.library.count', { count: libraryCount })}</span> · <span>{canCite ? t('workspace.bibliography.hint') : t('workspace.bibliography.citeUnavailable')}</span>
+        </p>
+      )}
+
+      {dialogOpen && (
+        <NewEntryDialog
+          files={data.files}
+          defaultFile={defaultFile}
+          existingKeys={data.keys}
+          onClose={() => setDialogOpen(false)}
+          onSubmit={async (path, text, key) => {
+            const result = await actions.appendEntry(path, text);
+            if (result.ok) {
+              setDialogOpen(false);
+              setNotice({ kind: 'info', text: t('workspace.bibliography.status.added', { key, path }) });
+            }
+            return result;
+          }}
+        />
+      )}
+    </div>
+  );
+}
+
+/** "Proyecto / Biblioteca": where the listed references come from (the project's `.bib` files, or the library via `pliego.bib`). */
+function SectionTabs({ value, onChange, counts, attention }: { value: Section; onChange: (next: Section) => void; counts: Record<Section, number>; attention: boolean }) {
+  const { t } = useTranslation();
+  const sections: Section[] = ['project', 'library'];
+  return (
+    <div
+      role="tablist"
+      aria-label={t('workspace.bibliography.sections.label')}
+      className="flex shrink-0 border-b border-border px-2 pt-1.5"
+      onKeyDown={(e) => {
+        if (e.key !== 'ArrowLeft' && e.key !== 'ArrowRight') return;
+        e.preventDefault();
+        const next = value === 'project' ? 'library' : 'project';
+        onChange(next);
+        (e.currentTarget.querySelector(`[data-section="${next}"]`) as HTMLElement | null)?.focus();
+      }}
+    >
+      {sections.map((id) => (
+        <button
+          key={id}
+          type="button"
+          role="tab"
+          data-section={id}
+          aria-selected={value === id}
+          tabIndex={value === id ? 0 : -1}
+          onClick={() => onChange(id)}
+          className={cn(
+            '-mb-px flex h-7 items-center gap-1.5 border-b-2 px-2 text-[12px] outline-none focus-visible:ring-2 focus-visible:ring-ring/50 focus-visible:ring-inset',
+            value === id ? 'border-primary font-medium text-foreground' : 'border-transparent text-muted-foreground hover:text-foreground',
+          )}
+        >
+          {t(`workspace.bibliography.sections.${id}`)}
+          <span className="text-[11px] font-normal text-muted-foreground tabular-nums">{counts[id]}</span>
+          {id === 'library' && attention && (
+            <span aria-hidden className="size-1.5 rounded-full bg-warning" />
+          )}
+        </button>
+      ))}
+    </div>
+  );
+}
+
+interface ProjectSectionProps {
+  data: BibliographyData;
+  uses: ReadonlyMap<string, number>;
+  canCite: boolean;
+  variants: readonly CiteCommand[];
+  actions: BibliographyActions;
+  setNotice: (notice: Notice | null) => void;
+  onNewEntry: () => void;
+  onAddToLibrary: (record: BibRecord) => void;
+  /** Reports how many entries are listed (after search and filter). */
+  onListed: (count: number) => void;
+}
+
+/** The project's own `.bib` entries: search, usage filter, windowed list, warnings (library conflicts included). */
+function ProjectSection({ data, uses, canCite, variants, actions, setNotice, onNewEntry, onAddToLibrary, onListed }: ProjectSectionProps) {
+  const { t } = useTranslation();
+  const [query, setQuery] = useState('');
+  const [filter, setFilter] = useState<Filter>(FILTER.ALL);
+  const scrollRef = useRef<HTMLDivElement>(null);
+  const listRef = useRef<HTMLUListElement>(null);
+  // Roving tabindex: the entry (0-based among entries, headers excluded) that holds the list's single tab stop.
+  const [activeRow, setActiveRow] = useState(0);
+  const pendingFocus = useRef<number | null>(null);
+  const [warningsOpen, setWarningsOpen] = useState(false);
+
   const filtered = useMemo(() => filterRecords(data.records, query), [data.records, query]);
   const items = useMemo(() => buildItems(filtered, uses, filter), [filtered, uses, filter]);
   // Positions of the entries and of the group headers inside `items`.
@@ -119,6 +304,7 @@ export function BibliographyPanel({ projectId }: { projectId: string }) {
   }, [items]);
   const multipleFiles = data.files.length > 1;
   const count = entryAt.length;
+  useEffect(() => onListed(count), [count, onListed]);
   const active = Math.min(activeRow, Math.max(0, count - 1));
   /** The header of the group the viewport starts in: it stays pinned to the top while its entries scroll. */
   const stickyFor = (startIndex: number): number | undefined => headerAt.filter((index) => index <= startIndex).at(-1);
@@ -214,15 +400,7 @@ export function BibliographyPanel({ projectId }: { projectId: string }) {
   const hasEntries = data.records.length > 0;
 
   return (
-    <div className="flex h-full min-h-0 flex-col">
-      <PanelHeader title={t('workspace.bibliography.title')}>
-        <IconButton label={t('workspace.bibliography.refresh')} onClick={data.refetch}>
-          <RefreshCwIcon strokeWidth={1.5} />
-        </IconButton>
-        <IconButton label={t('workspace.bibliography.newEntry')} onClick={() => setDialogOpen(true)}>
-          <PlusIcon strokeWidth={1.5} />
-        </IconButton>
-      </PanelHeader>
+    <>
       <div className="shrink-0 space-y-2 border-b border-border p-2">
         <label className="flex h-7 items-center gap-2 border border-border bg-background px-2 focus-within:border-foreground/50">
           <SearchIcon aria-hidden strokeWidth={1.5} className="size-3.5 shrink-0 text-muted-foreground" />
@@ -262,7 +440,7 @@ export function BibliographyPanel({ projectId }: { projectId: string }) {
             title={t('workspace.bibliography.empty')}
             description={t('workspace.bibliography.emptyDescription')}
             actions={
-              <Button size="sm" onClick={() => setDialogOpen(true)}>
+              <Button size="sm" onClick={onNewEntry}>
                 <PlusIcon data-icon="inline-start" strokeWidth={1.5} />
                 {t('workspace.bibliography.addEntry')}
               </Button>
@@ -306,6 +484,8 @@ export function BibliographyPanel({ projectId }: { projectId: string }) {
                   variants={variants}
                   onCite={(command) => cite(record, command)}
                   onOpen={() => void openRange(record.path, record.range)}
+                  onAddToLibrary={() => onAddToLibrary(record)}
+                  conflictWith={data.libraryConflicts.has(record.key.toLowerCase()) ? LIBRARY_FILE : null}
                 />
               );
             })}
@@ -313,32 +493,7 @@ export function BibliographyPanel({ projectId }: { projectId: string }) {
         )}
       </div>
 
-      <p role="status" aria-live="polite" className={cn('min-h-0 shrink-0 px-3 text-[11px]', notice && 'py-1', notice?.kind === 'error' ? 'text-destructive' : 'text-muted-foreground')}>
-        {notice?.text}
-      </p>
-      {hasEntries && (
-        <p className="shrink-0 border-t border-border px-3 py-1.5 text-[11px] text-muted-foreground">
-          <span className="tabular-nums">{t('workspace.bibliography.count', { count })}</span> · <span>{canCite ? t('workspace.bibliography.hint') : t('workspace.bibliography.citeUnavailable')}</span>
-        </p>
-      )}
-
-      {dialogOpen && (
-        <NewEntryDialog
-          files={data.files}
-          defaultFile={defaultFile}
-          existingKeys={data.keys}
-          onClose={() => setDialogOpen(false)}
-          onSubmit={async (path, text, key) => {
-            const result = await actions.appendEntry(path, text);
-            if (result.ok) {
-              setDialogOpen(false);
-              setNotice({ kind: 'info', text: t('workspace.bibliography.status.added', { key, path }) });
-            }
-            return result;
-          }}
-        />
-      )}
-    </div>
+    </>
   );
 }
 
@@ -385,6 +540,7 @@ function issueText(issue: BibIssue, t: TFunction): string {
       where: issue.reason ?? t('workspace.bibliography.sameFile'),
     });
   }
+  if (issue.kind === ISSUE_KIND.LIBRARY_CONFLICT) return t('workspace.bibliography.issue.libraryConflict', { key: issue.key ?? '', where: issue.reason ?? LIBRARY_FILE });
   if (issue.kind === ISSUE_KIND.UNREADABLE) return t('workspace.bibliography.issue.unreadable', { message: issue.message });
   const known = issue.reason ? MALFORMED_KEY[issue.reason as keyof typeof MALFORMED_KEY] : undefined;
   return known ? t(known) : t('workspace.bibliography.issue.malformed.fallback');

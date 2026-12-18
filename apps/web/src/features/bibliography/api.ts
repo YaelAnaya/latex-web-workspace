@@ -2,7 +2,7 @@ import { queryOptions, useQuery } from '@tanstack/react-query';
 import type { components } from '@latexws/api-client';
 import { api } from '@/lib/api';
 import { queryKeys } from '@/lib/query-keys';
-import { ISSUE_KIND, type BibIssue, type BibRecord, type IssueKind, type ServerIndex } from './lib/merge';
+import { BIB_SOURCE, ISSUE_KIND, type BibIssue, type BibRecord, type IssueKind, type ServerIndex } from './lib/merge';
 
 type Schemas = components['schemas'];
 
@@ -23,6 +23,7 @@ function toRecord(entry: Schemas['BibEntry']): BibRecord {
     range: entry.range,
     keyRange: entry.keyRange,
     live: false,
+    source: entry.source === BIB_SOURCE.LIBRARY ? BIB_SOURCE.LIBRARY : BIB_SOURCE.PROJECT,
   };
 }
 
@@ -44,6 +45,7 @@ export async function fetchBibliography(projectId: string, signal?: AbortSignal)
   const entries: BibRecord[] = [];
   let warnings: BibIssue[] = [];
   let files: string[] = [];
+  let libraryFiles: string[] = [];
   let cursor: string | undefined;
   for (let page = 0; page < MAX_PAGES; page += 1) {
     const { data } = await api.typed.GET('/api/v1/projects/{projectId}/bibliography', {
@@ -53,11 +55,12 @@ export async function fetchBibliography(projectId: string, signal?: AbortSignal)
     const body = data as Schemas['BibliographyIndex'];
     entries.push(...body.entries.map(toRecord));
     warnings = body.warnings.map(toIssue);
-    files = body.files.map((f) => f.path);
+    files = body.files.filter((f) => f.source !== BIB_SOURCE.LIBRARY).map((f) => f.path);
+    libraryFiles = body.files.filter((f) => f.source === BIB_SOURCE.LIBRARY).map((f) => f.path);
     if (!body.nextCursor) break;
     cursor = body.nextCursor;
   }
-  return { entries, warnings, files };
+  return { entries, warnings, files, libraryFiles };
 }
 
 export function bibliographyQueryOptions(projectId: string) {
