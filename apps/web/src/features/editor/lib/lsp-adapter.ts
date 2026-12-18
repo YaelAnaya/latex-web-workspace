@@ -9,6 +9,10 @@ import { setDiagnostics, type Diagnostic as CmDiagnostic } from '@codemirror/lin
 import type { EditorState, Extension, TransactionSpec } from '@codemirror/state';
 import { EditorView, hoverTooltip, keymap, type Tooltip } from '@codemirror/view';
 import type { DocVersion, Diagnostic, Position, Range } from '@/lib/api-contract';
+import { cursorDocs } from './command-docs/cursor-docs';
+import { renderDocCard, renderDocInfo } from './command-docs/doc-card';
+import { commandAt, lookupCommand, type CommandHit } from './command-docs/index';
+import { isCompletableItem } from './completion-filter';
 import { renderHoverContent } from './hover-render';
 import { offsetToPosition, rangeToOffsets } from './positions';
 
@@ -267,6 +271,15 @@ export function mapCompletions(
         return resolved === undefined ? null : renderCompletionInfo(item, resolved);
       };
     } else if (item.documentation) completion.info = item.documentation; // string → rendered as text by CodeMirror
+    // Commands the server leaves undocumented get the catalogue's signature + summary.
+    const catalogued = item.kind === COMPLETION_TYPES.COMMAND ? lookupCommand(item.label) : null;
+    if (catalogued && !item.documentation) {
+      const lspInfo = completion.info;
+      completion.info =
+        typeof lspInfo === 'function'
+          ? async (c) => (await lspInfo(c)) ?? renderDocInfo(catalogued)
+          : () => renderDocInfo(catalogued);
+    }
     const editFrom = item.textEdit ? rangeToOffsets(doc, item.textEdit.range).from : null;
     const newText = item.textEdit?.newText ?? item.insertText ?? item.label;
     completion.apply = (view, _completion, applyFrom, applyTo) => {
@@ -299,7 +312,8 @@ export function lspCompletionSource(options: LspBindingOptions): CompletionSourc
     // Drop stale responses (TRD §4): the buffer moved on while we waited.
     const current = options.documentRef(context.state);
     if (!list || context.aborted || !current || !sameVersion(list.version, current.version)) return null;
-    if (list.items.length === 0) return null;
+    const items = list.items.filter(isCompletableItem);
+    if (items.length === 0) return null;
     const adapter = options.adapter();
     const loadResolve =
       adapter.resolve && adapter.supportsResolve?.()
@@ -308,26 +322,45 @@ export function lspCompletionSource(options: LspBindingOptions): CompletionSourc
             options.resolveDelayMs,
           )
         : undefined;
-    const { from, options: completions } = mapCompletions(context.state, list, word?.from ?? context.pos, loadResolve);
+    const { from, options: completions } = mapCompletions(context.state, { ...list, items }, word?.from ?? context.pos, loadResolve);
     return { from, options: completions, validFor: list.isIncomplete ? undefined : /^\\?[\w@:*-]*$/ };
   };
 }
 
+function docTooltip(hit: CommandHit): Tooltip {
+  return {
+    pos: hit.from,
+    end: hit.to,
+    above: true,
+    create: (view) => ({ dom: renderDocCard(hit.doc, { argIndex: hit.argIndex, view }, view.dom.ownerDocument) }),
+  };
+}
+
+/**
+ * Hover: the catalogue card on a command name (no request); inside an
+ * argument the LSP wins when it has something (citation entries, labels,
+ * packages), else the card explains the argument. Works without the LSP.
+ */
 export function lspHover(options: LspBindingOptions): Extension {
   return hoverTooltip(async (view, pos): Promise<Tooltip | null> => {
+    const hit = commandAt(view.state, pos);
+    if (hit && hit.argIndex === -1) return docTooltip(hit);
     const ref = options.documentRef(view.state);
-    if (!ref) return null;
-    const controller = new AbortController();
-    const hover = await options.adapter().hover(ref, offsetToPosition(view.state.doc, pos), controller.signal);
-    const current = options.documentRef(view.state);
-    if (!hover || !hover.contents.trim() || !current || !sameVersion(hover.version, current.version)) return null;
-    const range = hover.range ? rangeToOffsets(view.state.doc, hover.range) : { from: pos, to: pos };
-    return {
-      pos: range.from,
-      end: range.to,
-      above: true,
-      create: () => ({ dom: renderHoverContent(hover.contents, hover.kind ?? 'plaintext', view.dom.ownerDocument) }),
-    };
+    if (ref) {
+      const controller = new AbortController();
+      const hover = await options.adapter().hover(ref, offsetToPosition(view.state.doc, pos), controller.signal).catch(() => null);
+      const current = options.documentRef(view.state);
+      if (hover && hover.contents.trim() && current && sameVersion(hover.version, current.version)) {
+        const range = hover.range ? rangeToOffsets(view.state.doc, hover.range) : { from: pos, to: pos };
+        return {
+          pos: range.from,
+          end: range.to,
+          above: true,
+          create: () => ({ dom: renderHoverContent(hover.contents, hover.kind ?? 'plaintext', view.dom.ownerDocument) }),
+        };
+      }
+    }
+    return hit ? docTooltip(hit) : null;
   });
 }
 
@@ -380,6 +413,7 @@ export function lspExtensions(options: LspBindingOptions, extraSources: readonly
   return [
     autocompletion({ override: [lspCompletionSource(options), ...extraSources], activateOnTyping: true, icons: true }),
     lspHover(options),
+    cursorDocs(),
     navigationKeymap(options),
     definitionOnModClick(options),
   ];

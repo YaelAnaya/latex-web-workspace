@@ -17,8 +17,9 @@ import {
   rectangularSelection,
 } from '@codemirror/view';
 import { editorHighlighting, editorTheme } from './editor-theme';
-import { languageExtension, type LanguageId } from './languages';
+import { LANGUAGE_IDS, languageExtension, type LanguageId } from './languages';
 import { lspExtensions, type LspBindingOptions } from './lsp-adapter';
+import { stickySection, stickySectionTheme } from './sticky-section';
 
 export interface EditorCommands {
   save: () => void;
@@ -96,6 +97,7 @@ export function createEditorExtensions(options: EditorExtensionOptions): Extensi
     // tabindex=0 lets axe see focusable content inside the scrollable .cm-scroller (scrollable-region-focusable).
     EditorView.contentAttributes.of({ 'aria-label': options.label, tabindex: '0', spellcheck: 'false', autocorrect: 'off', autocapitalize: 'off' }),
     languageExtension(options.languageId),
+    ...(options.languageId === LANGUAGE_IDS.LATEX ? [stickySection, stickySectionTheme] : []),
     editorHighlighting,
     editorTheme,
     lspExtensions(options.lsp, options.completions),

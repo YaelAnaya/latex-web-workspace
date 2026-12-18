@@ -12,6 +12,7 @@ export const SHORTCUT_LABELS = {
   find: () => `${mod()}F`,
   replace: () => (isMacPlatform() ? '⌘⌥F' : 'Ctrl+H'),
   definition: () => 'F12',
+  commandDocs: () => `${mod()}I`,
   references: () => `${shift()}F12`,
   toggleSidebar: () => `${mod()}B`,
   togglePanel: () => `${mod()}J`,

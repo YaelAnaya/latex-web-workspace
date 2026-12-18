@@ -11,6 +11,7 @@ import {
   DollarSignIcon,
   HighlighterIcon,
   ImageIcon,
+  InfoIcon,
   ItalicIcon,
   LinkIcon,
   PercentIcon,
@@ -28,6 +29,7 @@ import { useState, type ReactNode } from 'react';
 import { useTranslation } from 'react-i18next';
 import { SHORTCUT_LABELS } from '@/features/editor-shell/shortcuts';
 import { useEditorSessionInstance } from '../editor-context';
+import { showCommandDocs } from '../lib/command-docs/cursor-docs';
 import { editCommands } from '../lib/edit-commands';
 import type { EditorTools } from './EditorToolbar';
 
@@ -136,6 +138,12 @@ export function EditorContextMenu({ tools, onForwardSync, children }: { tools: E
             {tl('ref')}
           </Item>
           {separator}
+          <Item icon={InfoIcon} kbd={SHORTCUT_LABELS.commandDocs()} onSelect={run((v) => {
+            v.focus();
+            showCommandDocs(v);
+          })}>
+            {t('workspace.commandDocs.show')}
+          </Item>
           <Item icon={ArrowUpRightIcon} kbd={SHORTCUT_LABELS.definition()} onSelect={run((v) => editCommands.runKey(v, 'F12'))}>
             {cm('definition')}
           </Item>
