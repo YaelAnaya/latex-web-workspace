@@ -89,7 +89,7 @@ function NavRow({ to, icon: Icon, label, collapsed, count }: { to: ViewPath; ico
             <Icon aria-hidden strokeWidth={STROKE} className={ICON} />
             <span className={cn('min-w-0 flex-1 truncate', collapsed && 'sr-only')}>{label}</span>
             {!collapsed && count !== undefined && (
-              <span aria-hidden className="text-[12px] tabular-nums opacity-70">
+              <span aria-hidden className="text-[12px] tabular-nums">
                 {formatNumber(count, i18n.language)}
               </span>
             )}
@@ -112,7 +112,7 @@ function SearchRow({ collapsed }: { collapsed: boolean }) {
         {!collapsed && (
           <>
             <span className="flex-1 text-left">{t('shell.search')}</span>
-            <kbd aria-hidden className="font-sans text-[11px] opacity-80">
+            <kbd aria-hidden className="font-sans text-[11px]">
               ⌘K
             </kbd>
           </>

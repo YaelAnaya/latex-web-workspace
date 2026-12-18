@@ -261,7 +261,7 @@ function Stack() {
               className={cn('flex h-7 items-center gap-1 px-2 text-[12px] text-muted-foreground hover:text-foreground aria-pressed:bg-foreground/[0.06] aria-pressed:text-foreground', FOCUS)}
             >
               {t(`status.filters.${f}`)}
-              {badge[f] > 0 && <span className="text-[11px] tabular-nums opacity-70">{formatNumber(badge[f], i18n.language)}</span>}
+              {badge[f] > 0 && <span className="text-[11px] tabular-nums">{formatNumber(badge[f], i18n.language)}</span>}
             </button>
           ))}
         </div>

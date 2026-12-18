@@ -10,6 +10,11 @@ export function pdfPane(page: Page): Locator {
   return page.getByRole('region', { name: 'PDF' });
 }
 
+/** Build outcomes (and other notices) are toasts in this region; a new build replaces the previous outcome. */
+export function toastRegion(page: Page): Locator {
+  return page.getByRole('region', { name: 'Notifications' });
+}
+
 /** The "N / M" page counter of the PDF toolbar: current page input + total. */
 export function pdfPageInput(page: Page): Locator {
   return pdfPane(page).getByRole('textbox', { name: 'Go to page' });
