@@ -21,6 +21,7 @@ import {
   pdfPane,
   sampleBuilds,
   texProcessesUnder,
+  toastRegion,
 } from '../support/build';
 import { editorCursor, editorTab, editorText, expect, mod, openFile, openWorkspace, buildStatus, test } from '../support/fixtures';
 
@@ -106,8 +107,8 @@ test.describe('build and PDF', () => {
     await buildButton(page).click();
     await expect.poll(async () => (await listBuilds(project.id))[0]?.status, { timeout: 110_000 }).toBe('failed');
 
-    // Last valid PDF stays with the explanatory notice.
-    await expect(pdfPane(page).getByText('Build finished with errors. The last valid PDF is kept.')).toBeVisible();
+    // Last valid PDF stays; the failure toast explains it.
+    await expect(toastRegion(page).getByText('Build finished with errors. The last valid PDF is kept.')).toBeVisible();
     await expect(pdfCanvases(page).first()).toBeVisible();
     await expectPdfRendered(page, 2);
     await expect(buildStatus(page)).toContainText('Build failed');
@@ -134,7 +135,7 @@ test.describe('build and PDF', () => {
     await buildButton(page).click();
     await expect.poll(async () => (await listBuilds(project.id))[0]?.status, { timeout: 110_000 }).toBe('succeeded');
     await expect(problems.getByRole('button', { name: /Undefined control sequence/i })).toHaveCount(0);
-    await expect(pdfPane(page).getByText('Build finished with errors. The last valid PDF is kept.')).toBeHidden();
+    await expect(toastRegion(page).getByText('Build finished with errors. The last valid PDF is kept.')).toBeHidden();
     await expect(buildStatus(page)).toContainText('PDF up to date');
   });
 
