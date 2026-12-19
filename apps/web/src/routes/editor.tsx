@@ -19,8 +19,11 @@ import { BottomPanel } from '@/features/build/components/BottomPanel';
 import { BuildDialogs } from '@/features/build/components/BuildDialogs';
 import { CompileControls } from '@/features/build/components/CompileControls';
 import { CompileOptionsPanel } from '@/features/build/components/CompileOptionsPanel';
+import { LocationlessErrorsBanner } from '@/features/build/components/LocationlessErrorsBanner';
 import { Toaster } from '@/components/app/toast/Toaster';
 import { useBuildWorkspace } from '@/features/build/use-build-workspace';
+import { useEditorBuildDiagnostics } from '@/features/build/use-editor-build-diagnostics';
+import { DiagnosticCard } from '@/features/editor/components/DiagnosticCard';
 import { ConflictBanner, LeaseBanner } from '@/features/editor/components/DocumentBanners';
 import { EditorPane } from '@/features/editor/components/EditorPane';
 import { ReferencesPanel } from '@/features/editor/components/ReferencesPanel';
@@ -79,6 +82,7 @@ function Workspace({ project }: { project: Project }) {
   const commands = workspace.commands;
   const { restored } = useWorkspaceSession(project.id, workspace);
   useLibrarySync(project.id, workspace);
+  useEditorBuildDiagnostics(project.id, workspace.diagnostics);
   const recovery = useRecovery({
     projectId: project.id,
     workspace,
@@ -257,6 +261,7 @@ function Workspace({ project }: { project: Project }) {
         <LeaseBanner lease={docs.lease} onTakeover={docs.takeover} />
         <RecoveryBanner recovery={recovery} />
         <ConflictBanner conflicts={docs.conflicts} controller={documents} session={session} />
+        <LocationlessErrorsBanner projectId={project.id} />
         <main id="main" tabIndex={-1} className="relative flex min-h-0 flex-1 flex-col">
           <EditorLayout
             compact={compact}
@@ -268,6 +273,7 @@ function Workspace({ project }: { project: Project }) {
             panel={<BottomPanel projectId={project.id} build={buildUi.build.build} dirtyPaths={buildUi.dirtyPaths} notify={setNotice} references={<ReferencesPanel workspace={workspace} />} />}
           />
           <ActivityStack />
+          <DiagnosticCard projectId={project.id} rootTex={project.settings.rootTex ?? null} />
         </main>
         <StatusBar projectId={project.id} texlab={texlabStatus(docs.lsp, project.trusted)} onTexlabRetry={docs.retryLsp} dirtyPaths={buildUi.dirtyPaths} notice={notice} />
       </div>

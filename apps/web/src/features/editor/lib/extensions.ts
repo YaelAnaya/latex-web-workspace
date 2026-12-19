@@ -1,7 +1,7 @@
 import { closeBrackets, closeBracketsKeymap, completionKeymap, type CompletionSource } from '@codemirror/autocomplete';
 import { defaultKeymap, history, historyKeymap, indentWithTab } from '@codemirror/commands';
 import { bracketMatching, foldGutter, foldKeymap, indentOnInput, indentUnit } from '@codemirror/language';
-import { lintGutter, lintKeymap } from '@codemirror/lint';
+import { lintKeymap } from '@codemirror/lint';
 import { highlightSelectionMatches, openSearchPanel, search, searchKeymap } from '@codemirror/search';
 import { EditorState, type Extension } from '@codemirror/state';
 import {
@@ -16,6 +16,7 @@ import {
   lineNumbers,
   rectangularSelection,
 } from '@codemirror/view';
+import { diagnosticGutter } from './diagnostic-gutter';
 import { editorHighlighting, editorTheme } from './editor-theme';
 import { LANGUAGE_IDS, languageExtension, type LanguageId } from './languages';
 import { lspExtensions, type LspBindingOptions } from './lsp-adapter';
@@ -75,11 +76,12 @@ export function createEditorExtensions(options: EditorExtensionOptions): Extensi
   const { commands } = options;
   return [
     lineNumbers(),
+    // Problem icons right after the line numbers + the problem card's state (F8 / ⇧F8, ⌘.).
+    diagnosticGutter(),
     highlightActiveLineGutter(),
     highlightSpecialChars(),
     history(),
     foldGutter(),
-    lintGutter(),
     drawSelection(),
     dropCursor(),
     EditorState.allowMultipleSelections.of(true),

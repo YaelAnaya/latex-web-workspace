@@ -4,6 +4,7 @@ import {
   BoldIcon,
   BookOpenIcon,
   ChevronRightIcon,
+  CircleAlertIcon,
   ClipboardPasteIcon,
   CodeIcon,
   CopyIcon,
@@ -30,6 +31,7 @@ import { useTranslation } from 'react-i18next';
 import { SHORTCUT_LABELS } from '@/features/editor-shell/shortcuts';
 import { useEditorSessionInstance } from '../editor-context';
 import { showCommandDocs } from '../lib/command-docs/cursor-docs';
+import { stepProblem } from '../lib/diagnostic-gutter';
 import { editCommands } from '../lib/edit-commands';
 import type { EditorTools } from './EditorToolbar';
 
@@ -149,6 +151,9 @@ export function EditorContextMenu({ tools, onForwardSync, children }: { tools: E
           </Item>
           <Item icon={BookOpenIcon} kbd={SHORTCUT_LABELS.references()} onSelect={run((v) => editCommands.runKey(v, 'F12', { shiftKey: true }))}>
             {cm('references')}
+          </Item>
+          <Item icon={CircleAlertIcon} kbd={SHORTCUT_LABELS.nextProblem()} onSelect={run((v) => stepProblem(v, 1))}>
+            {cm('nextProblem')}
           </Item>
           <Item icon={CrosshairIcon} kbd={SHORTCUT_LABELS.forwardSync()} onSelect={onForwardSync}>
             {cm('showInPdf')}

@@ -102,6 +102,9 @@ export interface Diagnostic {
   version?: DocVersion;
   buildId?: string;
   stale: boolean;
+  /** Build diagnostics: the tool that reported it (`tex`, `bibtex`, `biber`…) and its log excerpt. */
+  tool?: string | null;
+  raw?: string | null;
 }
 
 /** PDF user space, 1-based page, bottom-left origin, points. */

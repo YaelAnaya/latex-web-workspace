@@ -8,6 +8,37 @@ Personal, non-commercial project. The only supported target is Chrome on macOS (
 
 ## [Unreleased]
 
+### Added (web: problems in the editor gutter)
+
+- **Problem icons right after the line numbers** replace the lint marker column: one icon per line
+  with the most severe problem (circle-× error, triangle warning, circle-i info — shape, not only
+  colour) and a tiny count when the line has several. Squiggles stay.
+- **Problem card (Ficha)**: hovering an icon or a squiggle (300 ms; instant while another card is
+  open) or clicking an icon shows severity, `file:line`, source (TexLab, TeX, BibTeX, Biber,
+  latexmk), a plain-language reading, the tool's message, quick fixes and the collapsible log, with
+  "1 de N" for lines with several problems and an *Obsoleto* badge for stale ones. Click pins it;
+  Esc or a click outside closes it. Placed past the gutter, below its line or above it when the room
+  below is short, never clipped; only a pointer-opened card animates.
+- **Keyboard**: the gutter is one Tab stop (↑/↓ between icons, Enter opens the card and moves focus
+  into it, Esc returns to the icon); **F8 / ⇧F8** go to the next / previous problem line of the file
+  and open its card; **⌘.** applies the suggested fix. "Ir al siguiente problema" in the editor's
+  context menu.
+- **Explanations and quick fixes** from the message catalogue (`features/build/lib/explain`, now
+  also covering TexLab's *Unused label/entry*, *Undefined reference*, *Duplicate label* and brace
+  errors). Fixes only where deterministic: *Cargar el paquete X* (an undefined command the
+  command-docs catalogue attributes to a package the root does not load; one undoable edit of the
+  root buffer, never a disk write; never for biblatex) and *Escribir x_i entre $…$* (when "Missing $"
+  points at a line with exactly one such token). Unknown messages show only the tool's own text.
+- **Build diagnostics in the editor**: the latest build's problems now reach squiggles, icons and the
+  card next to TexLab's (`tool` and `raw` carried through). They follow their text through edits
+  until the next build replaces them (a TexLab update no longer puts them back on their old line)
+  and read *Obsoleto* while the buffer has unsaved edits.
+- TexLab's "Undefined reference" on a key inside a `\cite`-family argument reads as a missing
+  citation (no `.bib`/`pliego.bib` entry or bibliography not built), not a missing `\label`; brace
+  errors in a `.bib` read as a `.bib` syntax error. Build errors with no file get a thin
+  banner above the editor with "Ver en Problemas". The Problems panel and status-bar counts are
+  unchanged.
+
 ### Added (web: reference library UI, ADR-0007 phase 3)
 
 - **`/library` is a real table**: key, title, authors, year, type and project count, with the

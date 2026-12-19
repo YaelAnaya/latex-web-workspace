@@ -8,6 +8,7 @@ import {
 import { setDiagnostics, type Diagnostic as CmDiagnostic } from '@codemirror/lint';
 import type { EditorState, Extension, TransactionSpec } from '@codemirror/state';
 import { EditorView, hoverTooltip, keymap, type Tooltip } from '@codemirror/view';
+import { problemAt } from './diagnostic-gutter';
 import type { DocVersion, Diagnostic, Position, Range } from '@/lib/api-contract';
 import { cursorDocs } from './command-docs/cursor-docs';
 import { renderDocCard, renderDocInfo } from './command-docs/doc-card';
@@ -343,6 +344,8 @@ function docTooltip(hit: CommandHit): Tooltip {
  */
 export function lspHover(options: LspBindingOptions): Extension {
   return hoverTooltip(async (view, pos): Promise<Tooltip | null> => {
+    // Over a problem's range the problem card answers (lib/diagnostic-gutter): one card at a time.
+    if (problemAt(view.state, pos)) return null;
     const hit = commandAt(view.state, pos);
     if (hit && hit.argIndex === -1) return docTooltip(hit);
     const ref = options.documentRef(view.state);
@@ -426,8 +429,22 @@ const SEVERITY: Record<Diagnostic['severity'], CmDiagnostic['severity']> = {
   hint: 'hint',
 };
 
+/** What the editor's problem card needs beyond CodeMirror's own diagnostic fields. */
+export interface DiagnosticMeta {
+  origin: Diagnostic['source'];
+  stale: boolean;
+  tool: string | null;
+  raw: string | null;
+  /** False when the diagnostic had no range and was pinned to the first line. */
+  located: boolean;
+}
+
+export interface EditorCmDiagnostic extends CmDiagnostic {
+  meta?: DiagnosticMeta;
+}
+
 /** Diagnostics → CodeMirror lint entries, clamped to the current document. */
-export function toCmDiagnostics(state: EditorState, diagnostics: readonly Diagnostic[]): CmDiagnostic[] {
+export function toCmDiagnostics(state: EditorState, diagnostics: readonly Diagnostic[]): EditorCmDiagnostic[] {
   const doc = state.doc;
   return diagnostics.map((d) => {
     const { from, to } = d.range ? rangeToOffsets(doc, d.range) : { from: 0, to: Math.min(doc.line(1).to, doc.length) };
@@ -437,6 +454,7 @@ export function toCmDiagnostics(state: EditorState, diagnostics: readonly Diagno
       severity: SEVERITY[d.severity],
       source: d.stale ? `${d.source} (stale)` : d.source,
       message: d.message,
+      meta: { origin: d.source, stale: d.stale, tool: d.tool ?? null, raw: d.raw ?? null, located: !!d.range },
     };
   });
 }

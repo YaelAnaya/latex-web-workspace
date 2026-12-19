@@ -22,6 +22,13 @@ describe('explain', () => {
     ['biber: command not found', 'missingTool', { tool: 'biber' }],
     ['Missing $ inserted.', 'missingDollar', {}],
     ['There were undefined references.', 'undefinedReferences', {}],
+    // TexLab
+    ['Unused label', 'unusedLabel', { key: '' }],
+    ['Unused entry', 'unusedEntry', { key: '' }],
+    ['Undefined reference', 'undefinedReference', { key: '' }],
+    ['Duplicate label', 'multiplyDefinedLabel', { key: '' }],
+    ['Unexpected "}"', 'extraBrace', {}],
+    ['Expecting a curly bracket: "}"', 'runawayArgument', {}],
   ] as const)('%s → %s', (message, code, params) => {
     expect(explain(message)).toEqual({ code, params });
   });
