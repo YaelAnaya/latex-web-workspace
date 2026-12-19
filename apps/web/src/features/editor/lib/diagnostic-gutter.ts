@@ -485,6 +485,26 @@ function onUpdate(update: ViewUpdate) {
   emit(CARD_EVENTS.CHANGE);
 }
 
+/**
+ * CodeMirror hides the whole gutter column from assistive tech (`aria-hidden` on `.cm-gutters`), which
+ * would hide the focusable problem icons too (axe: aria-hidden-focus). Move the attribute down: every
+ * gutter except ours stays hidden (line numbers, folding), ours stays exposed.
+ */
+function exposeProblemGutter(view: EditorView) {
+  for (const gutters of view.scrollDOM.querySelectorAll<HTMLElement>(':scope > .cm-gutters')) {
+    gutters.removeAttribute('aria-hidden');
+    for (const g of gutters.querySelectorAll<HTMLElement>(':scope > .cm-gutter')) {
+      if (g.classList.contains('cm-diagnostic-gutter')) g.removeAttribute('aria-hidden');
+      else g.setAttribute('aria-hidden', 'true');
+    }
+  }
+}
+
+const problemGutterA11y = ViewPlugin.define((view) => {
+  exposeProblemGutter(view);
+  return { update: (u: ViewUpdate) => exposeProblemGutter(u.view) };
+});
+
 /** The problem gutter + card state. Replaces `lintGutter()`; squiggles stay with `@codemirror/lint`. */
 export function diagnosticGutter(): Extension {
   return [
@@ -496,6 +516,7 @@ export function diagnosticGutter(): Extension {
       markers: (view) => view.state.field(markersField).set,
       initialSpacer: () => spacer,
     }),
+    problemGutterA11y,
     cardPointer,
     cardKeymap,
     EditorView.updateListener.of(onUpdate),

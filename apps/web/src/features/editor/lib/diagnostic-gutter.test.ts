@@ -53,6 +53,15 @@ describe('problem gutter', () => {
     expect(icon(2).getAttribute('aria-label')).toContain('2');
   });
 
+  it('keeps the focusable icons out of aria-hidden (axe aria-hidden-focus) while other gutters stay hidden', () => {
+    const { view } = current!;
+    const icon = current!.icon(2);
+    for (let el: HTMLElement | null = icon; el && el !== view.dom; el = el.parentElement) expect(el.getAttribute('aria-hidden')).toBeNull();
+    const others = [...view.dom.querySelectorAll<HTMLElement>('.cm-gutter:not(.cm-diagnostic-gutter)')];
+    expect(others.length).toBeGreaterThan(0);
+    for (const g of others) expect(g.getAttribute('aria-hidden')).toBe('true');
+  });
+
   it('click pins the card and a second click closes it', () => {
     const { view, icon } = current!;
     icon(2).dispatchEvent(new MouseEvent('click', { bubbles: true }));
