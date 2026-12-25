@@ -281,7 +281,7 @@ export function Explorer({ projectId, onOpenFile, notify, onCloseTabs, onSaveBuf
             }
           />
         ) : (
-          <ul ref={treeRef} role="tree" aria-label={t('workspace.explorer.title')} className="py-1">
+          <ul ref={treeRef} role="tree" aria-label={t('workspace.explorer.title')} className="p-1.5">
             <EntryList
               entries={tree}
               level={1}
