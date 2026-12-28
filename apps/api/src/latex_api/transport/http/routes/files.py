@@ -178,7 +178,7 @@ def delete_file(
     return Response(status_code=status.HTTP_204_NO_CONTENT)
 
 
-def _content_disposition(inline: bool, filename: str) -> str:
+def content_disposition(inline: bool, filename: str) -> str:
     fallback = "".join(c if 0x20 < ord(c) < 0x7F and c not in '"\\;' else "_" for c in filename)
     disposition = "inline" if inline else "attachment"
     return f"{disposition}; filename=\"{fallback}\"; filename*=UTF-8''{quote(filename, safe='')}"
@@ -209,7 +209,7 @@ def get_asset(project_id: ProjectId, path: PathQuery, request: Request, ctx: Ctx
     headers = {
         "ETag": etag,
         "Cache-Control": "private, no-cache",
-        "Content-Disposition": _content_disposition(asset.inline, asset.filename),
+        "Content-Disposition": content_disposition(asset.inline, asset.filename),
         "Content-Security-Policy": "default-src 'none'"
         + ("" if asset.media_type == "application/pdf" else "; sandbox"),
         "X-Content-Type-Options": "nosniff",

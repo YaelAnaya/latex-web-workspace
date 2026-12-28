@@ -1,4 +1,4 @@
-import { BookOpenIcon, CalendarIcon, DownloadIcon, FolderInputIcon, KeyRoundIcon, ShapesIcon, Trash2Icon, TypeIcon, UsersIcon } from 'lucide-react';
+import { BookOpenIcon, CalendarIcon, DownloadIcon, FileTextIcon, FolderInputIcon, KeyRoundIcon, ShapesIcon, Trash2Icon, TypeIcon, UsersIcon } from 'lucide-react';
 import { useTranslation } from 'react-i18next';
 import { DataTable, type DataColumn, type DataTableEmpty } from '@/components/app/DataTable';
 import { ActionsDropdown } from '@/components/app/menu/ActionMenu';
@@ -9,6 +9,7 @@ import { toolbarButton } from '@/features/shell/ViewHeader';
 import type { Reference } from '@/lib/api-contract';
 import { formatNumber } from '@/lib/format';
 import { cn } from '@/lib/utils';
+import { referenceFileUrl } from '../lib/reference-file';
 import { useExportReferences, useReferenceMenu, useUseInProject } from '../use-reference-actions';
 
 const STROKE = 1.5;
@@ -99,6 +100,20 @@ function useColumns(): DataColumn<Reference>[] {
     },
     { id: 'year', header: c('year'), icon: CalendarIcon, className: 'w-16', align: 'right', cell: (r) => <span className="tabular-nums">{r.year ? plainText(r.year) : <span className="text-muted-foreground">—</span>}</span> },
     { id: 'type', header: c('type'), icon: ShapesIcon, className: 'w-28', cell: (r) => <span className="font-mono text-[12px] text-muted-foreground">{r.entryType}</span> },
+    {
+      id: 'pdf',
+      header: t('views.library.pdf.section'),
+      icon: FileTextIcon,
+      className: 'w-16',
+      cell: (r) =>
+        r.file ? (
+          <a href={referenceFileUrl(r.id)} target="_blank" rel="noreferrer" aria-label={t('views.library.pdf.openOf', { key: r.citekey })} title={t('views.library.pdf.open')} className="inline-flex p-1 text-foreground/80 hover:text-primary">
+            <FileTextIcon aria-hidden strokeWidth={STROKE} className="size-4" />
+          </a>
+        ) : (
+          <span className="text-muted-foreground">—</span>
+        ),
+    },
     {
       id: 'projects',
       header: c('projects'),

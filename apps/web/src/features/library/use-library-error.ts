@@ -16,6 +16,8 @@ export const LIBRARY_ERRORS = {
   PROPOSAL_DECIDED: 'REFERENCE_PROPOSAL_DECIDED',
   PROPOSAL_DUPLICATE: 'REFERENCE_PROPOSAL_DUPLICATE',
   MATCH_CHANGED: 'REFERENCE_MATCH_CHANGED',
+  PDF_INVALID: 'REFERENCE_FILE_NOT_PDF',
+  PDF_TOO_LARGE: 'REFERENCE_FILE_TOO_LARGE',
 } as const;
 
 const MESSAGE_KEY = {
@@ -31,6 +33,8 @@ const MESSAGE_KEY = {
   [LIBRARY_ERRORS.PROPOSAL_DECIDED]: 'views.library.errors.proposalDecided',
   [LIBRARY_ERRORS.PROPOSAL_DUPLICATE]: 'views.library.errors.proposalDuplicate',
   [LIBRARY_ERRORS.MATCH_CHANGED]: 'views.library.errors.matchChanged',
+  [LIBRARY_ERRORS.PDF_INVALID]: 'views.library.errors.pdfInvalid',
+  [LIBRARY_ERRORS.PDF_TOO_LARGE]: 'views.library.errors.pdfTooLarge',
 } as const;
 
 export const errorCode = (error: unknown): string | null => (isApiError(error) ? error.code : null);

@@ -23,6 +23,7 @@ from latex_api.domain.library import (
     ProjectRef,
     Reference,
     ReferenceData,
+    ReferenceFileStore,
     fold,
 )
 from latex_api.domain.ports import Clock, EventPublisher, UnitOfWork, UnitOfWorkFactory
@@ -149,6 +150,7 @@ class LibraryService:
         guard: Guard,
         events: EventPublisher,
         files: LibraryFileService,
+        pdfs: ReferenceFileStore,
         parse: Parse,
         serialize: Serialize,
     ) -> None:
@@ -157,6 +159,7 @@ class LibraryService:
         self._guard = guard
         self._events = events
         self._files = files
+        self._pdfs = pdfs
         self._parse = parse
         self._serialize = serialize
 
@@ -255,7 +258,7 @@ class LibraryService:
         return reference
 
     def delete(self, ctx: CallContext, reference_id: str) -> None:
-        """Delete the reference and its usages; affected projects are regenerated."""
+        """Delete the reference, its usages and its PDF; affected projects are regenerated."""
         self._guard.require_human(ctx, action="library.reference.delete")
         with self._uow(write=True) as uow:
             current = self._load(uow, reference_id)
@@ -272,6 +275,7 @@ class LibraryService:
                 },
             )
             uow.commit()
+        self._pdfs.delete(reference_id)
         self.regenerate(ctx, affected)
 
     # -- import --------------------------------------------------------------------------------

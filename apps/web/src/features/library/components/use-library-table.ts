@@ -5,16 +5,17 @@ import type { Reference } from '@/lib/api-contract';
 import { filterReferences, fold } from '../lib/reference';
 
 /** Saved views of the library table (Ledger tabs). */
-export type LibraryTab = 'all' | 'used' | 'unused';
+export type LibraryTab = 'all' | 'used' | 'unused' | 'noPdf';
 export type LibrarySortKey = 'key' | 'year' | 'title' | 'projects';
 
-export const LIBRARY_TABS: readonly LibraryTab[] = ['all', 'used', 'unused'];
+export const LIBRARY_TABS: readonly LibraryTab[] = ['all', 'used', 'unused', 'noPdf'];
 export const LIBRARY_SORT_KEYS: readonly LibrarySortKey[] = ['key', 'year', 'title', 'projects'];
 
 const TAB_TEST: Record<LibraryTab, (r: Reference) => boolean> = {
   all: () => true,
   used: (r) => r.projectCount > 0,
   unused: (r) => r.projectCount === 0,
+  noPdf: (r) => !r.file,
 };
 
 const collator = new Intl.Collator(undefined, { numeric: true, sensitivity: 'base' });

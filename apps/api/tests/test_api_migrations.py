@@ -14,7 +14,7 @@ from latex_api.infrastructure.db.engine import create_sqlite_engine
 from latex_api.infrastructure.db.tables import metadata
 
 SCHEMA_SQL = REPO_ROOT / "docs" / "schema.sql"
-HEAD = "0008_research_sessions"
+HEAD = "0009_reference_files"
 V4 = "0004_single_workspace"
 
 
@@ -44,7 +44,7 @@ def test_upgrade_reproduces_reference_ddl(engine, tmp_path: Path) -> None:
     reference.executescript(SCHEMA_SQL.read_text())
     migrated = sqlite3.connect(tmp_path / "db.sqlite")
     expected = _master(reference)
-    assert len(expected) == 34  # 22 tables + 12 indexes (autoindexes excluded)
+    assert len(expected) == 35  # 23 tables + 12 indexes (autoindexes excluded)
     assert _master(migrated) == expected
     assert migrate.current_revision(engine) == migrate.head_revision() == HEAD
 

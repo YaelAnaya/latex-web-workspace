@@ -9,6 +9,7 @@ Personal MVP on Docker Compose, local access with no authentication ([ADR-0006](
 | `WORKSPACE_DIR:/workspace` bind | RW | — | — |
 | `state:/state` named volume | RW | — | — |
 | `artifacts:/artifacts` | RW | — | — |
+| `library_files:/library-files` | RW | — | — |
 | `requests:/requests` | RW | RO | — |
 | `results:/results` | RO | RW | — |
 | `worker_scratch:/jobs` | — | RW | — |
@@ -50,6 +51,7 @@ services:
           create_host_path: false
       - state:/state
       - artifacts:/artifacts
+      - library_files:/library-files
       - requests:/requests
       - results:/results:ro
   worker:
@@ -75,6 +77,7 @@ networks:
 volumes:
   state: {}
   artifacts: {}
+  library_files: {}
   requests: {}
   results: {}
   worker_scratch: {}
@@ -99,7 +102,7 @@ docker compose up -d --build        # with WORKSPACE_DIR set (see env.example.md
 ```
 
 
-`instance init` records the workspace and install directories (no secret is created), verifies Docker and existing mount; `instance up` runs explicit compose build/pull, health; `instance down` keeps volumes. `doctor` verifies version, mounts, toolchain from heartbeat and fixture; the endpoint is public. Backup of source + SQLite via `latexws instance backup [--include-workspace]` (online) and `latexws instance restore` (stopped; see README "Backup, restore and upgrade"); artifacts are regenerable, drafts are not. Restore on stopped instance and migration test. Update: backup, pull pinned release, one-shot migrations, smoke; rollback requires schema/backup compatibility. Document logs (`docker compose logs`), worker inspection, orphaned queues, permission repair and out-of-space. Do not use `down -v` except explicit deletion with irreversible warning. The application does not install Docker nor change broad permissions automatically.
+`instance init` records the workspace and install directories (no secret is created), verifies Docker and existing mount; `instance up` runs explicit compose build/pull, health; `instance down` keeps volumes. `doctor` verifies version, mounts, toolchain from heartbeat and fixture; the endpoint is public. Backup of source + SQLite via `latexws instance backup [--include-workspace]` (online) and `latexws instance restore` (stopped; see README "Backup, restore and upgrade"); artifacts are regenerable, drafts are not; the temporary PDFs of the library (`library_files`, [ADR-0014](adr/ADR-0014-temporary-reference-pdfs.md)) are not backed up. Restore on stopped instance and migration test. Update: backup, pull pinned release, one-shot migrations, smoke; rollback requires schema/backup compatibility. Document logs (`docker compose logs`), worker inspection, orphaned queues, permission repair and out-of-space. Do not use `down -v` except explicit deletion with irreversible warning. The application does not install Docker nor change broad permissions automatically.
 
 ## 5. Acceptance and security
 

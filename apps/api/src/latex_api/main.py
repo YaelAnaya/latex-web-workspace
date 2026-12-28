@@ -42,6 +42,7 @@ from .transport.ws import lsp as lsp_ws
 
 log = logging.getLogger(__name__)
 API_PREFIX = "/api/v1"
+REFERENCE_FILE_SWEEP_SECONDS = 24 * 3600
 
 DESCRIPTION = """\
 Local-first LaTeX workspace API.
@@ -51,8 +52,8 @@ app's own origin. Every request needs an allowed `Host`; a request carrying `Ori
 from an allowed origin and `Sec-Fetch-Site` (when sent) must be `same-origin` or `none`
 (403 `CROSS_ORIGIN_FORBIDDEN`); requests that change state must be
 `Content-Type: application/json` (415 `UNSUPPORTED_MEDIA_TYPE`; multipart only for asset
-uploads). No CORS headers are ever sent. Requests without `Origin` (CLI, MCP adapter, curl) are
-accepted: any local process of the user can use the API.
+and PDF uploads). No CORS headers are ever sent. Requests without `Origin` (CLI, MCP adapter,
+curl) are accepted: any local process of the user can use the API.
 
 **Client identity (self-declared; audit/UX only, not a security control).** Optional headers
 `X-Latexws-Client: web|cli|mcp` (default `web` with an `Origin`, else `cli`),
@@ -93,6 +94,19 @@ async def _sweep_proposals(container: Container) -> None:
             log.info("expired patch proposals", extra={"count": expired})
 
 
+async def _sweep_reference_files(container: Container) -> None:
+    """Delete the expired PDFs of the library, at startup and once a day (ADR-0014)."""
+    while True:
+        try:
+            expired = await run_in_threadpool(container.reference_files.sweep)
+        except Exception:
+            log.exception("reference file sweep failed")
+        else:
+            if expired:
+                log.info("deleted expired reference files", extra={"count": expired})
+        await asyncio.sleep(REFERENCE_FILE_SWEEP_SECONDS)
+
+
 @asynccontextmanager
 async def _lifespan(app: FastAPI) -> AsyncIterator[None]:
     container: Container = app.state.container
@@ -101,13 +115,17 @@ async def _lifespan(app: FastAPI) -> AsyncIterator[None]:
     log.info("api started", extra={"version": __version__, "epoch": container.bus.epoch})
     await container.build_scheduler.start()
     await container.watcher.start()
-    sweeper = asyncio.create_task(_sweep_proposals(container), name="proposal-expiry-sweep")
+    sweepers = [
+        asyncio.create_task(_sweep_proposals(container), name="proposal-expiry-sweep"),
+        asyncio.create_task(_sweep_reference_files(container), name="reference-file-sweep"),
+    ]
     try:
         yield
     finally:
-        sweeper.cancel()
-        with contextlib.suppress(asyncio.CancelledError):
-            await sweeper
+        for sweeper in sweepers:
+            sweeper.cancel()
+            with contextlib.suppress(asyncio.CancelledError):
+                await sweeper
         await container.watcher.stop()
         await container.build_scheduler.stop()
         await container.lsp.aclose()
@@ -177,6 +195,7 @@ def _route_body_limits(settings: Settings) -> list[tuple[str, str, int]]:
         ("PUT", project + "/drafts", text_json),
         ("POST", library + "/references", bibtex_json),
         ("PUT", library + "/references/[^/]+", bibtex_json),
+        ("PUT", library + "/references/[^/]+/file", settings.max_asset_bytes + 1024 * 1024),
         ("POST", library + "/import", bibtex_json),
         ("POST", library + "/import/preview", bibtex_json),
     ]
@@ -222,7 +241,10 @@ def create_app(settings: Settings | None = None) -> FastAPI:
         AccessGuardMiddleware,
         allowed_hosts=settings.allowed_hosts,
         allowed_origins=settings.allowed_origins,
-        multipart_routes=[("POST", API_PREFIX + r"/projects/[^/]+/files")],
+        multipart_routes=[
+            ("POST", API_PREFIX + r"/projects/[^/]+/files"),
+            ("PUT", API_PREFIX + r"/library/references/[^/]+/file"),
+        ],
     )
     app.add_middleware(
         RequestContextMiddleware,

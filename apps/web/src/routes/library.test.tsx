@@ -22,6 +22,16 @@ Element.prototype.hasPointerCapture ??= () => false;
 Element.prototype.releasePointerCapture ??= () => undefined;
 Element.prototype.scrollIntoView ??= () => undefined;
 
+// PDF.js needs a real browser: the text of the first page is given by the file itself.
+vi.mock('@/features/library/lib/pdf-text', () => ({
+  readPdfText: (file: File) =>
+    new Promise((resolve) => {
+      const reader = new FileReader(); // jsdom has no File.text()
+      reader.onload = () => resolve(reader.result);
+      reader.readAsText(file);
+    }),
+}));
+
 const NOW = '2026-12-12T10:00:00Z';
 const json = (body: unknown, status = 200) => new Response(JSON.stringify(body), { status, headers: { 'content-type': 'application/json' } });
 const problem = (status: number, code: string, detail = code) =>
@@ -53,6 +63,7 @@ interface FakeRef {
   year: string | null;
   doi: string | null;
   projects: string[];
+  file?: { originalName: string; sizeBytes: number; addedAt: string; expiresAt: string } | null;
 }
 
 const PROJECTS = [project('p1', 'tesis-doctoral'), project('p2', 'articulo-icassp')];
@@ -96,6 +107,14 @@ function renderLibrary(refs: FakeRef[], entry = '/library') {
       if (url.hostname !== 'localhost') {
         registry.push(url.href);
         return replies.registry ? replies.registry(url) : new Response('Resource not found.', { status: 404 });
+      }
+      const pdf = /^\/api\/v1\/library\/references\/([^/]+)\/file$/.exec(url.pathname);
+      if (pdf || url.pathname === '/api/v1/library/files') {
+        calls.push({ method: req.method, path: url.pathname, body: null });
+        const targets = pdf ? [store.get(pdf[1]!)!] : [...store.values()];
+        const file = req.method === 'PUT' ? { originalName: 'x.pdf', sizeBytes: 1_800_000, addedAt: NOW, expiresAt: new Date(Date.now() + 30 * 86_400_000).toISOString() } : null;
+        for (const ref of targets) ref.file = file;
+        return file ? json(dto(targets[0]!)) : new Response(null, { status: 204 });
       }
       const text = req.method === 'GET' || req.method === 'DELETE' ? '' : await req.text();
       const body = text ? (JSON.parse(text) as Record<string, unknown>) : null;
@@ -286,6 +305,56 @@ describe('/library', () => {
       ['/api/v1/library/proposals/a/accept', { resolution: 'replace', referenceId: 'r1', useInProject: true }],
       ['/api/v1/library/proposals/decisions', { decision: 'reject', proposalIds: ['b', 'c'], useInProject: true, reason: 'Fuera de alcance' }],
     ]);
+  });
+
+  it('files dropped PDFs under their references: DOI preselects, a title only suggests, nothing is saved before confirming', async () => {
+    const { changes } = renderLibrary([
+      reference('r1', 'smith2020', { doi: '10.1/abc' }),
+      reference('r2', 'garbay2023', { title: 'An Empirical Study of Compressions' }),
+      reference('r3', 'zzz1999'),
+    ]);
+    const user = userEvent.setup();
+    const t = await table();
+    const pdf = (name: string, text: string) => new File([text], name, { type: 'application/pdf' });
+    const files = [pdf('1.pdf', 'doi: 10.1/ABC'), pdf('2.pdf', 'An empirical study of\ncompressions'), new File(['x'], 'notes.txt')];
+    fireEvent.drop(t, { dataTransfer: { files, types: ['Files'] } });
+    const dialog = await screen.findByRole('dialog', { name: 'PDF temporales' });
+    await waitFor(() => expect(within(dialog).getByRole('combobox', { name: 'Referencia de 1.pdf' })).toHaveValue('r1'));
+    expect(within(dialog).getAllByRole('listitem')).toHaveLength(2);
+    const second = await within(dialog).findByRole('combobox', { name: 'Referencia de 2.pdf' });
+    expect(second).toHaveValue('');
+    expect(within(dialog).getByText(/El título coincide con garbay2023/)).toBeInTheDocument();
+    expect(changes()).toEqual([]);
+
+    const save = within(dialog).getByRole('button', { name: 'Guardar PDF' });
+    await user.selectOptions(second, 'r1');
+    expect(save).toBeDisabled(); // two PDFs for one reference
+    await user.selectOptions(second, 'r2');
+    await user.click(save);
+    await waitFor(() => expect(dialog).not.toBeInTheDocument());
+    expect(changes().map((c) => [c.method, c.path])).toEqual([
+      ['PUT', '/api/v1/library/references/r1/file'],
+      ['PUT', '/api/v1/library/references/r2/file'],
+    ]);
+    expect(await within(t).findByRole('link', { name: 'Abrir el PDF de smith2020' })).toHaveAttribute('href', '/api/v1/library/references/r1/file');
+    await user.click(screen.getByRole('tab', { name: /Sin PDF/ }));
+    expect(within(t).getAllByRole('row')).toHaveLength(2);
+    expect(within(t).getByText('zzz1999')).toBeInTheDocument();
+  });
+
+  it('adds and removes the PDF of a reference in the inspector', async () => {
+    const { changes } = renderLibrary([reference('r1', 'smith2020', { doi: '10.1/abc' })]);
+    const user = userEvent.setup();
+    const t = await table();
+    await user.click(within(rowOf(t, 'smith2020')).getByText('Title of smith2020'));
+    const section = within(await screen.findByRole('region', { name: 'PDF' }));
+    expect(section.getByRole('link', { name: 'Ir al artículo' })).toHaveAttribute('href', 'https://doi.org/10.1/abc');
+    await user.upload(section.getByLabelText('Añadir PDF', { selector: 'input' }), new File(['%PDF-'], 'x.pdf', { type: 'application/pdf' }));
+    expect(await section.findByRole('link', { name: 'Abrir PDF' })).toBeInTheDocument();
+    expect(section.getByText(/caduca en 30 días/)).toBeInTheDocument();
+    await user.click(section.getByRole('button', { name: 'Quitar PDF' }));
+    expect(await section.findByText('Sin PDF.')).toBeInTheDocument();
+    expect(changes().map((c) => c.method)).toEqual(['PUT', 'DELETE']);
   });
 
   it('keeps the illustrated empty state, with Import as its action', async () => {

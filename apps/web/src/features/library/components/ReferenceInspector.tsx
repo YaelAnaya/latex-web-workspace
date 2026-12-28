@@ -16,6 +16,7 @@ import { cn } from '@/lib/utils';
 import { useReference, useReplaceReference, useSetUsage } from '../api';
 import { authorList, referenceBibtex } from '../lib/reference';
 import { errorCode, LIBRARY_ERRORS, useLibraryErrorMessage } from '../use-library-error';
+import { ReferencePdf } from './ReferencePdf';
 
 const STROKE = 1.5;
 
@@ -81,6 +82,12 @@ function Body({ reference: ref, onDelete }: { reference: ReferenceDetail; onDele
               </>
             )}
           </dl>
+        </section>
+        <section className={SECTION} aria-labelledby="inspector-pdf">
+          <h3 id="inspector-pdf" className={cn(LABEL, 'mb-0')}>
+            {t('views.library.pdf.section')}
+          </h3>
+          <ReferencePdf reference={ref} />
         </section>
         <Usage reference={ref} />
         <BibtexEditor key={ref.id} reference={ref} />

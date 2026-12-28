@@ -1,5 +1,5 @@
 import { getRouteApi } from '@tanstack/react-router';
-import { DownloadIcon, FileUpIcon, InboxIcon, LibraryBigIcon } from 'lucide-react';
+import { DownloadIcon, FileTextIcon, FileUpIcon, InboxIcon, LibraryBigIcon } from 'lucide-react';
 import { useState } from 'react';
 import { useTranslation } from 'react-i18next';
 import { DataTableFooter, type DataTableEmpty } from '@/components/app/DataTable';
@@ -9,9 +9,11 @@ import { useLibrary, useReferenceProposals } from '@/features/library/api';
 import { ConfirmDeleteReferences } from '@/features/library/components/ConfirmDeleteReferences';
 import { ImportDialog } from '@/features/library/components/ImportDialog';
 import { LibraryBulkActions, LibraryTable } from '@/features/library/components/LibraryTable';
+import { PdfFilesDialog } from '@/features/library/components/PdfFilesDialog';
 import { ProposalsPanel } from '@/features/library/components/ProposalsPanel';
 import { ReferenceInspector } from '@/features/library/components/ReferenceInspector';
 import { LIBRARY_SORT_KEYS, LIBRARY_TABS, useLibraryTableState, type LibraryTab } from '@/features/library/components/use-library-table';
+import { isPdf } from '@/features/library/lib/reference-file';
 import { useExportReferences } from '@/features/library/use-reference-actions';
 import { QueryNoticeChip, QueryNoticeToast } from '@/features/shell/QueryNotice';
 import { useQueryNotice } from '@/features/shell/use-query-notice';
@@ -37,6 +39,8 @@ export function LibraryPage() {
     if (add !== undefined) void navigate({ search: {}, replace: true });
   };
   const [toDelete, setToDelete] = useState<Reference[] | null>(null);
+  /** Files to file as PDFs of the library; null while its dialog is closed. */
+  const [pdfs, setPdfs] = useState<File[] | null>(null);
   const exportRefs = useExportReferences();
   const notice = useQueryNotice(library);
   const selected = table.rows.filter((r) => table.selection.has(r.id));
@@ -54,7 +58,19 @@ export function LibraryPage() {
   const empty = notice.failing && !notice.hasData ? { title: t('states.loadFailedTitle'), ghost: false } : emptyCopy;
 
   return (
-    <div className="relative flex h-full min-h-0 flex-col">
+    <div
+      className="relative flex h-full min-h-0 flex-col"
+      onDragOver={(e) => {
+        if (e.dataTransfer.types.includes('Files')) e.preventDefault();
+      }}
+      onDrop={(e) => {
+        // Dialogs are portals: their drops reach here through React, and are not for the page.
+        if (!e.currentTarget.contains(e.target as Node) || !e.dataTransfer.types.includes('Files')) return;
+        e.preventDefault();
+        const files = [...e.dataTransfer.files].filter(isPdf);
+        if (files.length > 0) setPdfs(files);
+      }}
+    >
       <ViewHeader
         icon={LibraryBigIcon}
         title={t('views.library.title')}
@@ -65,6 +81,10 @@ export function LibraryPage() {
               <InboxIcon data-icon="inline-start" />
               {t('views.library.proposals.title')}
               {pendingProposals > 0 && <span className="text-muted-foreground tabular-nums">{pendingProposals}</span>}
+            </Button>
+            <Button variant="outline" disabled={table.total === 0} onClick={() => setPdfs([])} title={t('views.library.pdf.title')}>
+              <FileTextIcon data-icon="inline-start" />
+              {t('views.library.pdf.section')}
             </Button>
             <Button variant="outline" disabled={table.total === 0} onClick={() => exportRefs()} title={t('views.library.actions.exportAll')}>
               <DownloadIcon data-icon="inline-start" />
@@ -114,6 +134,7 @@ export function LibraryPage() {
       <DataTableFooter selected={table.selection.size} total={table.rows.length} pagination={table.pagination} />
       <QueryNoticeToast notice={notice} className="right-4 bottom-14" />
       {(importing || add !== undefined) && <ImportDialog key={add ?? 'manual'} initialLink={add} onClose={closeImport} />}
+      {pdfs && <PdfFilesDialog references={library.data ?? []} initialFiles={pdfs} onClose={() => setPdfs(null)} />}
       <ConfirmDeleteReferences
         references={toDelete}
         onClose={() => setToDelete(null)}

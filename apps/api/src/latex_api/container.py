@@ -25,6 +25,7 @@ from .application.project_locks import ProjectLocks
 from .application.projects_service import ProjectService
 from .application.proposals_service import ProposalService
 from .application.recovery_service import RecoveryService
+from .application.reference_file_service import ReferenceFileService
 from .application.reference_proposals_service import ReferenceProposalService
 from .application.research_service import ResearchService
 from .application.research_session_service import ResearchSessionService
@@ -45,6 +46,7 @@ from .infrastructure.fs.watcher import WatcherSupervisor
 from .infrastructure.git.cli import GitCli
 from .infrastructure.lsp.paths import LspProjectPaths
 from .infrastructure.lsp.supervisor import TexLabSupervisor
+from .infrastructure.reference_files import LocalReferenceFileStore
 from .infrastructure.research_config import FileResearchConfigStore
 from .infrastructure.security.rate_limit import ConnectionLimiter
 from .infrastructure.spool import FileSpoolGateway
@@ -77,6 +79,7 @@ class Container:
     spaces: SpaceService = field(init=False)
     library: LibraryService = field(init=False)
     library_file: LibraryFileService = field(init=False)
+    reference_files: ReferenceFileService = field(init=False)
     reference_proposals: ReferenceProposalService = field(init=False)
     research_sessions: ResearchSessionService = field(init=False)
     research: ResearchService = field(init=False)
@@ -175,14 +178,23 @@ def _wire_files(
         serialize=serialize_entries,
         max_source_bytes=s.max_source_bytes,
     )
+    pdfs = LocalReferenceFileStore(s.reference_files_path, max_bytes=s.max_asset_bytes)
     container.library = LibraryService(
         uow_factory=uow,
         clock=clock,
         guard=guard,
         events=container.bus,
         files=container.library_file,
+        pdfs=pdfs,
         parse=parse_bibtex,
         serialize=serialize_entries,
+    )
+    container.reference_files = ReferenceFileService(
+        uow_factory=uow,
+        clock=clock,
+        guard=guard,
+        store=pdfs,
+        ttl=timedelta(days=s.reference_file_ttl_days),
     )
     container.reference_proposals = ReferenceProposalService(
         uow_factory=uow, clock=clock, guard=guard, library=container.library

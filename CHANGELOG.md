@@ -8,6 +8,16 @@ Personal, non-commercial project. The only supported target is Chrome on macOS (
 
 ## [Unreleased]
 
+### Added (temporary PDFs of references, ADR-0014)
+
+- **PDFs in the library.** Drop the articles you downloaded: Pliego recognises each by its DOI or
+  citation key, suggests one by title, and saves it once you confirm. Open, replace or remove it from
+  the inspector; the table has a PDF column and a "No PDF" tab.
+- They are **temporary copies**: deleted 30 days after you last opened them
+  (`LATEXWS_REFERENCE_FILE_TTL_DAYS`), kept outside the state directory and left out of backups.
+- API: `PUT|GET|DELETE /library/references/{id}/file`, `DELETE /library/files`. Migration
+  `0009_reference_files`. Docker: new volume `library_files`.
+
 ### Added (research inbox and sessions, ADR-0013)
 
 - **Library → Proposals is a research inbox.** Filter by state and research session, see the exact

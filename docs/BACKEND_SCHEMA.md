@@ -1,6 +1,6 @@
 # Backend Schema · v0.2.0
 
-Versioned REST contract and WebSocket events, Pydantic models, reference DDL [schema.sql](schema.sql) (head, after migration `0008_research_sessions`; `0002_local_access` is described in [ADR-0006](adr/ADR-0006-local-no-auth.md), spaces in [ADR-0007](adr/ADR-0007-projects-workspaces-library.md)). Alembic migrations and SQLAlchemy 2 repositories to be implemented. Do not expose the DB to CLI/MCP/worker.
+Versioned REST contract and WebSocket events, Pydantic models, reference DDL [schema.sql](schema.sql) (head, after migration `0009_reference_files`; `0002_local_access` is described in [ADR-0006](adr/ADR-0006-local-no-auth.md), spaces in [ADR-0007](adr/ADR-0007-projects-workspaces-library.md)). Alembic migrations and SQLAlchemy 2 repositories to be implemented. Do not expose the DB to CLI/MCP/worker.
 
 ## 1. Data model
 
@@ -58,6 +58,8 @@ Migration `0007_reference_proposals` (down revision `0006_spaces`): creates `ref
 
 Migration `0008_research_sessions` (down revision `0007_reference_proposals`): creates `research_session`, `research_query` and `reference_import`, and adds the origin and decision columns of `reference_proposal` ([ADR-0013](adr/ADR-0013-research-inbox.md), [RESEARCH.md](RESEARCH.md) §3–4). Downgrade loses the sessions, the queries and those columns; the proposals stay.
 
+Migration `0009_reference_files` (down revision `0008_research_sessions`): creates `reference_file`, one row per reference with a temporary PDF ([ADR-0014](adr/ADR-0014-temporary-reference-pdfs.md)). The bytes are in `reference_files_dir`, outside the state directory. Downgrade drops the table.
+
 Provider keys are not in the database: `state_dir/research.json` (0600). Routes: `GET /research/providers` (no keys), `PUT /research/providers/{provider}` (human only), `GET /research/credentials` (keys of enabled providers; 403 `LOCAL_CLIENT_REQUIRED` for the web UI).
 
 ## 2. API conventions
@@ -106,7 +108,11 @@ In tables, `P` = `/api/v1/projects/{projectId}`; `A` = `/api/v1`. Permission voc
 | POST A/library/references | `{bibtex}` with exactly one entry → 201 Reference; 422 `REFERENCE_BIBTEX_INVALID` (malformed, zero or several entries), 422 `REFERENCE_INVALID` (limits), 409 `REFERENCE_CITEKEY_TAKEN` (key exists ignoring case; `existingId` in the problem), 413 `LIBRARY_IMPORT_TOO_LARGE` (> 5 MiB) | human (not mcp) |
 | GET A/library/references/{referenceId} | Reference + `projects: [{id, displayName}]` using it; 404 `REFERENCE_NOT_FOUND` | local |
 | PUT A/library/references/{referenceId} | `{bibtex}` (one entry) replaces type, key and fields; the citekey may change when free (409 `REFERENCE_CITEKEY_TAKEN`); regenerates `pliego.bib` of every project using it | human (not mcp) |
-| DELETE A/library/references/{referenceId} | 204; removes its usages and regenerates the affected projects | human (not mcp) |
+| DELETE A/library/references/{referenceId} | 204; removes its usages and its PDF and regenerates the affected projects | human (not mcp) |
+| PUT A/library/references/{referenceId}/file | multipart `file` (PDF, up to `max_asset_bytes`) → Reference with `file: {originalName, sizeBytes, addedAt, expiresAt}`; replaces the previous one; 422 `REFERENCE_FILE_NOT_PDF`, 413 `REFERENCE_FILE_TOO_LARGE` | human (not mcp) |
+| GET A/library/references/{referenceId}/file | the PDF inline, with byte ranges; postpones its expiry; 404 `REFERENCE_FILE_NOT_FOUND` | local |
+| DELETE A/library/references/{referenceId}/file | 204, idempotent; keeps the reference | human (not mcp) |
+| DELETE A/library/files | 204; deletes every temporary PDF | human (not mcp) |
 | POST A/library/references/batch/usage | `{referenceIds: string[1..500 unique], projectId, used}` → `{items: Reference[]}` in request order; all or nothing (404 `PROJECT_NOT_FOUND` / `REFERENCE_NOT_FOUND`, 422 `BATCH_SIZE_INVALID` / `BATCH_DUPLICATE_IDS` / `ID_INVALID`); regenerates the project | human (not mcp) |
 | POST A/library/import/preview | `{bibtex}` (≤ 5 MiB UTF-8, ≤ 5000 entries, else 413 `LIBRARY_IMPORT_TOO_LARGE`) → `{items: [{citekey, entryType, title, status: new\|identical\|conflict, existingId?, reason?: citekey\|doi}], warnings: [{kind: malformed\|invalid\|duplicate-key, message, line?, key?, reason?}]}`; writes nothing | local |
 | POST A/library/import | `{bibtex, resolutions: {[citekey]: "skip"\|"replace"}}` → `{created, replaced, skipped}`; one transaction; identical entries, duplicates inside the payload and entries over the limits are skipped; conflicts are skipped unless resolved with `replace` (overwrites `existingId`); affected projects regenerated after commit | human (not mcp) |

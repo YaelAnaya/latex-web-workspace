@@ -1089,9 +1089,58 @@ export interface paths {
         post?: never;
         /**
          * Delete Reference
-         * @description Delete the reference and its usages; the projects that used it are regenerated.
+         * @description Delete the reference, its usages and its PDF; the projects that used it are regenerated.
          */
         delete: operations["deleteReference"];
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
+    "/api/v1/library/references/{referenceId}/file": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        /**
+         * Get Reference File
+         * @description Opening the PDF postpones its expiry. 404 ``REFERENCE_FILE_NOT_FOUND`` without one.
+         */
+        get: operations["getReferenceFile"];
+        /**
+         * Save Reference File
+         * @description Attach a PDF (multipart), replacing the one it had. It is a temporary copy: it is deleted
+         *     30 days after it was last opened.
+         */
+        put: operations["saveReferenceFile"];
+        post?: never;
+        /**
+         * Delete Reference File
+         * @description Delete the PDF and keep the reference (idempotent).
+         */
+        delete: operations["deleteReferenceFile"];
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
+    "/api/v1/library/files": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        get?: never;
+        put?: never;
+        post?: never;
+        /**
+         * Delete Reference Files
+         * @description Delete every temporary PDF of the library; the references stay.
+         */
+        delete: operations["deleteReferenceFiles"];
         options?: never;
         head?: never;
         patch?: never;
@@ -1775,6 +1824,15 @@ export interface components {
              * @description Editor lease generation (browser)
              */
             generation?: string | null;
+        };
+        /** Body_saveReferenceFile */
+        Body_saveReferenceFile: {
+            /**
+             * File
+             * Format: binary
+             * @description The PDF
+             */
+            file: string;
         };
         /** Build */
         Build: {
@@ -3024,6 +3082,8 @@ export interface components {
              * @description Projects that use this reference
              */
             projectCount: number;
+            /** @description Its temporary PDF, if any */
+            file?: components["schemas"]["ReferenceFile"] | null;
             /**
              * Createdat
              * Format: date-time
@@ -3127,6 +3187,8 @@ export interface components {
              * @description Projects that use this reference
              */
             projectCount: number;
+            /** @description Its temporary PDF, if any */
+            file?: components["schemas"]["ReferenceFile"] | null;
             /**
              * Createdat
              * Format: date-time
@@ -3155,6 +3217,30 @@ export interface components {
              * @description Raw BibTeX value as written: delimiters, `#` concatenation and macros kept
              */
             value: string;
+        };
+        /**
+         * ReferenceFile
+         * @description The temporary PDF of a reference (ADR-0014).
+         */
+        ReferenceFile: {
+            /**
+             * Originalname
+             * @description Name of the uploaded file
+             */
+            originalName: string;
+            /** Sizebytes */
+            sizeBytes: number;
+            /**
+             * Addedat
+             * Format: date-time
+             */
+            addedAt: string;
+            /**
+             * Expiresat
+             * Format: date-time
+             * @description When the copy may be deleted; opening the PDF postpones it
+             */
+            expiresAt: string;
         };
         /** ReferenceImport */
         ReferenceImport: {
@@ -8546,6 +8632,218 @@ export interface operations {
             };
             /** @description Invalid input */
             422: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/problem+json": components["schemas"]["ProblemDetails"];
+                };
+            };
+        };
+    };
+    getReferenceFile: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path: {
+                referenceId: string;
+            };
+            cookie?: never;
+        };
+        requestBody?: never;
+        responses: {
+            /** @description The PDF, inline; supports byte ranges */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/pdf": string;
+                };
+            };
+            /** @description Cross-origin request refused */
+            403: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/problem+json": components["schemas"]["ProblemDetails"];
+                };
+            };
+            /** @description Not found */
+            404: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/problem+json": components["schemas"]["ProblemDetails"];
+                };
+            };
+            /** @description Invalid input */
+            422: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/problem+json": components["schemas"]["ProblemDetails"];
+                };
+            };
+        };
+    };
+    saveReferenceFile: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path: {
+                referenceId: string;
+            };
+            cookie?: never;
+        };
+        requestBody: {
+            content: {
+                "multipart/form-data": components["schemas"]["Body_saveReferenceFile"];
+            };
+        };
+        responses: {
+            /** @description Successful Response */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["Reference"];
+                };
+            };
+            /** @description Forbidden */
+            403: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/problem+json": components["schemas"]["ProblemDetails"];
+                };
+            };
+            /** @description Not found */
+            404: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/problem+json": components["schemas"]["ProblemDetails"];
+                };
+            };
+            /** @description Payload too large */
+            413: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/problem+json": components["schemas"]["ProblemDetails"];
+                };
+            };
+            /** @description Content-Type must be application/json */
+            415: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/problem+json": components["schemas"]["ProblemDetails"];
+                };
+            };
+            /** @description Invalid input */
+            422: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/problem+json": components["schemas"]["ProblemDetails"];
+                };
+            };
+        };
+    };
+    deleteReferenceFile: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path: {
+                referenceId: string;
+            };
+            cookie?: never;
+        };
+        requestBody?: never;
+        responses: {
+            /** @description Successful Response */
+            204: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content?: never;
+            };
+            /** @description Forbidden */
+            403: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/problem+json": components["schemas"]["ProblemDetails"];
+                };
+            };
+            /** @description Not found */
+            404: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/problem+json": components["schemas"]["ProblemDetails"];
+                };
+            };
+            /** @description Content-Type must be application/json */
+            415: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/problem+json": components["schemas"]["ProblemDetails"];
+                };
+            };
+            /** @description Invalid input */
+            422: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/problem+json": components["schemas"]["ProblemDetails"];
+                };
+            };
+        };
+    };
+    deleteReferenceFiles: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        requestBody?: never;
+        responses: {
+            /** @description Successful Response */
+            204: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content?: never;
+            };
+            /** @description Forbidden */
+            403: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/problem+json": components["schemas"]["ProblemDetails"];
+                };
+            };
+            /** @description Content-Type must be application/json */
+            415: {
                 headers: {
                     [name: string]: unknown;
                 };

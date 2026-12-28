@@ -3,7 +3,7 @@
 from __future__ import annotations
 
 import json
-from collections.abc import Sequence
+from collections.abc import Mapping, Sequence
 from datetime import datetime
 from typing import Any
 
@@ -15,6 +15,7 @@ from latex_api.domain.library import (
     ProjectRef,
     Reference,
     ReferenceData,
+    ReferenceFile,
     fold,
 )
 
@@ -24,6 +25,7 @@ from .timefmt import from_db, opt_from_db, to_db
 
 _R = t.reference
 _PR = t.project_reference
+_RF = t.reference_file
 
 
 def _row_values(data: ReferenceData) -> dict[str, Any]:
@@ -50,7 +52,14 @@ class SqlLibraryRepository:
             .scalar_subquery()
             .label("project_count")
         )
-        return select(_R, count)
+        return select(
+            _R,
+            count,
+            _RF.c.original_name.label("file_name"),
+            _RF.c.size_bytes.label("file_size"),
+            _RF.c.added_at.label("file_added_at"),
+            _RF.c.expires_at.label("file_expires_at"),
+        ).select_from(_R.outerjoin(_RF, _RF.c.reference_id == _R.c.id))
 
     @staticmethod
     def _to_entity(row: Any) -> Reference:
@@ -70,6 +79,14 @@ class SqlLibraryRepository:
             created_at=from_db(m["created_at"]),
             updated_at=from_db(m["updated_at"]),
             project_count=int(m["project_count"] or 0),
+            file=None
+            if m["file_name"] is None
+            else ReferenceFile(
+                original_name=m["file_name"],
+                size_bytes=int(m["file_size"]),
+                added_at=from_db(m["file_added_at"]),
+                expires_at=from_db(m["file_expires_at"]),
+            ),
         )
 
     def _many(self, q: Any) -> list[Reference]:
@@ -209,6 +226,37 @@ class SqlLibraryRepository:
             delete(_PR).where(_PR.c.project_id == project_id, _PR.c.reference_id == reference_id)
         )
         return res.rowcount == 1
+
+    # -- temporary PDFs ------------------------------------------------------------------------
+
+    def save_file(self, reference_id: str, file: ReferenceFile) -> None:
+        values = {
+            "original_name": file.original_name,
+            "size_bytes": file.size_bytes,
+            "added_at": to_db(file.added_at),
+            "expires_at": to_db(file.expires_at),
+        }
+        stmt = sqlite_insert(_RF).values(reference_id=reference_id, **values)
+        self._c.execute(stmt.on_conflict_do_update(index_elements=["reference_id"], set_=values))
+
+    def renew_file(self, reference_id: str, expires_at: datetime) -> None:
+        self._c.execute(
+            update(_RF)
+            .where(_RF.c.reference_id == reference_id)
+            .values(expires_at=to_db(expires_at))
+        )
+
+    def delete_files(self, reference_ids: Sequence[str] | None) -> None:
+        if reference_ids is None:
+            self._c.execute(delete(_RF))
+            return
+        for i in range(0, len(reference_ids), 500):
+            chunk = list(reference_ids[i : i + 500])
+            self._c.execute(delete(_RF).where(_RF.c.reference_id.in_(chunk)))
+
+    def file_expirations(self) -> Mapping[str, datetime]:
+        rows = self._c.execute(select(_RF.c.reference_id, _RF.c.expires_at))
+        return {r.reference_id: from_db(r.expires_at) for r in rows}
 
     # -- generated file ownership ------------------------------------------------------------
 

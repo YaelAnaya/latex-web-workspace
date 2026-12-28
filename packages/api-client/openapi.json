@@ -2,7 +2,7 @@
   "openapi": "3.1.0",
   "info": {
     "title": "LaTeX Web Workspace API",
-    "description": "Local-first LaTeX workspace API.\n\n**Access (no authentication, ADR-0006).** The API is reachable only on loopback and from the\napp's own origin. Every request needs an allowed `Host`; a request carrying `Origin` must come\nfrom an allowed origin and `Sec-Fetch-Site` (when sent) must be `same-origin` or `none`\n(403 `CROSS_ORIGIN_FORBIDDEN`); requests that change state must be\n`Content-Type: application/json` (415 `UNSUPPORTED_MEDIA_TYPE`; multipart only for asset\nuploads). No CORS headers are ever sent. Requests without `Origin` (CLI, MCP adapter, curl) are\naccepted: any local process of the user can use the API.\n\n**Client identity (self-declared; audit/UX only, not a security control).** Optional headers\n`X-Latexws-Client: web|cli|mcp` (default `web` with an `Origin`, else `cli`),\n`X-Latexws-Client-Label` (1-100 printable characters) and `X-Latexws-Client-Id` (UUID; scopes\nidempotency keys and proposal ownership). Invalid values → 422 `CLIENT_INVALID`.\n\n**Errors** are `application/problem+json` (RFC 9457) with `code`, `requestId` and `retryable`.\n\n**Events.** `WS /api/v1/projects/{projectId}/events` (allowed `Origin` required; see\n`latexws_contracts.events`).\n",
+    "description": "Local-first LaTeX workspace API.\n\n**Access (no authentication, ADR-0006).** The API is reachable only on loopback and from the\napp's own origin. Every request needs an allowed `Host`; a request carrying `Origin` must come\nfrom an allowed origin and `Sec-Fetch-Site` (when sent) must be `same-origin` or `none`\n(403 `CROSS_ORIGIN_FORBIDDEN`); requests that change state must be\n`Content-Type: application/json` (415 `UNSUPPORTED_MEDIA_TYPE`; multipart only for asset\nand PDF uploads). No CORS headers are ever sent. Requests without `Origin` (CLI, MCP adapter,\ncurl) are accepted: any local process of the user can use the API.\n\n**Client identity (self-declared; audit/UX only, not a security control).** Optional headers\n`X-Latexws-Client: web|cli|mcp` (default `web` with an `Origin`, else `cli`),\n`X-Latexws-Client-Label` (1-100 printable characters) and `X-Latexws-Client-Id` (UUID; scopes\nidempotency keys and proposal ownership). Invalid values → 422 `CLIENT_INVALID`.\n\n**Errors** are `application/problem+json` (RFC 9457) with `code`, `requestId` and `retryable`.\n\n**Events.** `WS /api/v1/projects/{projectId}/events` (allowed `Origin` required; see\n`latexws_contracts.events`).\n",
     "version": "0.2.0"
   },
   "paths": {
@@ -6294,7 +6294,7 @@
           "library"
         ],
         "summary": "Delete Reference",
-        "description": "Delete the reference and its usages; the projects that used it are regenerated.",
+        "description": "Delete the reference, its usages and its PDF; the projects that used it are regenerated.",
         "operationId": "deleteReference",
         "parameters": [
           {
@@ -6334,6 +6334,263 @@
           },
           "422": {
             "description": "Invalid input",
+            "content": {
+              "application/problem+json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ProblemDetails"
+                }
+              }
+            }
+          },
+          "415": {
+            "description": "Content-Type must be application/json",
+            "content": {
+              "application/problem+json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ProblemDetails"
+                }
+              }
+            }
+          }
+        }
+      }
+    },
+    "/api/v1/library/references/{referenceId}/file": {
+      "put": {
+        "tags": [
+          "library"
+        ],
+        "summary": "Save Reference File",
+        "description": "Attach a PDF (multipart), replacing the one it had. It is a temporary copy: it is deleted\n30 days after it was last opened.",
+        "operationId": "saveReferenceFile",
+        "parameters": [
+          {
+            "name": "referenceId",
+            "in": "path",
+            "required": true,
+            "schema": {
+              "type": "string",
+              "format": "uuid",
+              "title": "Referenceid"
+            }
+          }
+        ],
+        "requestBody": {
+          "required": true,
+          "content": {
+            "multipart/form-data": {
+              "schema": {
+                "$ref": "#/components/schemas/Body_saveReferenceFile"
+              }
+            }
+          }
+        },
+        "responses": {
+          "200": {
+            "description": "Successful Response",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Reference"
+                }
+              }
+            }
+          },
+          "403": {
+            "description": "Forbidden",
+            "content": {
+              "application/problem+json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ProblemDetails"
+                }
+              }
+            }
+          },
+          "404": {
+            "description": "Not found",
+            "content": {
+              "application/problem+json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ProblemDetails"
+                }
+              }
+            }
+          },
+          "413": {
+            "description": "Payload too large",
+            "content": {
+              "application/problem+json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ProblemDetails"
+                }
+              }
+            }
+          },
+          "422": {
+            "description": "Invalid input",
+            "content": {
+              "application/problem+json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ProblemDetails"
+                }
+              }
+            }
+          },
+          "415": {
+            "description": "Content-Type must be application/json",
+            "content": {
+              "application/problem+json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ProblemDetails"
+                }
+              }
+            }
+          }
+        }
+      },
+      "get": {
+        "tags": [
+          "library"
+        ],
+        "summary": "Get Reference File",
+        "description": "Opening the PDF postpones its expiry. 404 ``REFERENCE_FILE_NOT_FOUND`` without one.",
+        "operationId": "getReferenceFile",
+        "parameters": [
+          {
+            "name": "referenceId",
+            "in": "path",
+            "required": true,
+            "schema": {
+              "type": "string",
+              "format": "uuid",
+              "title": "Referenceid"
+            }
+          }
+        ],
+        "responses": {
+          "200": {
+            "description": "The PDF, inline; supports byte ranges",
+            "content": {
+              "application/pdf": {
+                "schema": {
+                  "type": "string",
+                  "format": "binary"
+                }
+              }
+            }
+          },
+          "404": {
+            "description": "Not found",
+            "content": {
+              "application/problem+json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ProblemDetails"
+                }
+              }
+            }
+          },
+          "422": {
+            "description": "Invalid input",
+            "content": {
+              "application/problem+json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ProblemDetails"
+                }
+              }
+            }
+          },
+          "403": {
+            "description": "Cross-origin request refused",
+            "content": {
+              "application/problem+json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ProblemDetails"
+                }
+              }
+            }
+          }
+        }
+      },
+      "delete": {
+        "tags": [
+          "library"
+        ],
+        "summary": "Delete Reference File",
+        "description": "Delete the PDF and keep the reference (idempotent).",
+        "operationId": "deleteReferenceFile",
+        "parameters": [
+          {
+            "name": "referenceId",
+            "in": "path",
+            "required": true,
+            "schema": {
+              "type": "string",
+              "format": "uuid",
+              "title": "Referenceid"
+            }
+          }
+        ],
+        "responses": {
+          "204": {
+            "description": "Successful Response"
+          },
+          "403": {
+            "description": "Forbidden",
+            "content": {
+              "application/problem+json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ProblemDetails"
+                }
+              }
+            }
+          },
+          "404": {
+            "description": "Not found",
+            "content": {
+              "application/problem+json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ProblemDetails"
+                }
+              }
+            }
+          },
+          "422": {
+            "description": "Invalid input",
+            "content": {
+              "application/problem+json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ProblemDetails"
+                }
+              }
+            }
+          },
+          "415": {
+            "description": "Content-Type must be application/json",
+            "content": {
+              "application/problem+json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ProblemDetails"
+                }
+              }
+            }
+          }
+        }
+      }
+    },
+    "/api/v1/library/files": {
+      "delete": {
+        "tags": [
+          "library"
+        ],
+        "summary": "Delete Reference Files",
+        "description": "Delete every temporary PDF of the library; the references stay.",
+        "operationId": "deleteReferenceFiles",
+        "responses": {
+          "204": {
+            "description": "Successful Response"
+          },
+          "403": {
+            "description": "Forbidden",
             "content": {
               "application/problem+json": {
                 "schema": {
@@ -9050,6 +9307,22 @@
           "kind"
         ],
         "title": "Body_createFile"
+      },
+      "Body_saveReferenceFile": {
+        "properties": {
+          "file": {
+            "type": "string",
+            "format": "binary",
+            "contentMediaType": "application/octet-stream",
+            "title": "File",
+            "description": "The PDF"
+          }
+        },
+        "type": "object",
+        "required": [
+          "file"
+        ],
+        "title": "Body_saveReferenceFile"
       },
       "Build": {
         "properties": {
@@ -12204,6 +12477,17 @@
             "title": "Projectcount",
             "description": "Projects that use this reference"
           },
+          "file": {
+            "anyOf": [
+              {
+                "$ref": "#/components/schemas/ReferenceFile"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "description": "Its temporary PDF, if any"
+          },
           "createdAt": {
             "type": "string",
             "format": "date-time",
@@ -12456,6 +12740,17 @@
             "title": "Projectcount",
             "description": "Projects that use this reference"
           },
+          "file": {
+            "anyOf": [
+              {
+                "$ref": "#/components/schemas/ReferenceFile"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "description": "Its temporary PDF, if any"
+          },
           "createdAt": {
             "type": "string",
             "format": "date-time",
@@ -12507,6 +12802,40 @@
           "value"
         ],
         "title": "ReferenceField"
+      },
+      "ReferenceFile": {
+        "properties": {
+          "originalName": {
+            "type": "string",
+            "title": "Originalname",
+            "description": "Name of the uploaded file"
+          },
+          "sizeBytes": {
+            "type": "integer",
+            "exclusiveMinimum": 0.0,
+            "title": "Sizebytes"
+          },
+          "addedAt": {
+            "type": "string",
+            "format": "date-time",
+            "title": "Addedat"
+          },
+          "expiresAt": {
+            "type": "string",
+            "format": "date-time",
+            "title": "Expiresat",
+            "description": "When the copy may be deleted; opening the PDF postpones it"
+          }
+        },
+        "type": "object",
+        "required": [
+          "originalName",
+          "sizeBytes",
+          "addedAt",
+          "expiresAt"
+        ],
+        "title": "ReferenceFile",
+        "description": "The temporary PDF of a reference (ADR-0014)."
       },
       "ReferenceImport": {
         "properties": {

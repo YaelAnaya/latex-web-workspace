@@ -15,6 +15,7 @@ import type {
 } from '@/lib/api-contract';
 import { queryKeys } from '@/lib/query-keys';
 import { resolveLink, resolveLinks, type LinkFailure } from './lib/link-resolver';
+import { referenceFileUrl } from './lib/reference-file';
 import { entryInfo, keysOf, placeEntry, type LibraryLookup, type Placement } from './lib/placement';
 
 /** Largest page the API serves. */
@@ -232,6 +233,42 @@ export async function downloadLibraryExport(referenceIds?: readonly string[], fi
   link.click();
   link.remove();
   setTimeout(() => URL.revokeObjectURL(url), 0);
+}
+
+/* ---------- temporary PDFs (ADR-0014) ---------- */
+
+export function useSaveReferenceFile() {
+  const queryClient = useQueryClient();
+  return useMutation({
+    mutationFn: async ({ referenceId, file }: { referenceId: string; file: File }): Promise<Reference> => {
+      const form = new FormData();
+      form.set('file', file, file.name);
+      const response = await api.fetchRaw(referenceFileUrl(referenceId), { method: 'PUT', body: form, headers: { Accept: 'application/json, application/problem+json' } });
+      return (await response.json()) as Reference;
+    },
+    onSettled: () => invalidateLibrary(queryClient, []),
+  });
+}
+
+export function useDeleteReferenceFile() {
+  const queryClient = useQueryClient();
+  return useMutation({
+    mutationFn: async (referenceId: string): Promise<void> => {
+      await api.typed.DELETE('/api/v1/library/references/{referenceId}/file', { params: { path: { referenceId } } });
+    },
+    onSettled: () => invalidateLibrary(queryClient, []),
+  });
+}
+
+/** Deletes every temporary PDF; the references stay. */
+export function useClearReferenceFiles() {
+  const queryClient = useQueryClient();
+  return useMutation({
+    mutationFn: async (): Promise<void> => {
+      await api.typed.DELETE('/api/v1/library/files');
+    },
+    onSettled: () => invalidateLibrary(queryClient, []),
+  });
 }
 
 /* ---------- proposals from agents (ADR-0011, ADR-0013) ---------- */

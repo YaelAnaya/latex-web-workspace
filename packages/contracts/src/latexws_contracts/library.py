@@ -36,6 +36,17 @@ class ReferenceField(CamelModel):
     )
 
 
+class ReferenceFile(CamelModel):
+    """The temporary PDF of a reference (ADR-0014)."""
+
+    original_name: str = Field(description="Name of the uploaded file")
+    size_bytes: int = Field(gt=0)
+    added_at: datetime
+    expires_at: datetime = Field(
+        description="When the copy may be deleted; opening the PDF postpones it"
+    )
+
+
 class Reference(CamelModel):
     id: str
     citekey: str = Field(max_length=CITEKEY_MAX)
@@ -48,6 +59,7 @@ class Reference(CamelModel):
     title: str | None = None
     year: str | None = None
     project_count: int = Field(ge=0, description="Projects that use this reference")
+    file: ReferenceFile | None = Field(default=None, description="Its temporary PDF, if any")
     created_at: datetime
     updated_at: datetime
 

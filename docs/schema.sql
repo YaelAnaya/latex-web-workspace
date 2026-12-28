@@ -264,3 +264,10 @@ CREATE TABLE project_library_file (
   generated_hash TEXT,
   generated_at TEXT
 );
+CREATE TABLE reference_file (
+  reference_id TEXT PRIMARY KEY NOT NULL REFERENCES reference(id) ON DELETE CASCADE,
+  original_name TEXT NOT NULL,
+  size_bytes INTEGER NOT NULL CHECK (size_bytes > 0),
+  added_at TEXT NOT NULL,
+  expires_at TEXT NOT NULL
+);

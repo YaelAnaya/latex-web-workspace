@@ -97,6 +97,18 @@ project_library_file = Table(
     Column("generated_at", Text),
 )
 
+# --- temporary PDFs of references (0009) ----------------------------------------------------
+
+reference_file = Table(
+    "reference_file",
+    metadata,
+    Column("reference_id", Text, primary_key=True),
+    Column("original_name", Text, nullable=False),
+    Column("size_bytes", Integer, nullable=False),
+    Column("added_at", Text, nullable=False),
+    Column("expires_at", Text, nullable=False),
+)
+
 # --- reference proposals (0007) ----------------------------------------------------------
 
 reference_proposal = Table(
