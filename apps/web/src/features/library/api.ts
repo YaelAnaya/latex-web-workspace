@@ -10,6 +10,8 @@ import type {
   ReferenceDetail,
   ReferenceList,
   ReferenceProposal,
+  ReferenceProposalDecision,
+  ResearchSessionDetail,
 } from '@/lib/api-contract';
 import { queryKeys } from '@/lib/query-keys';
 import { resolveLink, resolveLinks, type LinkFailure } from './lib/link-resolver';
@@ -232,34 +234,77 @@ export async function downloadLibraryExport(referenceIds?: readonly string[], fi
   setTimeout(() => URL.revokeObjectURL(url), 0);
 }
 
-/* ---------- proposals from agents (ADR-0011) ---------- */
+/* ---------- proposals from agents (ADR-0011, ADR-0013) ---------- */
 
 /** They arrive from another process and the library has no event stream, so the tray asks for them. */
 const PROPOSALS_INTERVAL_MS = 30_000;
 
-export const useReferenceProposals = () =>
+export type ProposalStatus = ReferenceProposal['status'];
+
+export const useReferenceProposals = (status: ProposalStatus = 'pending') =>
   useQuery({
-    queryKey: queryKeys.library.proposals(),
+    queryKey: queryKeys.library.proposals(status),
     queryFn: async ({ signal }): Promise<ReferenceProposal[]> => {
-      const { data } = await api.typed.GET('/api/v1/library/proposals', { params: { query: { status: 'pending' } }, signal });
+      const { data } = await api.typed.GET('/api/v1/library/proposals', { params: { query: { status } }, signal });
       return data!.items;
     },
     refetchInterval: PROPOSALS_INTERVAL_MS,
   });
 
+export function useResearchSession(projectId: string, sessionId: string) {
+  return useQuery({
+    queryKey: queryKeys.library.researchSession(sessionId),
+    queryFn: async ({ signal }): Promise<ResearchSessionDetail> => {
+      const { data } = await api.typed.GET('/api/v1/projects/{projectId}/research/sessions/{sessionId}', { params: { path: { projectId, sessionId } }, signal });
+      return data!;
+    },
+  });
+}
+
+export type ProposalDecision =
+  | { decision: 'accept'; resolution?: 'create' | 'link' | 'replace'; referenceId?: string; useInProject: boolean }
+  | { decision: 'reject'; reason?: string };
+
 export function useDecideProposal() {
   const queryClient = useQueryClient();
   return useMutation({
-    mutationFn: async ({ proposalId, decision }: { proposalId: string; decision: 'accept' | 'reject' }): Promise<ReferenceProposal> => {
+    mutationFn: async ({ proposalId, choice }: { proposalId: string; choice: ProposalDecision }): Promise<ReferenceProposal> => {
       const params = { path: { proposalId } };
       const { data } =
-        decision === 'accept'
-          ? await api.typed.POST('/api/v1/library/proposals/{proposalId}/accept', { params })
-          : await api.typed.POST('/api/v1/library/proposals/{proposalId}/reject', { params });
+        choice.decision === 'accept'
+          ? await api.typed.POST('/api/v1/library/proposals/{proposalId}/accept', {
+              params,
+              body: { resolution: choice.resolution ?? 'create', referenceId: choice.referenceId, useInProject: choice.useInProject },
+            })
+          : await api.typed.POST('/api/v1/library/proposals/{proposalId}/reject', { params, body: { reason: choice.reason } });
       return data!;
     },
-    // Also after a failure: the proposal may have been decided in another tab.
-    onSettled: () => invalidateLibrary(queryClient, []),
+    // Also after a failure: the proposal may have been decided in another tab. Accepting can use
+    // the reference in a project or update one that several projects use.
+    onSettled: (_data, _error, { choice }) => invalidateLibrary(queryClient, choice.decision === 'accept' ? 'all' : []),
+  });
+}
+
+/** Decides several; those that need their own review come back with a `code` and stay pending. */
+export function useDecideProposals() {
+  const queryClient = useQueryClient();
+  return useMutation({
+    mutationFn: async (body: { decision: 'accept' | 'reject'; proposalIds: string[]; useInProject: boolean; reason?: string }): Promise<ReferenceProposalDecision[]> => {
+      const { data } = await api.typed.POST('/api/v1/library/proposals/decisions', { body });
+      return data!.items;
+    },
+    onSettled: () => invalidateLibrary(queryClient, 'all'),
+  });
+}
+
+export function useCorrectProposal() {
+  const queryClient = useQueryClient();
+  return useMutation({
+    mutationFn: async ({ proposalId, bibtex }: { proposalId: string; bibtex: string }): Promise<ReferenceProposal> => {
+      const { data } = await api.typed.PUT('/api/v1/library/proposals/{proposalId}', { params: { path: { proposalId } }, body: { bibtex } });
+      return data!;
+    },
+    onSuccess: () => void queryClient.invalidateQueries({ queryKey: queryKeys.library.proposals('pending') }),
   });
 }
 

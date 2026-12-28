@@ -108,6 +108,11 @@ function renderLibrary(refs: FakeRef[], entry = '/library') {
         return json({ items, total: items.length, nextCursor: null });
       }
       if (p === '/api/v1/library/proposals') return json({ items: proposals });
+      if (p === '/api/v1/library/proposals/decisions') {
+        const { proposalIds, decision } = body as { proposalIds: string[]; decision: string };
+        for (const id of proposalIds) proposals.splice(proposals.findIndex((x) => x.id === id), 1);
+        return json({ items: proposalIds.map((proposalId) => ({ proposalId, status: `${decision}ed`, referenceId: null, code: null })) });
+      }
       const decision = /^\/api\/v1\/library\/proposals\/([^/]+)\/(accept|reject)$/.exec(p);
       if (decision) {
         const [proposal] = proposals.splice(proposals.findIndex((x) => x.id === decision[1]), 1);
@@ -251,10 +256,36 @@ describe('/library', () => {
     await user.click(within(panel).getByRole('button', { name: 'Descartar «Otro artículo»' }));
     await waitFor(() => expect(within(panel).queryByText('Otro artículo')).not.toBeInTheDocument());
     expect(within(t).queryByText('otro2020')).not.toBeInTheDocument();
-    await user.click(within(panel).getByRole('button', { name: 'Añadir «Deep Residual Learning» a la biblioteca' }));
+    await user.click(within(panel).getByRole('button', { name: 'Añadir a la biblioteca: Deep Residual Learning' }));
     expect(await within(t).findByText('he2016deep')).toBeInTheDocument();
     expect(changes().map((c) => c.path)).toEqual(['/api/v1/library/proposals/b/reject', '/api/v1/library/proposals/a/accept']);
     expect(await within(panel).findByText(/No hay propuestas pendientes/)).toBeInTheDocument();
+  });
+
+  it('resolves a match with the library, decides a selection and sends the reason of a dismissal', async () => {
+    const { proposals, changes } = renderLibrary(SAMPLE());
+    const base = { entryType: 'article', author: null, year: '2021', doi: null, bibtex: '@article{x}', sources: ['IEEE Xplore'], keywords: [], status: 'pending', createdAt: NOW, projectId: 'p1', projectName: 'tesis-doctoral', verification: 'pending' };
+    proposals.push(
+      { ...base, id: 'a', citekey: 'smith2021', title: 'Publicado', match: { kind: 'similar', referenceId: 'r1', citekey: 'smith2020', year: '2020', doi: null } },
+      { ...base, id: 'b', citekey: 'b2021', title: 'Segundo' },
+      { ...base, id: 'c', citekey: 'c2021', title: 'Tercero' },
+    );
+    const user = userEvent.setup();
+    await table();
+    await user.click(await screen.findByRole('button', { name: /Propuestas/ }));
+    const panel = screen.getByRole('complementary', { name: 'Propuestas' });
+    expect(await within(panel).findAllByText(/Metadatos sin comprobar/)).toHaveLength(3);
+
+    await user.click(within(panel).getByRole('button', { name: 'Actualizar smith2020' }));
+    await waitFor(() => expect(within(panel).queryByText('Publicado')).not.toBeInTheDocument());
+    await user.click(within(panel).getByRole('checkbox', { name: 'Seleccionar todas' }));
+    await user.type(within(panel).getByRole('textbox', { name: /Motivo/ }), 'Fuera de alcance');
+    await user.click(within(panel).getByRole('button', { name: 'Descartar 2' }));
+    expect(await within(panel).findByText(/No hay propuestas pendientes/)).toBeInTheDocument();
+    expect(changes().map((c) => [c.path, c.body])).toEqual([
+      ['/api/v1/library/proposals/a/accept', { resolution: 'replace', referenceId: 'r1', useInProject: true }],
+      ['/api/v1/library/proposals/decisions', { decision: 'reject', proposalIds: ['b', 'c'], useInProject: true, reason: 'Fuera de alcance' }],
+    ]);
   });
 
   it('keeps the illustrated empty state, with Import as its action', async () => {

@@ -61,13 +61,11 @@ export function LibraryPage() {
         titleAddon={<QueryNoticeChip notice={notice} />}
         actions={
           <>
-            {(pendingProposals > 0 || reviewing) && (
-              <Button variant="outline" aria-pressed={reviewing} onClick={() => setReviewing(!reviewing)}>
-                <InboxIcon data-icon="inline-start" />
-                {t('views.library.proposals.title')}
-                <span className="text-muted-foreground tabular-nums">{pendingProposals}</span>
-              </Button>
-            )}
+            <Button variant="outline" aria-pressed={reviewing} onClick={() => setReviewing(!reviewing)}>
+              <InboxIcon data-icon="inline-start" />
+              {t('views.library.proposals.title')}
+              {pendingProposals > 0 && <span className="text-muted-foreground tabular-nums">{pendingProposals}</span>}
+            </Button>
             <Button variant="outline" disabled={table.total === 0} onClick={() => exportRefs()} title={t('views.library.actions.exportAll')}>
               <DownloadIcon data-icon="inline-start" />
               {t('views.library.actions.export')}

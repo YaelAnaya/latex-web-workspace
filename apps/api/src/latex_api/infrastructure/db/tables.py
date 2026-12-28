@@ -121,6 +121,73 @@ reference_proposal = Table(
     Column("created_at", Text, nullable=False),
     Column("decided_at", Text),
     Column("reference_id", Text),
+    Column("project_id", Text),
+    Column("session_id", Text),
+    Column("query_id", Text),
+    Column("import_id", Text),
+    Column("classification", Text),
+    Column("analysis_level", Text),
+    Column("summary", Text),
+    Column("keywords", Text),  # JSON [word, …]
+    Column("full_text", Text),
+    Column("verification", Text),
+    Column("retrieved_at", Text),
+    Column("original_bibtex", Text),
+    Column("decision_reason", Text),
+)
+
+research_session = Table(
+    "research_session",
+    metadata,
+    Column("id", Text, primary_key=True),
+    Column("project_id", Text, nullable=False),
+    Column("name", Text, nullable=False),
+    Column("objective", Text, nullable=False),
+    Column("status", Text, nullable=False),
+    Column("databases", Text, nullable=False),  # JSON [name, …]
+    Column("year_from", Integer),
+    Column("year_to", Integer),
+    Column("inclusion_criteria", Text, nullable=False),
+    Column("exclusion_criteria", Text, nullable=False),
+    Column("notes", Text, nullable=False),
+    Column("client_label", Text),
+    Column("idempotency_key", Text, nullable=False),
+    Column("request_hash", Text, nullable=False),
+    Column("revision", Integer, nullable=False),
+    Column("created_at", Text, nullable=False),
+    Column("updated_at", Text, nullable=False),
+    Column("finished_at", Text),
+)
+
+research_query = Table(
+    "research_query",
+    metadata,
+    Column("id", Text, primary_key=True),
+    Column("session_id", Text, nullable=False),
+    Column("database", Text, nullable=False),
+    Column("query", Text, nullable=False),
+    Column("filters", Text, nullable=False),
+    Column("platform_total", Integer),
+    Column("examined", Integer, nullable=False),
+    Column("note", Text, nullable=False),
+    Column("idempotency_key", Text, nullable=False),
+    Column("request_hash", Text, nullable=False),
+    Column("executed_at", Text, nullable=False),
+)
+
+reference_import = Table(
+    "reference_import",
+    metadata,
+    Column("id", Text, primary_key=True),
+    Column("project_id", Text, nullable=False),
+    Column("session_id", Text),
+    Column("query_id", Text),
+    Column("idempotency_key", Text, nullable=False),
+    Column("request_hash", Text, nullable=False),
+    Column("results", Text, nullable=False),  # JSON, one object per item
+    Column("duplicates", Integer, nullable=False),
+    Column("client_label", Text),
+    Column("created_at", Text, nullable=False),
 )
 
 app_setting = Table(

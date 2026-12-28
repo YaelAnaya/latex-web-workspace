@@ -13,6 +13,7 @@ from .library import LibraryRepository
 from .projects import Project, ProjectSettings, ProjectStatus
 from .proposals import ActivityRepository, ProposalRepository
 from .reference_proposals import ReferenceProposalRepository
+from .research_sessions import ResearchSessionRepository
 from .spaces import Space
 
 
@@ -86,6 +87,7 @@ class UnitOfWork(Protocol):
     activity: ActivityRepository
     library: LibraryRepository
     reference_proposals: ReferenceProposalRepository
+    research_sessions: ResearchSessionRepository
 
     def __enter__(self) -> Self: ...
     def __exit__(self, *exc: object) -> None: ...

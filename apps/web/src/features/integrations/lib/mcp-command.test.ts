@@ -17,8 +17,8 @@ describe('mcp command generation', () => {
   });
 
   it('adds the allow flags in a stable order', () => {
-    const all: McpSelection = { propose: true, apply: true, build: true, gitRead: true };
-    expect(mcpCommandLine('thesis', all)).toBe('latexws-mcp --project thesis --allow-propose --allow-apply --allow-build --allow-git-read');
+    const all: McpSelection = { propose: true, apply: true, build: true, gitRead: true, research: true, libraryProposals: true };
+    expect(mcpCommandLine('thesis', all)).toBe('latexws-mcp --project thesis --allow-propose --allow-apply --allow-build --allow-git-read --allow-research --allow-library-proposals');
     expect(mcpFlags({ ...READ_ONLY_SELECTION, gitRead: true, propose: true })).toEqual(['--allow-propose', '--allow-git-read']);
   });
 

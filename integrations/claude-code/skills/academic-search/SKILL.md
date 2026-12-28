@@ -26,7 +26,7 @@ Texto libre o pares `Clave: valor`. Si solo hay nombres de bases, el tema es el 
    2. Examina los registros, selecciona y clasifica.
    3. Obtén los metadatos de la exportación oficial o de la ficha del registro.
    4. Guarda con `records.py add` y revisa los duplicados y posibles duplicados que indique.
-   5. Añade la entrada a `search-log.md`.
+   5. Añade la entrada a `search-log.md` y, si Pliego lo permite, regístrala también allí.
 5. **Entrega.** Propón las referencias en Pliego o indica cómo importar el BibTeX.
 6. **Cierre.** Ejecuta `records.py check`, actualiza `progress.md` e informa.
 

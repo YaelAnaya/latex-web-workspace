@@ -10,6 +10,8 @@
 - ``latexws_contracts.library``: reference library, import/export, usage and ``pliego.bib``.
 - ``latexws_contracts.lsp``: ``WS …/lsp`` domain RPC + JSON Schema export (``lsp_json_schema``).
 - ``latexws_contracts.proposals``: patch proposals (propose/approve/apply), activity feed.
+- ``latexws_contracts.reference_proposals``: references an agent suggests and their review.
+- ``latexws_contracts.research_sessions``: research sessions and their queries.
 """
 
 from . import bibliography as bibliography

@@ -14,6 +14,8 @@ export const LIBRARY_ERRORS = {
   PROJECT_TRASHED: 'PROJECT_TRASHED',
   ALREADY_REGISTERED: 'REFERENCE_ALREADY_REGISTERED',
   PROPOSAL_DECIDED: 'REFERENCE_PROPOSAL_DECIDED',
+  PROPOSAL_DUPLICATE: 'REFERENCE_PROPOSAL_DUPLICATE',
+  MATCH_CHANGED: 'REFERENCE_MATCH_CHANGED',
 } as const;
 
 const MESSAGE_KEY = {
@@ -27,6 +29,8 @@ const MESSAGE_KEY = {
   [LIBRARY_ERRORS.PROJECT_TRASHED]: 'views.library.errors.projectTrashed',
   [LIBRARY_ERRORS.ALREADY_REGISTERED]: 'views.library.errors.alreadyRegistered',
   [LIBRARY_ERRORS.PROPOSAL_DECIDED]: 'views.library.errors.proposalDecided',
+  [LIBRARY_ERRORS.PROPOSAL_DUPLICATE]: 'views.library.errors.proposalDuplicate',
+  [LIBRARY_ERRORS.MATCH_CHANGED]: 'views.library.errors.matchChanged',
 } as const;
 
 export const errorCode = (error: unknown): string | null => (isApiError(error) ? error.code : null);

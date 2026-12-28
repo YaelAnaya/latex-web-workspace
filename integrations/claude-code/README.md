@@ -69,11 +69,14 @@ Optional; see [MCP_CLIENTS.md](../../docs/MCP_CLIENTS.md). `latexws-mcp` is boun
 register one per project, under different names:
 
 ```bash
-claude mcp add --scope user pliego-thesis -- <venv>/bin/latexws-mcp --project thesis
+claude mcp add --scope user pliego-thesis -- <venv>/bin/latexws-mcp --project thesis \
+  --allow-research --allow-library-proposals
 claude mcp add --scope user pliego-research -- <venv>/bin/pliego-research-mcp --allow-propose
 ```
 
 With the development stack add `--base-url http://127.0.0.1:8000`.
+
+Step by step, in Spanish: [CLAUDE_RESEARCH_GUIDE.md](../../docs/CLAUDE_RESEARCH_GUIDE.md).
 
 ## Tests
 

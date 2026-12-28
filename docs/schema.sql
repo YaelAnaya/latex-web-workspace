@@ -172,6 +172,55 @@ CREATE TABLE project_reference (
   PRIMARY KEY (project_id, reference_id)
 );
 CREATE INDEX idx_project_reference_reference ON project_reference(reference_id);
+CREATE TABLE research_session (
+  id TEXT PRIMARY KEY NOT NULL,
+  project_id TEXT NOT NULL REFERENCES project(id) ON DELETE CASCADE,
+  name TEXT NOT NULL,
+  objective TEXT NOT NULL,
+  status TEXT NOT NULL CHECK (status IN ('draft','running','paused','completed','cancelled')),
+  databases TEXT NOT NULL CHECK (json_valid(databases)),
+  year_from INTEGER,
+  year_to INTEGER,
+  inclusion_criteria TEXT NOT NULL,
+  exclusion_criteria TEXT NOT NULL,
+  notes TEXT NOT NULL,
+  client_label TEXT,
+  idempotency_key TEXT NOT NULL,
+  request_hash TEXT NOT NULL,
+  revision INTEGER NOT NULL,
+  created_at TEXT NOT NULL,
+  updated_at TEXT NOT NULL,
+  finished_at TEXT,
+  UNIQUE (project_id, idempotency_key)
+);
+CREATE TABLE research_query (
+  id TEXT PRIMARY KEY NOT NULL,
+  session_id TEXT NOT NULL REFERENCES research_session(id) ON DELETE CASCADE,
+  database TEXT NOT NULL,
+  query TEXT NOT NULL,
+  filters TEXT NOT NULL,
+  platform_total INTEGER CHECK (platform_total >= 0),
+  examined INTEGER NOT NULL CHECK (examined >= 0),
+  note TEXT NOT NULL,
+  idempotency_key TEXT NOT NULL,
+  request_hash TEXT NOT NULL,
+  executed_at TEXT NOT NULL,
+  UNIQUE (session_id, idempotency_key)
+);
+CREATE TABLE reference_import (
+  id TEXT PRIMARY KEY NOT NULL,
+  project_id TEXT NOT NULL REFERENCES project(id) ON DELETE CASCADE,
+  session_id TEXT REFERENCES research_session(id) ON DELETE SET NULL,
+  query_id TEXT REFERENCES research_query(id) ON DELETE SET NULL,
+  idempotency_key TEXT NOT NULL,
+  request_hash TEXT NOT NULL,
+  results TEXT NOT NULL CHECK (json_valid(results)),
+  duplicates INTEGER NOT NULL,
+  client_label TEXT,
+  created_at TEXT NOT NULL,
+  UNIQUE (project_id, idempotency_key)
+);
+CREATE INDEX idx_research_session_project ON research_session(project_id, updated_at DESC);
 CREATE TABLE reference_proposal (
   id TEXT PRIMARY KEY NOT NULL,
   identity TEXT NOT NULL,
@@ -191,10 +240,24 @@ CREATE TABLE reference_proposal (
   status TEXT NOT NULL CHECK (status IN ('pending','accepted','rejected')),
   created_at TEXT NOT NULL,
   decided_at TEXT,
-  reference_id TEXT REFERENCES reference(id) ON DELETE SET NULL
-);
+  reference_id TEXT REFERENCES reference(id) ON DELETE SET NULL,
+  project_id TEXT REFERENCES project(id) ON DELETE SET NULL,
+  session_id TEXT REFERENCES research_session(id) ON DELETE SET NULL,
+  query_id TEXT REFERENCES research_query(id) ON DELETE SET NULL,
+  import_id TEXT REFERENCES reference_import(id) ON DELETE SET NULL,
+  classification TEXT,
+  analysis_level TEXT,
+  summary TEXT,
+  keywords TEXT,
+  full_text TEXT,
+  verification TEXT,
+  retrieved_at TEXT,
+  original_bibtex TEXT,
+  decision_reason TEXT);
 CREATE UNIQUE INDEX idx_reference_proposal_pending ON reference_proposal(identity) WHERE status = 'pending';
 CREATE INDEX idx_reference_proposal_status ON reference_proposal(status, created_at DESC);
+CREATE INDEX idx_reference_proposal_session ON reference_proposal(session_id);
+CREATE INDEX idx_reference_proposal_import ON reference_proposal(import_id);
 CREATE TABLE project_library_file (
   project_id TEXT PRIMARY KEY NOT NULL REFERENCES project(id) ON DELETE CASCADE,
   path TEXT NOT NULL DEFAULT 'pliego.bib',

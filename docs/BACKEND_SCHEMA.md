@@ -1,6 +1,6 @@
 # Backend Schema · v0.2.0
 
-Versioned REST contract and WebSocket events, Pydantic models, reference DDL [schema.sql](schema.sql) (head, after migration `0007_reference_proposals`; `0002_local_access` is described in [ADR-0006](adr/ADR-0006-local-no-auth.md), spaces in [ADR-0007](adr/ADR-0007-projects-workspaces-library.md)). Alembic migrations and SQLAlchemy 2 repositories to be implemented. Do not expose the DB to CLI/MCP/worker.
+Versioned REST contract and WebSocket events, Pydantic models, reference DDL [schema.sql](schema.sql) (head, after migration `0008_research_sessions`; `0002_local_access` is described in [ADR-0006](adr/ADR-0006-local-no-auth.md), spaces in [ADR-0007](adr/ADR-0007-projects-workspaces-library.md)). Alembic migrations and SQLAlchemy 2 repositories to be implemented. Do not expose the DB to CLI/MCP/worker.
 
 ## 1. Data model
 
@@ -55,6 +55,8 @@ Migration `0005_library` (down revision `0004_single_workspace`): creates `refer
 Migration `0006_spaces` (down revision `0005_library`): the group of projects is a **space** ([ADR-0008](adr/ADR-0008-vocabulary.md)). Re-creates `workspace` → `space` and `workspace_project` → `space_project` (`workspace_id` → `space_id`) with their indexes, copies every row and rewrites `audit_event.action` `workspace.*` → `space.*`. Lossless both ways.
 
 Migration `0007_reference_proposals` (down revision `0006_spaces`): creates `reference_proposal` with a partial unique index on `identity` (normalised DOI, else folded title) while pending, and an index on status ([ADR-0011](adr/ADR-0011-academic-research-mcp.md)). Downgrade drops it. Routes: `GET|POST /library/proposals` (open to agents, which list only their own) and `POST /library/proposals/{proposalId}/accept|reject` (human only).
+
+Migration `0008_research_sessions` (down revision `0007_reference_proposals`): creates `research_session`, `research_query` and `reference_import`, and adds the origin and decision columns of `reference_proposal` ([ADR-0013](adr/ADR-0013-research-inbox.md), [RESEARCH.md](RESEARCH.md) §3–4). Downgrade loses the sessions, the queries and those columns; the proposals stay.
 
 Provider keys are not in the database: `state_dir/research.json` (0600). Routes: `GET /research/providers` (no keys), `PUT /research/providers/{provider}` (human only), `GET /research/credentials` (keys of enabled providers; 403 `LOCAL_CLIENT_REQUIRED` for the web UI).
 

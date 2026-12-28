@@ -18,6 +18,8 @@ new concept needs a name, add it here before writing code or copy.
 | **Project session** | Sesión | What the editor restores for a project: open tabs, cursors and layout. | `ProjectSessionState`, `/projects/{id}/session` |
 | **Library** | Biblioteca | The global bank of references, shared by every project. | `library`, `reference`, `/library/references` |
 | **Reference proposal** | Propuesta | A reference an agent suggests for the library, waiting for a person to accept or dismiss it. | `reference_proposal`, `/library/proposals` |
+| **Research session** | Sesión de investigación | The record of a literature search for a project: objective, authorised databases, criteria and each query as it was run. | `research_session`, `/projects/{projectId}/research/sessions` |
+| **Candidate** | Candidato | A reference proposal seen from the project it was found for. | `/projects/{projectId}/research/candidates` |
 | **Provider** | Proveedor | A scholarly database the research server can ask: IEEE Xplore, Scopus or Springer Nature. | `pliego_research.providers` |
 
 ## Retired words

@@ -251,7 +251,7 @@ class LibraryService:
             )
             uow.commit()
             reference = self._load(uow, reference_id)
-        self._regenerate(ctx, affected)
+        self.regenerate(ctx, affected)
         return reference
 
     def delete(self, ctx: CallContext, reference_id: str) -> None:
@@ -272,7 +272,7 @@ class LibraryService:
                 },
             )
             uow.commit()
-        self._regenerate(ctx, affected)
+        self.regenerate(ctx, affected)
 
     # -- import --------------------------------------------------------------------------------
 
@@ -321,7 +321,7 @@ class LibraryService:
                 metadata={"created": created, "replaced": replaced, "skipped": skipped},
             )
             uow.commit()
-        self._regenerate(ctx, affected)
+        self.regenerate(ctx, affected)
         return ImportResult(created, replaced, skipped)
 
     # -- usage -----------------------------------------------------------------------------------
@@ -335,11 +335,11 @@ class LibraryService:
         with self._uow(write=True) as uow:
             load_project(uow, project_id)
             ref = self._load(uow, reference_id)
-            changed = self._apply_usage(uow, ctx, project_id, ref, used=used)
+            changed = self.apply_usage(uow, ctx, project_id, ref, used=used)
             uow.commit()
             reference = self._load(uow, reference_id)
         if changed:
-            self._regenerate(ctx, [project_id])
+            self.regenerate(ctx, [project_id])
         return reference
 
     def set_usage_batch(
@@ -364,16 +364,17 @@ class LibraryService:
                 raise NotFound("Reference not found", code="REFERENCE_NOT_FOUND")
             for reference_id in ids:
                 ref = found[reference_id]
-                changed |= self._apply_usage(uow, ctx, project_id, ref, used=used)
+                changed |= self.apply_usage(uow, ctx, project_id, ref, used=used)
             uow.commit()
             fresh = {r.id: r for r in uow.library.get_many(ids)}
         if changed:
-            self._regenerate(ctx, [project_id])
+            self.regenerate(ctx, [project_id])
         return [fresh[i] for i in ids]
 
-    def _apply_usage(
+    def apply_usage(
         self, uow: UnitOfWork, ctx: CallContext, project_id: str, ref: Reference, *, used: bool
     ) -> bool:
+        """Inside the caller's transaction; ``True`` when ``pliego.bib`` has to be regenerated."""
         if used:
             changed = uow.library.add_usage(project_id, ref.id, self._clock.now())
         else:
@@ -394,7 +395,8 @@ class LibraryService:
 
     # -- helpers -------------------------------------------------------------------------------
 
-    def _regenerate(self, ctx: CallContext, project_ids: Sequence[str]) -> None:
+    def regenerate(self, ctx: CallContext, project_ids: Sequence[str]) -> None:
+        """Write ``pliego.bib`` of these projects and announce it; call it after the commit."""
         self._files.sync(ctx, project_ids)
         for project_id in dict.fromkeys(project_ids):
             self._events.publish(project_id, "project.changed", {"change": "library"})

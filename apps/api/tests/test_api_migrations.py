@@ -14,12 +14,13 @@ from latex_api.infrastructure.db.engine import create_sqlite_engine
 from latex_api.infrastructure.db.tables import metadata
 
 SCHEMA_SQL = REPO_ROOT / "docs" / "schema.sql"
-HEAD = "0007_reference_proposals"
+HEAD = "0008_research_sessions"
 V4 = "0004_single_workspace"
 
 
 def _normalize(sql: str) -> str:
-    return re.sub(r"\s+", " ", sql).strip()
+    # ``ALTER TABLE … ADD COLUMN`` leaves its own spacing around commas and parentheses.
+    return re.sub(r"\s*([(),])\s*", r"\1", re.sub(r"\s+", " ", sql)).strip()
 
 
 def _master(conn: sqlite3.Connection) -> list[tuple[str, str, str, str]]:
@@ -43,7 +44,7 @@ def test_upgrade_reproduces_reference_ddl(engine, tmp_path: Path) -> None:
     reference.executescript(SCHEMA_SQL.read_text())
     migrated = sqlite3.connect(tmp_path / "db.sqlite")
     expected = _master(reference)
-    assert len(expected) == 28  # 19 tables + 9 indexes (autoindexes excluded)
+    assert len(expected) == 34  # 22 tables + 12 indexes (autoindexes excluded)
     assert _master(migrated) == expected
     assert migrate.current_revision(engine) == migrate.head_revision() == HEAD
 
@@ -553,5 +554,32 @@ def test_0006_downgrade_restores_the_old_names_and_rows(engine) -> None:
             "workspace.add_project",
             "project.create",
         ]
+    migrate.upgrade(engine)
+    assert migrate.current_revision(engine) == HEAD
+
+
+def test_0008_keeps_the_proposals_both_ways(engine) -> None:
+    migrate.upgrade(engine, "0007_reference_proposals")
+    with engine.begin() as conn:
+        conn.exec_driver_sql(
+            "INSERT INTO reference_proposal (id, identity, bibtex, citekey, entry_type, fields, "
+            "sources, client_key, status, created_at) VALUES "
+            "('p1', 'doi:1', '@misc{a}', 'a', 'misc', '[]', '[\"scopus\"]', 'k', 'pending', 't')"
+        )
+    query = "SELECT id, identity, status FROM reference_proposal"
+    migrate.upgrade(engine)
+    with engine.connect() as conn:
+        assert conn.exec_driver_sql(query).all() == [("p1", "doi:1", "pending")]
+        assert conn.exec_driver_sql("SELECT session_id FROM reference_proposal").scalar() is None
+    migrate.downgrade(engine, "0007_reference_proposals")
+    with engine.connect() as conn:
+        assert conn.exec_driver_sql(query).all() == [("p1", "doi:1", "pending")]
+        with pytest.raises(Exception, match="UNIQUE"):  # one pending proposal per article
+            conn.exec_driver_sql(
+                "INSERT INTO reference_proposal SELECT 'p2', identity, bibtex, citekey, "
+                "entry_type, fields, doi, title, author, year, sources, source_url, note, "
+                "client_key, client_label, status, created_at, decided_at, reference_id "
+                "FROM reference_proposal"
+            )
     migrate.upgrade(engine)
     assert migrate.current_revision(engine) == HEAD

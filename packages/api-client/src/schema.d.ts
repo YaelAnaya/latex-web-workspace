@@ -1299,7 +1299,8 @@ export interface paths {
         put?: never;
         /**
          * Accept Reference Proposal
-         * @description Human only: create the reference in the library, under a free key.
+         * @description Human only: create the reference in the library under a free key, or resolve the match
+         *     with an existing one. `409` when the library changed since it was reviewed.
          */
         post: operations["acceptReferenceProposal"];
         delete?: never;
@@ -1322,6 +1323,47 @@ export interface paths {
          * @description Human only: dismiss it. The same article is not suggested again.
          */
         post: operations["rejectReferenceProposal"];
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
+    "/api/v1/library/proposals/{proposalId}": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        get?: never;
+        /**
+         * Update Reference Proposal
+         * @description Human only: correct a pending entry. What the agent sent stays in `originalBibtex`.
+         */
+        put: operations["updateReferenceProposal"];
+        post?: never;
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
+    "/api/v1/library/proposals/decisions": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        get?: never;
+        put?: never;
+        /**
+         * Decide Reference Proposals
+         * @description Human only: decide several. Those that match a library reference, or were decided
+         *     elsewhere, are left as they are with a `code`.
+         */
+        post: operations["decideReferenceProposals"];
         delete?: never;
         options?: never;
         head?: never;
@@ -1381,6 +1423,133 @@ export interface paths {
          *     that is off are not included.
          */
         get: operations["getResearchCredentials"];
+        put?: never;
+        post?: never;
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
+    "/api/v1/projects/{projectId}/research/sessions": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        /** List Research Sessions */
+        get: operations["listResearchSessions"];
+        put?: never;
+        /**
+         * Create Research Session
+         * @description The same `idempotencyKey` and content return the same session.
+         */
+        post: operations["createResearchSession"];
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
+    "/api/v1/projects/{projectId}/research/sessions/{sessionId}": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        /**
+         * Get Research Session
+         * @description The session with its queries as they were run.
+         */
+        get: operations["getResearchSession"];
+        put?: never;
+        post?: never;
+        delete?: never;
+        options?: never;
+        head?: never;
+        /**
+         * Update Research Session
+         * @description `completed` and `cancelled` close the session to new queries and imports; `running` reopens
+         *     it.
+         */
+        patch: operations["updateResearchSession"];
+        trace?: never;
+    };
+    "/api/v1/projects/{projectId}/research/sessions/{sessionId}/queries": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        get?: never;
+        put?: never;
+        /**
+         * Record Research Query
+         * @description The same `idempotencyKey` and content return the same query.
+         */
+        post: operations["recordResearchQuery"];
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
+    "/api/v1/projects/{projectId}/research/candidates": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        /**
+         * List Research Candidates
+         * @description What was proposed for this project, by any agent, and what was decided.
+         */
+        get: operations["listResearchCandidates"];
+        put?: never;
+        post?: never;
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
+    "/api/v1/projects/{projectId}/research/imports": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        get?: never;
+        put?: never;
+        /**
+         * Propose Reference Import
+         * @description Propose references found for this project. The library does not change until a person
+         *     accepts them; the same `idempotencyKey` and content return the first result.
+         */
+        post: operations["proposeReferenceImport"];
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
+    "/api/v1/projects/{projectId}/research/imports/{importId}": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        /**
+         * Get Reference Import
+         * @description The result of an import with what a person has decided so far.
+         */
+        get: operations["getReferenceImport"];
         put?: never;
         post?: never;
         delete?: never;
@@ -2889,6 +3058,40 @@ export interface components {
              */
             used: boolean;
         };
+        /** ReferenceCandidateInput */
+        ReferenceCandidateInput: {
+            /**
+             * Bibtex
+             * @description Exactly one BibTeX entry
+             */
+            bibtex: string;
+            source: components["schemas"]["ReferenceSource"];
+            /** Classification */
+            classification?: string | null;
+            /** Relevancereason */
+            relevanceReason?: string | null;
+            /** Analysislevel */
+            analysisLevel?: ("title" | "abstract" | "full-text") | null;
+            /**
+             * Verificationstatus
+             * @default pending
+             * @enum {string}
+             */
+            verificationStatus: "pending" | "verified";
+            /**
+             * Summary
+             * @description In the agent's own words, not the publisher's abstract
+             */
+            summary?: string | null;
+            /** Keywords */
+            keywords?: string[];
+            /**
+             * Fulltext
+             * @default unknown
+             * @enum {string}
+             */
+            fullText: "open" | "subscription" | "unavailable" | "unknown";
+        };
         /** ReferenceDetail */
         ReferenceDetail: {
             /** Id */
@@ -2953,6 +3156,97 @@ export interface components {
              */
             value: string;
         };
+        /** ReferenceImport */
+        ReferenceImport: {
+            /** Id */
+            id: string;
+            /** Projectid */
+            projectId: string;
+            /** Sessionid */
+            sessionId?: string | null;
+            /** Queryid */
+            queryId?: string | null;
+            /**
+             * Createdat
+             * Format: date-time
+             */
+            createdAt: string;
+            /**
+             * Status
+             * @description `pending` while a person has candidates of this import to decide
+             * @enum {string}
+             */
+            status: "pending" | "resolved";
+            /**
+             * Candidates
+             * @description Items waiting for a person when it was created
+             */
+            candidates: number;
+            /**
+             * Known
+             * @description Already pending, in the library or rejected before
+             */
+            known: number;
+            /**
+             * Conflicts
+             * @description Candidates whose title is already in the library
+             */
+            conflicts: number;
+            /** Invalid */
+            invalid: number;
+            /**
+             * Items
+             * @description In request order
+             */
+            items: components["schemas"]["ReferenceImportItem"][];
+        };
+        /** ReferenceImportItem */
+        ReferenceImportItem: {
+            /**
+             * Outcome
+             * @enum {string}
+             */
+            outcome: "proposed" | "already_pending" | "in_library" | "rejected_before" | "invalid";
+            /** Citekey */
+            citekey?: string | null;
+            /** Title */
+            title?: string | null;
+            /** Doi */
+            doi?: string | null;
+            /** Proposalid */
+            proposalId?: string | null;
+            /** Referenceid */
+            referenceId?: string | null;
+            /**
+             * Similarto
+             * @description Citation key of a library reference with the same title
+             */
+            similarTo?: string | null;
+            /**
+             * Error
+             * @description Why an `invalid` item was refused
+             */
+            error?: string | null;
+            /**
+             * Status
+             * @description What a person has decided so far
+             */
+            status?: ("pending" | "accepted" | "rejected") | null;
+        };
+        /** ReferenceImportRequest */
+        ReferenceImportRequest: {
+            /** Sessionid */
+            sessionId?: string | null;
+            /**
+             * Queryid
+             * @description A query of that session
+             */
+            queryId?: string | null;
+            /** Idempotencykey */
+            idempotencyKey: string;
+            /** Items */
+            items: components["schemas"]["ReferenceCandidateInput"][];
+        };
         /** ReferenceList */
         ReferenceList: {
             /** Items */
@@ -2964,6 +3258,28 @@ export interface components {
             total: number;
             /** Nextcursor */
             nextCursor?: string | null;
+        };
+        /**
+         * ReferenceMatch
+         * @description The library reference a proposal collides with, computed when it is read.
+         */
+        ReferenceMatch: {
+            /**
+             * Kind
+             * @description `same`: the article is registered (same DOI, or same key and title); `similar`: only the title matches, e.g. a preprint and its published version. A person decides
+             * @enum {string}
+             */
+            kind: "same" | "similar";
+            /** Referenceid */
+            referenceId: string;
+            /** Citekey */
+            citekey: string;
+            /** Title */
+            title?: string | null;
+            /** Year */
+            year?: string | null;
+            /** Doi */
+            doi?: string | null;
         };
         /** ReferenceProposal */
         ReferenceProposal: {
@@ -3005,9 +3321,113 @@ export interface components {
             decidedAt?: string | null;
             /**
              * Referenceid
-             * @description The library reference an accepted proposal created
+             * @description The library reference an accepted proposal created or updated
              */
             referenceId?: string | null;
+            /**
+             * Projectid
+             * @description The project it was found for
+             */
+            projectId?: string | null;
+            /** Projectname */
+            projectName?: string | null;
+            /** Sessionid */
+            sessionId?: string | null;
+            /** Sessionname */
+            sessionName?: string | null;
+            /** Queryid */
+            queryId?: string | null;
+            /** Importid */
+            importId?: string | null;
+            /** Classification */
+            classification?: string | null;
+            /** Analysislevel */
+            analysisLevel?: ("title" | "abstract" | "full-text") | null;
+            /** Summary */
+            summary?: string | null;
+            /** Keywords */
+            keywords?: string[];
+            /** Fulltext */
+            fullText?: ("open" | "subscription" | "unavailable" | "unknown") | null;
+            /**
+             * Verification
+             * @description Whether the agent says it checked the metadata at the source
+             */
+            verification?: ("pending" | "verified") | null;
+            /** Retrievedat */
+            retrievedAt?: string | null;
+            /**
+             * Originalbibtex
+             * @description What the agent sent, when a person corrected it
+             */
+            originalBibtex?: string | null;
+            /** Decisionreason */
+            decisionReason?: string | null;
+            /** @description Only while it is pending */
+            match?: components["schemas"]["ReferenceMatch"] | null;
+        };
+        /** ReferenceProposalAccept */
+        ReferenceProposalAccept: {
+            /**
+             * Resolution
+             * @description `create`: a new reference (refused when the article is registered); `link`: keep the library's reference as it is; `replace`: update it, keeping its citation key
+             * @default create
+             * @enum {string}
+             */
+            resolution: "create" | "link" | "replace";
+            /**
+             * Referenceid
+             * @description The reviewed match; required by `link` and `replace`
+             */
+            referenceId?: string | null;
+            /**
+             * Useinproject
+             * @description Also use it in the project it was found for
+             * @default false
+             */
+            useInProject: boolean;
+        };
+        /** ReferenceProposalDecision */
+        ReferenceProposalDecision: {
+            /** Proposalid */
+            proposalId: string;
+            /**
+             * Status
+             * @description Omitted when nothing was decided
+             */
+            status?: ("pending" | "accepted" | "rejected") | null;
+            /** Referenceid */
+            referenceId?: string | null;
+            /**
+             * Code
+             * @description Why it was left as it was
+             */
+            code?: string | null;
+        };
+        /** ReferenceProposalDecisionList */
+        ReferenceProposalDecisionList: {
+            /**
+             * Items
+             * @description In request order
+             */
+            items: components["schemas"]["ReferenceProposalDecision"][];
+        };
+        /** ReferenceProposalDecisions */
+        ReferenceProposalDecisions: {
+            /**
+             * Decision
+             * @enum {string}
+             */
+            decision: "accept" | "reject";
+            /** Proposalids */
+            proposalIds: string[];
+            /** Reason */
+            reason?: string | null;
+            /**
+             * Useinproject
+             * @default false
+             */
+            useInProject: boolean;
         };
         /** ReferenceProposalInput */
         ReferenceProposalInput: {
@@ -3040,6 +3460,11 @@ export interface components {
              */
             items: components["schemas"]["ReferenceProposal"][];
         };
+        /** ReferenceProposalReject */
+        ReferenceProposalReject: {
+            /** Reason */
+            reason?: string | null;
+        };
         /** ReferenceProposalResult */
         ReferenceProposalResult: {
             /**
@@ -3067,10 +3492,74 @@ export interface components {
              */
             items: components["schemas"]["ReferenceProposalResult"][];
         };
+        /** ReferenceProposalUpdate */
+        ReferenceProposalUpdate: {
+            /**
+             * Bibtex
+             * @description Exactly one BibTeX entry
+             */
+            bibtex: string;
+        };
         /** ReferenceProposalsRequest */
         ReferenceProposalsRequest: {
             /** Items */
             items: components["schemas"]["ReferenceProposalInput"][];
+        };
+        /** ReferenceSource */
+        ReferenceSource: {
+            /**
+             * Database
+             * @description e.g. `IEEE Xplore`
+             */
+            database: string;
+            /**
+             * Url
+             * @description The article's public page: no credentials and no session parameters
+             */
+            url?: string | null;
+            /** Retrievedat */
+            retrievedAt?: string | null;
+        };
+        /** ResearchCounts */
+        ResearchCounts: {
+            /**
+             * Queries
+             * @default 0
+             */
+            queries: number;
+            /**
+             * Examined
+             * @description Records looked at, over every query
+             * @default 0
+             */
+            examined: number;
+            /**
+             * Candidates
+             * @description Unique articles proposed
+             * @default 0
+             */
+            candidates: number;
+            /**
+             * Duplicates
+             * @description Proposed again or already in the library
+             * @default 0
+             */
+            duplicates: number;
+            /**
+             * Pending
+             * @default 0
+             */
+            pending: number;
+            /**
+             * Accepted
+             * @default 0
+             */
+            accepted: number;
+            /**
+             * Rejected
+             * @default 0
+             */
+            rejected: number;
         };
         /** ResearchCredential */
         ResearchCredential: {
@@ -3135,6 +3624,231 @@ export interface components {
              * @description Scopus only. Omitted: unchanged; `null`: removed
              */
             institutionToken?: string | null;
+        };
+        /** ResearchQuery */
+        ResearchQuery: {
+            /** Id */
+            id: string;
+            /** Sessionid */
+            sessionId: string;
+            /** Database */
+            database: string;
+            /** Query */
+            query: string;
+            /** Filters */
+            filters: string;
+            /** Platformtotal */
+            platformTotal?: number | null;
+            /** Examined */
+            examined: number;
+            /** Note */
+            note: string;
+            /**
+             * Executedat
+             * Format: date-time
+             */
+            executedAt: string;
+        };
+        /** ResearchQueryCreate */
+        ResearchQueryCreate: {
+            /** Idempotencykey */
+            idempotencyKey: string;
+            /** Database */
+            database: string;
+            /**
+             * Query
+             * @description Exactly as it was run
+             */
+            query: string;
+            /**
+             * Filters
+             * @default
+             */
+            filters: string;
+            /**
+             * Platformtotal
+             * @description Results the platform reported
+             */
+            platformTotal?: number | null;
+            /**
+             * Examined
+             * @description Records actually looked at
+             * @default 0
+             */
+            examined: number;
+            /**
+             * Note
+             * @default
+             */
+            note: string;
+        };
+        /** ResearchSession */
+        ResearchSession: {
+            /** Id */
+            id: string;
+            /** Projectid */
+            projectId: string;
+            /** Name */
+            name: string;
+            /** Objective */
+            objective: string;
+            /**
+             * Status
+             * @enum {string}
+             */
+            status: "draft" | "running" | "paused" | "completed" | "cancelled";
+            /** Databases */
+            databases: string[];
+            /** Yearfrom */
+            yearFrom?: number | null;
+            /** Yearto */
+            yearTo?: number | null;
+            /** Inclusioncriteria */
+            inclusionCriteria: string;
+            /** Exclusioncriteria */
+            exclusionCriteria: string;
+            /** Notes */
+            notes: string;
+            /** Clientlabel */
+            clientLabel?: string | null;
+            /** Revision */
+            revision: number;
+            /**
+             * Createdat
+             * Format: date-time
+             */
+            createdAt: string;
+            /**
+             * Updatedat
+             * Format: date-time
+             */
+            updatedAt: string;
+            /** Finishedat */
+            finishedAt?: string | null;
+            counts: components["schemas"]["ResearchCounts"];
+        };
+        /** ResearchSessionCreate */
+        ResearchSessionCreate: {
+            /** Idempotencykey */
+            idempotencyKey: string;
+            /** Name */
+            name: string;
+            /**
+             * Objective
+             * @default
+             */
+            objective: string;
+            /**
+             * Databases
+             * @description The databases the user authorised
+             */
+            databases?: string[];
+            /** Yearfrom */
+            yearFrom?: number | null;
+            /** Yearto */
+            yearTo?: number | null;
+            /**
+             * Inclusioncriteria
+             * @default
+             */
+            inclusionCriteria: string;
+            /**
+             * Exclusioncriteria
+             * @default
+             */
+            exclusionCriteria: string;
+            /**
+             * Status
+             * @default running
+             * @enum {string}
+             */
+            status: "draft" | "running";
+        };
+        /** ResearchSessionDetail */
+        ResearchSessionDetail: {
+            /** Id */
+            id: string;
+            /** Projectid */
+            projectId: string;
+            /** Name */
+            name: string;
+            /** Objective */
+            objective: string;
+            /**
+             * Status
+             * @enum {string}
+             */
+            status: "draft" | "running" | "paused" | "completed" | "cancelled";
+            /** Databases */
+            databases: string[];
+            /** Yearfrom */
+            yearFrom?: number | null;
+            /** Yearto */
+            yearTo?: number | null;
+            /** Inclusioncriteria */
+            inclusionCriteria: string;
+            /** Exclusioncriteria */
+            exclusionCriteria: string;
+            /** Notes */
+            notes: string;
+            /** Clientlabel */
+            clientLabel?: string | null;
+            /** Revision */
+            revision: number;
+            /**
+             * Createdat
+             * Format: date-time
+             */
+            createdAt: string;
+            /**
+             * Updatedat
+             * Format: date-time
+             */
+            updatedAt: string;
+            /** Finishedat */
+            finishedAt?: string | null;
+            counts: components["schemas"]["ResearchCounts"];
+            /**
+             * Queries
+             * @description Oldest first
+             */
+            queries: components["schemas"]["ResearchQuery"][];
+        };
+        /** ResearchSessionList */
+        ResearchSessionList: {
+            /**
+             * Items
+             * @description Last updated first
+             */
+            items: components["schemas"]["ResearchSession"][];
+        };
+        /**
+         * ResearchSessionUpdate
+         * @description Omitted fields are unchanged.
+         */
+        ResearchSessionUpdate: {
+            /**
+             * Expectedrevision
+             * @description Refused with 409 when the session has changed since
+             */
+            expectedRevision?: number | null;
+            /** Name */
+            name?: string | null;
+            /** Objective */
+            objective?: string | null;
+            /** Databases */
+            databases?: string[] | null;
+            /** Inclusioncriteria */
+            inclusionCriteria?: string | null;
+            /** Exclusioncriteria */
+            exclusionCriteria?: string | null;
+            /**
+             * Notes
+             * @description Incidents and what is left to do
+             */
+            notes?: string | null;
+            /** Status */
+            status?: ("draft" | "running" | "paused" | "completed" | "cancelled") | null;
         };
         /** SessionState */
         SessionState: {
@@ -8514,7 +9228,11 @@ export interface operations {
             };
             cookie?: never;
         };
-        requestBody?: never;
+        requestBody?: {
+            content: {
+                "application/json": components["schemas"]["ReferenceProposalAccept"] | null;
+            };
+        };
         responses: {
             /** @description Successful Response */
             200: {
@@ -8581,7 +9299,11 @@ export interface operations {
             };
             cookie?: never;
         };
-        requestBody?: never;
+        requestBody?: {
+            content: {
+                "application/json": components["schemas"]["ReferenceProposalReject"] | null;
+            };
+        };
         responses: {
             /** @description Successful Response */
             200: {
@@ -8612,6 +9334,128 @@ export interface operations {
             };
             /** @description Conflict */
             409: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/problem+json": components["schemas"]["ProblemDetails"];
+                };
+            };
+            /** @description Content-Type must be application/json */
+            415: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/problem+json": components["schemas"]["ProblemDetails"];
+                };
+            };
+            /** @description Invalid input */
+            422: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/problem+json": components["schemas"]["ProblemDetails"];
+                };
+            };
+        };
+    };
+    updateReferenceProposal: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path: {
+                proposalId: string;
+            };
+            cookie?: never;
+        };
+        requestBody: {
+            content: {
+                "application/json": components["schemas"]["ReferenceProposalUpdate"];
+            };
+        };
+        responses: {
+            /** @description Successful Response */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ReferenceProposal"];
+                };
+            };
+            /** @description Forbidden */
+            403: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/problem+json": components["schemas"]["ProblemDetails"];
+                };
+            };
+            /** @description Not found */
+            404: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/problem+json": components["schemas"]["ProblemDetails"];
+                };
+            };
+            /** @description Conflict */
+            409: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/problem+json": components["schemas"]["ProblemDetails"];
+                };
+            };
+            /** @description Content-Type must be application/json */
+            415: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/problem+json": components["schemas"]["ProblemDetails"];
+                };
+            };
+            /** @description Invalid input */
+            422: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/problem+json": components["schemas"]["ProblemDetails"];
+                };
+            };
+        };
+    };
+    decideReferenceProposals: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        requestBody: {
+            content: {
+                "application/json": components["schemas"]["ReferenceProposalDecisions"];
+            };
+        };
+        responses: {
+            /** @description Successful Response */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ReferenceProposalDecisionList"];
+                };
+            };
+            /** @description Forbidden */
+            403: {
                 headers: {
                     [name: string]: unknown;
                 };
@@ -8768,6 +9612,512 @@ export interface operations {
             };
             /** @description Service unavailable */
             503: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/problem+json": components["schemas"]["ProblemDetails"];
+                };
+            };
+        };
+    };
+    listResearchSessions: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path: {
+                projectId: string;
+            };
+            cookie?: never;
+        };
+        requestBody?: never;
+        responses: {
+            /** @description Successful Response */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ResearchSessionList"];
+                };
+            };
+            /** @description Cross-origin request refused */
+            403: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/problem+json": components["schemas"]["ProblemDetails"];
+                };
+            };
+            /** @description Not found */
+            404: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/problem+json": components["schemas"]["ProblemDetails"];
+                };
+            };
+            /** @description Invalid input */
+            422: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/problem+json": components["schemas"]["ProblemDetails"];
+                };
+            };
+        };
+    };
+    createResearchSession: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path: {
+                projectId: string;
+            };
+            cookie?: never;
+        };
+        requestBody: {
+            content: {
+                "application/json": components["schemas"]["ResearchSessionCreate"];
+            };
+        };
+        responses: {
+            /** @description Successful Response */
+            201: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ResearchSession"];
+                };
+            };
+            /** @description Cross-origin request refused */
+            403: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/problem+json": components["schemas"]["ProblemDetails"];
+                };
+            };
+            /** @description Not found */
+            404: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/problem+json": components["schemas"]["ProblemDetails"];
+                };
+            };
+            /** @description Conflict */
+            409: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/problem+json": components["schemas"]["ProblemDetails"];
+                };
+            };
+            /** @description Content-Type must be application/json */
+            415: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/problem+json": components["schemas"]["ProblemDetails"];
+                };
+            };
+            /** @description Invalid input */
+            422: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/problem+json": components["schemas"]["ProblemDetails"];
+                };
+            };
+        };
+    };
+    getResearchSession: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path: {
+                projectId: string;
+                sessionId: string;
+            };
+            cookie?: never;
+        };
+        requestBody?: never;
+        responses: {
+            /** @description Successful Response */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ResearchSessionDetail"];
+                };
+            };
+            /** @description Cross-origin request refused */
+            403: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/problem+json": components["schemas"]["ProblemDetails"];
+                };
+            };
+            /** @description Not found */
+            404: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/problem+json": components["schemas"]["ProblemDetails"];
+                };
+            };
+            /** @description Invalid input */
+            422: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/problem+json": components["schemas"]["ProblemDetails"];
+                };
+            };
+        };
+    };
+    updateResearchSession: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path: {
+                projectId: string;
+                sessionId: string;
+            };
+            cookie?: never;
+        };
+        requestBody: {
+            content: {
+                "application/json": components["schemas"]["ResearchSessionUpdate"];
+            };
+        };
+        responses: {
+            /** @description Successful Response */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ResearchSession"];
+                };
+            };
+            /** @description Cross-origin request refused */
+            403: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/problem+json": components["schemas"]["ProblemDetails"];
+                };
+            };
+            /** @description Not found */
+            404: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/problem+json": components["schemas"]["ProblemDetails"];
+                };
+            };
+            /** @description Conflict */
+            409: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/problem+json": components["schemas"]["ProblemDetails"];
+                };
+            };
+            /** @description Content-Type must be application/json */
+            415: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/problem+json": components["schemas"]["ProblemDetails"];
+                };
+            };
+            /** @description Invalid input */
+            422: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/problem+json": components["schemas"]["ProblemDetails"];
+                };
+            };
+        };
+    };
+    recordResearchQuery: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path: {
+                projectId: string;
+                sessionId: string;
+            };
+            cookie?: never;
+        };
+        requestBody: {
+            content: {
+                "application/json": components["schemas"]["ResearchQueryCreate"];
+            };
+        };
+        responses: {
+            /** @description Successful Response */
+            201: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ResearchQuery"];
+                };
+            };
+            /** @description Cross-origin request refused */
+            403: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/problem+json": components["schemas"]["ProblemDetails"];
+                };
+            };
+            /** @description Not found */
+            404: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/problem+json": components["schemas"]["ProblemDetails"];
+                };
+            };
+            /** @description Conflict */
+            409: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/problem+json": components["schemas"]["ProblemDetails"];
+                };
+            };
+            /** @description Content-Type must be application/json */
+            415: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/problem+json": components["schemas"]["ProblemDetails"];
+                };
+            };
+            /** @description Invalid input */
+            422: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/problem+json": components["schemas"]["ProblemDetails"];
+                };
+            };
+        };
+    };
+    listResearchCandidates: {
+        parameters: {
+            query?: {
+                sessionId?: string | null;
+                /** @description All when omitted */
+                status?: ("pending" | "accepted" | "rejected") | null;
+            };
+            header?: never;
+            path: {
+                projectId: string;
+            };
+            cookie?: never;
+        };
+        requestBody?: never;
+        responses: {
+            /** @description Successful Response */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ReferenceProposalList"];
+                };
+            };
+            /** @description Cross-origin request refused */
+            403: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/problem+json": components["schemas"]["ProblemDetails"];
+                };
+            };
+            /** @description Not found */
+            404: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/problem+json": components["schemas"]["ProblemDetails"];
+                };
+            };
+            /** @description Invalid input */
+            422: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/problem+json": components["schemas"]["ProblemDetails"];
+                };
+            };
+        };
+    };
+    proposeReferenceImport: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path: {
+                projectId: string;
+            };
+            cookie?: never;
+        };
+        requestBody: {
+            content: {
+                "application/json": components["schemas"]["ReferenceImportRequest"];
+            };
+        };
+        responses: {
+            /** @description Successful Response */
+            201: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ReferenceImport"];
+                };
+            };
+            /** @description Cross-origin request refused */
+            403: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/problem+json": components["schemas"]["ProblemDetails"];
+                };
+            };
+            /** @description Not found */
+            404: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/problem+json": components["schemas"]["ProblemDetails"];
+                };
+            };
+            /** @description Conflict */
+            409: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/problem+json": components["schemas"]["ProblemDetails"];
+                };
+            };
+            /** @description Payload too large */
+            413: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/problem+json": components["schemas"]["ProblemDetails"];
+                };
+            };
+            /** @description Content-Type must be application/json */
+            415: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/problem+json": components["schemas"]["ProblemDetails"];
+                };
+            };
+            /** @description Invalid input */
+            422: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/problem+json": components["schemas"]["ProblemDetails"];
+                };
+            };
+            /** @description Too many requests */
+            429: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/problem+json": components["schemas"]["ProblemDetails"];
+                };
+            };
+        };
+    };
+    getReferenceImport: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path: {
+                projectId: string;
+                importId: string;
+            };
+            cookie?: never;
+        };
+        requestBody?: never;
+        responses: {
+            /** @description Successful Response */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ReferenceImport"];
+                };
+            };
+            /** @description Cross-origin request refused */
+            403: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/problem+json": components["schemas"]["ProblemDetails"];
+                };
+            };
+            /** @description Not found */
+            404: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/problem+json": components["schemas"]["ProblemDetails"];
+                };
+            };
+            /** @description Invalid input */
+            422: {
                 headers: {
                     [name: string]: unknown;
                 };

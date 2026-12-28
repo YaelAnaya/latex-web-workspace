@@ -219,7 +219,8 @@ latexws-mcp --project paper --allow-propose    # MCP server for an agent (stdio)
 ```
 
 `latexws-mcp` is bound to one project and read-only by default; `--allow-propose`, `--allow-apply`,
-`--allow-build` and `--allow-git-read` add tools, and there is never an approval tool: a human
+`--allow-build`, `--allow-git-read`, `--allow-research` and `--allow-library-proposals` add tools,
+and there is never an approval tool: a human
 approves patches in the UI or with `latexws proposal approve`. Settings > Agents (MCP) in the web
 UI shows the command and a ready-to-paste config snippet for your client. Registration for Claude
 Code, Codex, Claude Desktop and generic `mcpServers` clients, the full tool list and
@@ -329,3 +330,5 @@ Architecture decisions:
 - [ADR-0008 Vocabulary](docs/adr/ADR-0008-vocabulary.md): spaces, English as the source language; the terms are in the [glossary](docs/GLOSSARY.md)
 - [ADR-0009 References from a link](docs/adr/ADR-0009-reference-from-link.md): paste a link or DOI to get a citation; what works, what cannot, the bookmarklet
 - [ADR-0010 References are written to the library](docs/adr/ADR-0010-library-first-references.md): new entries go to the library, and a project's own `.bib` entries can be moved there
+- [ADR-0013 Research sessions and the research inbox](docs/adr/ADR-0013-research-inbox.md): what an agent searched and proposed, and how a person decides
+- [Research: design](docs/RESEARCH.md), [plan](docs/RESEARCH_PLAN.md) and [guide in Spanish](docs/CLAUDE_RESEARCH_GUIDE.md)

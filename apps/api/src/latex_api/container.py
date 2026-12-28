@@ -27,6 +27,7 @@ from .application.proposals_service import ProposalService
 from .application.recovery_service import RecoveryService
 from .application.reference_proposals_service import ReferenceProposalService
 from .application.research_service import ResearchService
+from .application.research_session_service import ResearchSessionService
 from .application.spaces_service import SpaceService
 from .config import Settings
 from .infrastructure.artifacts import LocalArtifactStore
@@ -77,6 +78,7 @@ class Container:
     library: LibraryService = field(init=False)
     library_file: LibraryFileService = field(init=False)
     reference_proposals: ReferenceProposalService = field(init=False)
+    research_sessions: ResearchSessionService = field(init=False)
     research: ResearchService = field(init=False)
 
 
@@ -185,6 +187,7 @@ def _wire_files(
     container.reference_proposals = ReferenceProposalService(
         uow_factory=uow, clock=clock, guard=guard, library=container.library
     )
+    container.research_sessions = ResearchSessionService(uow_factory=uow, clock=clock, guard=guard)
     container.research = ResearchService(
         uow_factory=uow, guard=guard, store=FileResearchConfigStore(s.state_dir / "research.json")
     )

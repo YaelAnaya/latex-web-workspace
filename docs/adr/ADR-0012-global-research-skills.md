@@ -2,6 +2,9 @@
 
 **Status:** accepted · **Date:** 2026-12-27 · **Scope:** `integrations/claude-code` (new), docs
 
+**Amended by:** [ADR-0013](ADR-0013-research-inbox.md), which adds the MCP tools for sessions and for
+proposing BibTeX.
+
 Complements [ADR-0011](ADR-0011-academic-research-mcp.md), which is unchanged: Pliego and its MCP
 servers still read no publisher page, reuse no browser session and hold no institutional
 credential.

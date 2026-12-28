@@ -31,13 +31,35 @@ EXPECTED_TOOLS = {
     "start_build",
     "cancel_build",
     "get_git_status",
+    "get_reference",
+    "list_research_sessions",
+    "get_research_session",
+    "list_research_candidates",
+    "get_import_proposal",
+    "create_research_session",
+    "record_search_query",
+    "update_research_session",
+    "complete_research_session",
+    "propose_reference_import",
 }
-READ_ONLY = EXPECTED_TOOLS - {"propose_patch", "apply_patch", "start_build", "cancel_build"}
+RESEARCH = {
+    "create_research_session",
+    "record_search_query",
+    "update_research_session",
+    "complete_research_session",
+}
+READ_ONLY = (
+    EXPECTED_TOOLS
+    - {"propose_patch", "apply_patch", "start_build", "cancel_build", "propose_reference_import"}
+    - RESEARCH
+)
 BY_FLAG = {
     "propose": {"propose_patch", "get_proposal"},
     "apply": {"apply_patch"},
     "build": {"start_build", "cancel_build"},
     "git_read": {"get_git_status"},
+    "research": RESEARCH,
+    "library_proposals": {"propose_reference_import"},
 }
 
 

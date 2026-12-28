@@ -7,6 +7,8 @@ export const MCP_CAPABILITIES = {
   APPLY: 'apply',
   BUILD: 'build',
   GIT_READ: 'gitRead',
+  RESEARCH: 'research',
+  LIBRARY_PROPOSALS: 'libraryProposals',
 } as const;
 export type McpCapability = (typeof MCP_CAPABILITIES)[keyof typeof MCP_CAPABILITIES];
 
@@ -16,6 +18,8 @@ export const MCP_CAPABILITY_ORDER: readonly McpCapability[] = [
   MCP_CAPABILITIES.APPLY,
   MCP_CAPABILITIES.BUILD,
   MCP_CAPABILITIES.GIT_READ,
+  MCP_CAPABILITIES.RESEARCH,
+  MCP_CAPABILITIES.LIBRARY_PROPOSALS,
 ];
 
 export const MCP_FLAGS: Record<McpCapability, string> = {
@@ -23,6 +27,8 @@ export const MCP_FLAGS: Record<McpCapability, string> = {
   apply: '--allow-apply',
   build: '--allow-build',
   gitRead: '--allow-git-read',
+  research: '--allow-research',
+  libraryProposals: '--allow-library-proposals',
 };
 
 export const MCP_SERVER_NAME = 'latex-workspace';
@@ -30,7 +36,7 @@ export const MCP_COMMAND = 'latexws-mcp';
 
 export type McpSelection = Readonly<Record<McpCapability, boolean>>;
 
-export const READ_ONLY_SELECTION: McpSelection = { propose: false, apply: false, build: false, gitRead: false };
+export const READ_ONLY_SELECTION: McpSelection = { propose: false, apply: false, build: false, gitRead: false, research: false, libraryProposals: false };
 
 /** `--allow-apply` is only meaningful together with `--allow-propose` (the adapter refuses it otherwise). */
 export function toggleCapability(selection: McpSelection, capability: McpCapability, on: boolean): McpSelection {

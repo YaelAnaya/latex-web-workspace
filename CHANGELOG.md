@@ -8,6 +8,21 @@ Personal, non-commercial project. The only supported target is Chrome on macOS (
 
 ## [Unreleased]
 
+### Added (research inbox and sessions, ADR-0013)
+
+- **Library → Proposals is a research inbox.** Filter by state and research session, see the exact
+  queries, correct an entry, decide several at once, give a reason for a dismissal and use what you
+  accept in the project it was found for.
+- **Matches are reviewed, never merged.** For an article already in the library, or one with the
+  same title (a preprint), choose to keep it, update it under its key or add another.
+- **`latexws-mcp`**: `--allow-research` records searches and `--allow-library-proposals` proposes
+  BibTeX found in the browser; five read-only tools let another process resume the work. Both
+  switches are in Settings → Agents (MCP).
+- API: `/projects/{id}/research`, `PUT /library/proposals/{id}`, `POST /library/proposals/decisions`.
+  Migration `0008_research_sessions`.
+- Docs: [design](docs/RESEARCH.md), [plan](docs/RESEARCH_PLAN.md) and
+  [guide in Spanish](docs/CLAUDE_RESEARCH_GUIDE.md).
+
 ### Added (research skills for Claude Code)
 
 - **[`integrations/claude-code`](integrations/claude-code/README.md)**: six global skills to research

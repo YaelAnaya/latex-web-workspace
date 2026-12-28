@@ -44,6 +44,7 @@ from latexws_contracts import library as library_dto
 from latexws_contracts import proposals as proposals_dto
 from latexws_contracts import reference_proposals as refprop_dto
 from latexws_contracts import research as research_dto
+from latexws_contracts import research_sessions as sessions_dto
 from latexws_contracts.errors import PROBLEM_CONTENT_TYPE
 from pydantic import BaseModel, TypeAdapter
 
@@ -917,6 +918,68 @@ class LatexwsClient:
         """The tray (an ``mcp`` client sees only the proposals it made)."""
         resp = self._request("GET", "/library/proposals", params={"status": status})
         return self._model(refprop_dto.ReferenceProposalList, resp)
+
+    def list_research_sessions(self, project_id: str) -> sessions_dto.ResearchSessionList:
+        resp = self._request("GET", f"/projects/{_seg(project_id)}/research/sessions")
+        return self._model(sessions_dto.ResearchSessionList, resp)
+
+    def get_research_session(
+        self, project_id: str, session_id: str
+    ) -> sessions_dto.ResearchSessionDetail:
+        """The session with its queries, oldest first."""
+        path = f"/projects/{_seg(project_id)}/research/sessions/{_seg(session_id)}"
+        return self._model(sessions_dto.ResearchSessionDetail, self._request("GET", path))
+
+    def create_research_session(
+        self, project_id: str, session: sessions_dto.ResearchSessionCreate
+    ) -> sessions_dto.ResearchSession:
+        path = f"/projects/{_seg(project_id)}/research/sessions"
+        body = session.model_dump(mode="json", by_alias=True)
+        return self._model(sessions_dto.ResearchSession, self._request("POST", path, json=body))
+
+    def update_research_session(
+        self, project_id: str, session_id: str, changes: sessions_dto.ResearchSessionUpdate
+    ) -> sessions_dto.ResearchSession:
+        path = f"/projects/{_seg(project_id)}/research/sessions/{_seg(session_id)}"
+        body = changes.model_dump(mode="json", by_alias=True, exclude_none=True)
+        return self._model(sessions_dto.ResearchSession, self._request("PATCH", path, json=body))
+
+    def record_research_query(
+        self, project_id: str, session_id: str, query: sessions_dto.ResearchQueryCreate
+    ) -> sessions_dto.ResearchQuery:
+        path = f"/projects/{_seg(project_id)}/research/sessions/{_seg(session_id)}/queries"
+        body = query.model_dump(mode="json", by_alias=True)
+        return self._model(sessions_dto.ResearchQuery, self._request("POST", path, json=body))
+
+    def list_research_candidates(
+        self,
+        project_id: str,
+        *,
+        session_id: str | None = None,
+        status: refprop_dto.ReferenceProposalStatus | None = None,
+    ) -> refprop_dto.ReferenceProposalList:
+        """What was proposed for a project, by any agent, and what was decided."""
+        resp = self._request(
+            "GET",
+            f"/projects/{_seg(project_id)}/research/candidates",
+            params={"sessionId": session_id, "status": status},
+        )
+        return self._model(refprop_dto.ReferenceProposalList, resp)
+
+    def propose_reference_import(
+        self, project_id: str, batch: refprop_dto.ReferenceImportRequest
+    ) -> refprop_dto.ReferenceImport:
+        """Propose references found for a project; a person decides on each one."""
+        resp = self._request(
+            "POST",
+            f"/projects/{_seg(project_id)}/research/imports",
+            json=batch.model_dump(mode="json", by_alias=True),
+        )
+        return self._model(refprop_dto.ReferenceImport, resp)
+
+    def get_reference_import(self, project_id: str, import_id: str) -> refprop_dto.ReferenceImport:
+        path = f"/projects/{_seg(project_id)}/research/imports/{_seg(import_id)}"
+        return self._model(refprop_dto.ReferenceImport, self._request("GET", path))
 
     def get_research_credentials(self) -> research_dto.ResearchCredentials:
         """The provider keys set in Settings (never log or return them)."""

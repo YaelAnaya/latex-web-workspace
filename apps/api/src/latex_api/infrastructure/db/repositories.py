@@ -26,6 +26,7 @@ from .editor_repositories import SqlDraftRepository, SqlLeaseRepository, SqlSess
 from .library_repository import SqlLibraryRepository
 from .patch_repository import SqlActivityRepository, SqlProposalRepository
 from .reference_proposal_repository import SqlReferenceProposalRepository
+from .research_session_repository import SqlResearchSessionRepository
 from .timefmt import from_db, to_db
 
 
@@ -328,6 +329,7 @@ class SqlUnitOfWork:
     activity: SqlActivityRepository
     library: SqlLibraryRepository
     reference_proposals: SqlReferenceProposalRepository
+    research_sessions: SqlResearchSessionRepository
 
     def __init__(self, engine: Engine, *, write: bool) -> None:
         self._engine = engine
@@ -352,6 +354,7 @@ class SqlUnitOfWork:
         self.activity = SqlActivityRepository(conn)
         self.library = SqlLibraryRepository(conn)
         self.reference_proposals = SqlReferenceProposalRepository(conn)
+        self.research_sessions = SqlResearchSessionRepository(conn)
         return self
 
     def commit(self) -> None:

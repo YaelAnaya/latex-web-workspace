@@ -55,6 +55,16 @@ def serve(
     allow_git_read: Annotated[
         bool, typer.Option("--allow-git-read", help="Add get_git_status.")
     ] = False,
+    allow_research: Annotated[
+        bool, typer.Option("--allow-research", help="Record research sessions and queries.")
+    ] = False,
+    allow_library_proposals: Annotated[
+        bool,
+        typer.Option(
+            "--allow-library-proposals",
+            help="Add propose_reference_import (a human accepts each reference).",
+        ),
+    ] = False,
     label: Annotated[
         str | None,
         typer.Option("--label", help="Label shown in the activity log (default: latexws-mcp)."),
@@ -89,6 +99,8 @@ def serve(
         ("--allow-apply", allow_apply),
         ("--allow-build", allow_build),
         ("--allow-git-read", allow_git_read),
+        ("--allow-research", allow_research),
+        ("--allow-library-proposals", allow_library_proposals),
     ):
         if enabled:
             argv.append(flag)

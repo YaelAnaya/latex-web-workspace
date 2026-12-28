@@ -22,7 +22,7 @@ enforces path safety, trust, human approval and dirty editor buffers.
 
 ```text
 latexws-mcp --project <id|name> [--allow-propose] [--allow-apply] [--allow-build] \
-            [--allow-git-read] [--label NAME] [--base-url URL] [--profile NAME] [--transport stdio]
+            [--allow-git-read] [--allow-research] [--allow-library-proposals] [--label NAME] [--base-url URL] [--profile NAME] [--transport stdio]
 ```
 
 - `--project` is **required**. The adapter is bound to that project (UUID or unambiguous name) and
@@ -34,11 +34,13 @@ latexws-mcp --project <id|name> [--allow-propose] [--allow-apply] [--allow-build
 
 | Capability | Flag | Tools |
 |---|---|---|
-| read (default) | none | `get_project`, `list_files`, `read_file`, `get_diagnostics`, `get_bibliography`, `search_library`, `get_build`, `get_build_logs`, `get_pdf_metadata` |
+| read (default) | none | `get_project`, `list_files`, `read_file`, `get_diagnostics`, `get_bibliography`, `search_library`, `get_reference`, `list_research_sessions`, `get_research_session`, `list_research_candidates`, `get_import_proposal`, `get_build`, `get_build_logs`, `get_pdf_metadata` |
 | propose | `--allow-propose` | adds `propose_patch`, `get_proposal` |
 | apply | `--allow-apply` (needs `--allow-propose`) | adds `apply_patch` (approved proposals only) |
 | build | `--allow-build` | adds `start_build`, `cancel_build` (the project must also be trusted by a human) |
 | git read | `--allow-git-read` | adds `get_git_status` |
+| research | `--allow-research` | adds `create_research_session`, `record_search_query`, `update_research_session`, `complete_research_session` (a log: no reference or file changes) |
+| library proposals | `--allow-library-proposals` | adds `propose_reference_import` (a human accepts each reference in Library → Proposals) |
 
 There is **no approve, reject, trust, write, commit, fetch or exec tool**, whatever the flags.
 A human approves a proposal in the web UI or with `latexws proposal approve`; then the agent can
@@ -47,7 +49,8 @@ A human approves a proposal in the web UI or with `latexws proposal approve`; th
 Each `latexws-mcp` process sends `X-Latexws-Client: mcp`, a random `X-Latexws-Client-Id` UUID
 generated at startup and `X-Latexws-Client-Label`. The id scopes idempotency keys and proposal
 ownership: a proposal can be applied only by the process that created it, and an `mcp` client
-lists only its own proposals. Restarting the adapter therefore gives it a new identity; the old
+lists only its own proposals. Research sessions, candidates and imports belong to the bound project
+instead, so another process can resume them. Restarting the adapter therefore gives it a new identity; the old
 proposals stay reviewable by a human but cannot be applied by the new process (propose again).
 
 The easiest way to get a command and a config snippet is **Settings > Agents (MCP)** in the web UI:

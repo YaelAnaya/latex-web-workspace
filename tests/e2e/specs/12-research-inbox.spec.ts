@@ -1,0 +1,78 @@
+/**
+ * Research inbox (ADR-0013), from what an agent proposes to the cited reference in the PDF build.
+ *
+ * The agent is a client that declares `X-Latexws-Client: mcp`, as `latexws-mcp` does; the MCP
+ * server itself is covered by `apps/mcp/tests/test_mcp_research.py`. No academic platform is used.
+ */
+import fs from 'node:fs';
+import path from 'node:path';
+import { api, apiStatus, clearLibrary, fixtureProject, MCP_HEADERS, startBuild, waitForBuild } from '../support/api';
+import { expect, test } from '../support/fixtures';
+
+const bib = (key: string, title: string, doi: string) => `@article{${key}, author = {Doe, Jane}, title = {${title}}, journal = {Test Journal}, year = {2024}, doi = {${doi}}}`;
+
+test.describe('research inbox', () => {
+  test.beforeEach(clearLibrary);
+
+  test('an agent proposes, a person decides, and the accepted reference compiles in the project', async ({ page }) => {
+    const { project, dir } = await fixtureProject('thesis', { trusted: true });
+    // The published version of an article the library has as a preprint.
+    await api('POST', '/library/references', { bibtex: bib('doe2023pre', 'Shared Title', '10.48550/arXiv.1') });
+    const base = `/projects/${project.id}/research`;
+    const headers = { headers: MCP_HEADERS };
+    const session = await api<{ id: string }>('POST', `${base}/sessions`, { idempotencyKey: 'session-1', name: 'Inbox search', databases: ['Scopus'] }, headers);
+    await api('POST', `${base}/sessions/${session.id}/queries`, { idempotencyKey: 'query-001', database: 'Scopus', query: 'TITLE(inbox)', platformTotal: 321, examined: 12 }, headers);
+    const source = { database: 'Scopus' };
+    const batch = {
+      idempotencyKey: 'import-001',
+      sessionId: session.id,
+      items: [
+        { bibtex: bib('doe2024inbox', 'Inbox Article', '10.1/inbox'), source, relevanceReason: 'Closest baseline' },
+        { bibtex: bib('doe2024pub', 'Shared Title', '10.1/published'), source },
+        { bibtex: bib('doe2024out', 'Unrelated Article', '10.1/out'), source },
+      ],
+    };
+    await api('POST', `${base}/imports`, batch, headers);
+    await api('POST', `${base}/imports`, batch, headers); // a retry adds nothing
+    const refused = await apiStatus('POST', '/library/proposals/decisions', { decision: 'accept', proposalIds: ['x'] }, MCP_HEADERS);
+    expect(refused.status).toBe(403);
+
+    await page.goto('/library');
+    await page.getByRole('button', { name: /^Proposals/ }).click();
+    const inbox = page.getByRole('complementary', { name: 'Proposals' });
+    await expect(inbox.getByRole('listitem')).toHaveCount(3);
+    await inbox.getByLabel('Research session').selectOption({ label: 'Inbox search' });
+    await inbox.getByText('1 query').click();
+    await expect(inbox.getByText('TITLE(inbox)')).toBeVisible();
+    await expect(inbox.getByText(/321 reported by the platform/)).toBeVisible();
+
+    // The preprint is updated under the key the library already has.
+    await inbox.getByRole('button', { name: 'Update doe2023pre' }).click();
+    await expect(inbox.getByText('Shared Title', { exact: true })).toHaveCount(0);
+    await inbox.getByRole('button', { name: 'Add to library: Inbox Article' }).click();
+    await expect(inbox.getByText('Inbox Article', { exact: true })).toHaveCount(0);
+    await inbox.getByRole('button', { name: 'Add a reason' }).click();
+    await inbox.getByLabel('Reason for dismissing (optional)').fill('Out of scope');
+    await inbox.getByRole('button', { name: 'Dismiss “Unrelated Article”' }).click();
+    await expect(inbox.getByText('Unrelated Article', { exact: true })).toHaveCount(0);
+
+    await inbox.getByLabel('Show', { exact: true }).selectOption('rejected');
+    await expect(inbox.getByText('Reason: Out of scope')).toBeVisible();
+    await page.reload();
+    const table = page.getByRole('table', { name: 'Library' });
+    await expect(table.getByText('doe2024inbox')).toBeVisible();
+    await expect(table.getByText('doe2023pre')).toBeVisible();
+
+    const generated = fs.readFileSync(path.join(dir, 'pliego.bib'), 'utf8');
+    expect(generated).toContain('doe2024inbox');
+    expect(generated).toContain('10.1/published');
+    expect(generated).not.toContain('doe2024out');
+
+    // Cited with BibTeX in a minimal document of the same project.
+    fs.writeFileSync(path.join(dir, 'main.tex'), '\\documentclass{article}\n\\begin{document}\nText \\cite{doe2024inbox}.\n\\bibliographystyle{plain}\n\\bibliography{pliego}\n\\end{document}\n');
+    const build = await waitForBuild(project.id, (await startBuild(project.id)).id);
+    expect(build.status).toBe('succeeded');
+    const diagnostics = await api<{ items: { message: string }[] }>('GET', `/projects/${project.id}/diagnostics?source=build`);
+    expect(diagnostics.items.filter((d) => /undefined|doe2024inbox/i.test(d.message))).toEqual([]);
+  });
+});

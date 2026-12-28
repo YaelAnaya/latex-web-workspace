@@ -3,6 +3,8 @@
 **Status:** accepted · **Date:** 2026-12-24 · **Scope:** `apps/research` (new), `apps/api` (migration
 0007, `/library/proposals`, `/research`), `apps/web` (library, settings), `packages/contracts`, `packages/python-client`, docs
 
+**Amended by:** [ADR-0013](ADR-0013-research-inbox.md): `latexws-mcp` can also propose BibTeX.
+
 Extends [ADR-0009](ADR-0009-reference-from-link.md), which set aside "Scopus and IEEE APIs with the
 user's key". [ADR-0003](ADR-0003-docker.md) (API and worker without outbound network) and the rule
 of [ADR-0010](ADR-0010-library-first-references.md) (references are written to the library, by a

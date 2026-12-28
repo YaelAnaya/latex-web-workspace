@@ -34,6 +34,7 @@ from .transport.http.routes import library as library_routes
 from .transport.http.routes import proposals as proposals_routes
 from .transport.http.routes import reference_proposals as reference_proposals_routes
 from .transport.http.routes import research as research_routes
+from .transport.http.routes import research_sessions as research_sessions_routes
 from .transport.http.routes import spaces as spaces_routes
 from .transport.http.routes.activity import router as activity_router
 from .transport.ws import events
@@ -215,6 +216,7 @@ def create_app(settings: Settings | None = None) -> FastAPI:
     app.include_router(library_routes.router, prefix=API_PREFIX)
     app.include_router(reference_proposals_routes.router, prefix=API_PREFIX)
     app.include_router(research_routes.router, prefix=API_PREFIX)
+    app.include_router(research_sessions_routes.router, prefix=API_PREFIX)
     # add_middleware wraps: the last added is outermost.
     app.add_middleware(
         AccessGuardMiddleware,
