@@ -27,8 +27,8 @@ export function SourceControlPanel({ projectId }: { projectId: string }) {
   const status = useGitStatus(projectId);
   return (
     <div className="flex h-full min-h-0 flex-col">
-      <PanelHeader title={t('workspace.git.title')}>
-        <IconButton label={t('workspace.git.refresh')} size="icon-xs" disabled={status.isFetching} onClick={() => void status.refetch()}>
+      <PanelHeader title={t('editor.git.title')}>
+        <IconButton label={t('editor.git.refresh')} size="icon-xs" disabled={status.isFetching} onClick={() => void status.refetch()}>
           <RefreshCwIcon className={status.isFetching ? 'animate-spin motion-reduce:animate-none' : undefined} />
         </IconButton>
       </PanelHeader>
@@ -56,7 +56,7 @@ function isBlockingGitError(error: unknown): boolean {
 function StatusFailure({ error, onRetry, retrying }: { error: unknown; onRetry: () => void; retrying: boolean }) {
   const { t } = useTranslation();
   if (isGitErrorCode(error, GIT_ERROR.NOT_TRUSTED)) {
-    return <EmptyState size="panel" illustration="history" title={t('workspace.git.notTrusted')} description={t('workspace.git.notTrustedDescription')} />;
+    return <EmptyState size="panel" illustration="history" title={t('editor.git.notTrusted')} description={t('editor.git.notTrustedDescription')} />;
   }
   if (isGitErrorCode(error, GIT_ERROR.CONFIG_UNSAFE)) {
     const keys = unsafeConfigKeys(error);
@@ -64,8 +64,8 @@ function StatusFailure({ error, onRetry, retrying }: { error: unknown; onRetry: 
       <EmptyState
         size="panel"
         illustration="history"
-        title={t('workspace.git.unsafeConfig')}
-        description={t('workspace.git.unsafeConfigDescription')}
+        title={t('editor.git.unsafeConfig')}
+        description={t('editor.git.unsafeConfigDescription')}
         actions={
           keys.length > 0 ? (
             <ul className="w-full text-left font-mono text-[12px]">
@@ -81,9 +81,9 @@ function StatusFailure({ error, onRetry, retrying }: { error: unknown; onRetry: 
     );
   }
   if (isGitErrorCode(error, GIT_ERROR.UNAVAILABLE)) {
-    return <EmptyState size="panel" illustration="history" title={t('workspace.git.unavailable')} />;
+    return <EmptyState size="panel" illustration="history" title={t('editor.git.unavailable')} />;
   }
-  return <InlineError title={t('workspace.git.loadError')} error={error} onRetry={onRetry} retrying={retrying} />;
+  return <InlineError title={t('editor.git.loadError')} error={error} onRetry={onRetry} retrying={retrying} />;
 }
 
 function NoRepository({ projectId, status }: { projectId: string; status: GitStatus }) {
@@ -95,13 +95,13 @@ function NoRepository({ projectId, status }: { projectId: string; status: GitSta
     <EmptyState
       size="panel"
       illustration="history"
-      title={t('workspace.git.noRepository')}
-      description={parent ? t('workspace.git.initParentDisabled') : t('workspace.git.noRepositoryDescription')}
+      title={t('editor.git.noRepository')}
+      description={parent ? t('editor.git.initParentDisabled') : t('editor.git.noRepositoryDescription')}
       actions={
         <div className="flex flex-col items-center gap-2">
           <Button size="sm" disabled={parent || init.isPending} onClick={() => init.mutate()}>
             {init.isPending ? <Spinner data-icon="inline-start" /> : <GitCommitHorizontalIcon data-icon="inline-start" strokeWidth={1.5} />}
-            {init.isPending ? t('workspace.git.initializing') : t('workspace.git.init')}
+            {init.isPending ? t('editor.git.initializing') : t('editor.git.init')}
           </Button>
           {init.isError && (
             <p role="alert" className="text-[12px] text-error">
@@ -147,11 +147,11 @@ function RepositoryView({ projectId, status }: { projectId: string; status: GitS
         {status.truncated && (
           <Alert>
             <TriangleAlertIcon />
-            <AlertDescription>{t('workspace.git.truncated')}</AlertDescription>
+            <AlertDescription>{t('editor.git.truncated')}</AlertDescription>
           </Alert>
         )}
         {grouped.dirtyCount > 0 && (
-          <p className="text-[12px] text-muted-foreground">{t('workspace.git.unsavedHint', { count: grouped.dirtyCount })}</p>
+          <p className="text-[12px] text-muted-foreground">{t('editor.git.unsavedHint', { count: grouped.dirtyCount })}</p>
         )}
         {actionError && (
           <Alert variant="destructive">
@@ -161,7 +161,7 @@ function RepositoryView({ projectId, status }: { projectId: string; status: GitS
         )}
       </div>
       <CommitForm projectId={projectId} status={status} />
-      {grouped.total === 0 && <p className="border-t border-border px-3 py-3 text-[12px] text-muted-foreground">{t('workspace.git.noChanges')}</p>}
+      {grouped.total === 0 && <p className="border-t border-border px-3 py-3 text-[12px] text-muted-foreground">{t('editor.git.noChanges')}</p>}
       {grouped.groups.map((group) => (
         <ChangeSection key={group.section} group={group} actionsDisabled={locked || busy} onOpenDiff={openDiff} onStage={runStage} onUnstage={runUnstage} />
       ))}
@@ -177,18 +177,18 @@ function BranchLine({ status }: { status: GitStatus }) {
   const text =
     label.kind === 'detached'
       ? label.name
-        ? t('workspace.git.detachedAt', { id: label.name })
-        : t('workspace.git.detachedUnknown')
+        ? t('editor.git.detachedAt', { id: label.name })
+        : t('editor.git.detachedUnknown')
       : label.kind === 'branch'
-        ? t('workspace.git.branch', { name: label.name })
-        : t('workspace.git.noBranch');
+        ? t('editor.git.branch', { name: label.name })
+        : t('editor.git.noBranch');
   return (
     <p className="flex items-center gap-1.5 px-3 pb-2 text-[13px]">
       <GitBranchIcon aria-hidden className="size-4 shrink-0 text-muted-foreground" />
       <span className="truncate font-medium" title={text}>
         {text}
       </span>
-      {status.initial && <span className="shrink-0 text-[12px] text-muted-foreground">· {t('workspace.git.noCommitsYet')}</span>}
+      {status.initial && <span className="shrink-0 text-[12px] text-muted-foreground">· {t('editor.git.noCommitsYet')}</span>}
     </p>
   );
 }
@@ -198,12 +198,12 @@ function BlockedNotice({ status }: { status: GitStatus }) {
   if (!status.blockedReason) return null;
   const message =
     status.blockedReason === 'detachedHead'
-      ? t('workspace.git.blocked.detachedHead')
+      ? t('editor.git.blocked.detachedHead')
       : status.blockedReason === 'conflicts'
-        ? t('workspace.git.blocked.conflicts')
+        ? t('editor.git.blocked.conflicts')
         : status.operation
-          ? t('workspace.git.blocked.operationInProgress', { operation: t(`workspace.git.operation.${status.operation}`) })
-          : t('workspace.git.blocked.operationInProgressGeneric');
+          ? t('editor.git.blocked.operationInProgress', { operation: t(`editor.git.operation.${status.operation}`) })
+          : t('editor.git.blocked.operationInProgressGeneric');
   return (
     <Alert>
       <TriangleAlertIcon />

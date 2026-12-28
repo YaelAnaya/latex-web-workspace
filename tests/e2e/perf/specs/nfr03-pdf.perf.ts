@@ -2,7 +2,7 @@
  * NFR-03: first-page render p95 ≤ 1.5 s for a valid 100-page / ~20 MB PDF; the rest deferred.
  *
  * The fixture is a real build (pdfLaTeX, 100 pages, one ~200 KB incompressible image per page).
- * Each sample is a fresh browser context (empty HTTP cache) opening the workspace:
+ * Each sample is a fresh browser context (empty HTTP cache) opening the project:
  *  - `fromPdfRequestMs`: first request for the PDF bytes → page 1 painted (PDF.js open + page 1).
  *  - `fromNavigationMs`: navigation start → page 1 painted (SPA boot, artifact lookup included).
  * Deferred rendering evidence: pages with a `[data-page-number]` element / a sized canvas after

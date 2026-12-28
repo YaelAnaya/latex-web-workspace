@@ -49,20 +49,20 @@ export function PdfContextMenu(props: PdfContextMenuProps) {
       <ContextMenu.Trigger asChild>{props.children}</ContextMenu.Trigger>
       <ContextMenu.Portal>
         <ContextMenu.Content className={cn(surface, pop)}>
-          <Item icon={FileCode2Icon} label={t('workspace.pdf.goToSource')} disabled={!props.canGoToSource} onSelect={props.onGoToSource} />
-          <Item icon={CopyIcon} label={t('workspace.pdf.copyText')} disabled={!props.hasSelection} onSelect={props.onCopy} />
+          <Item icon={FileCode2Icon} label={t('editor.pdf.goToSource')} disabled={!props.canGoToSource} onSelect={props.onGoToSource} />
+          <Item icon={CopyIcon} label={t('editor.pdf.copyText')} disabled={!props.hasSelection} onSelect={props.onCopy} />
           {separator}
-          <Item icon={PlusIcon} label={t('workspace.pdf.zoomIn')} hint={PDF_SHORTCUT_LABELS.zoomIn()} onSelect={props.onZoomIn} />
-          <Item icon={MinusIcon} label={t('workspace.pdf.zoomOut')} hint={PDF_SHORTCUT_LABELS.zoomOut()} onSelect={props.onZoomOut} />
-          <Item icon={MoveHorizontalIcon} label={t('workspace.pdf.fitWidth')} hint={PDF_SHORTCUT_LABELS.fitWidth()} onSelect={props.onFitWidth} />
+          <Item icon={PlusIcon} label={t('editor.pdf.zoomIn')} hint={PDF_SHORTCUT_LABELS.zoomIn()} onSelect={props.onZoomIn} />
+          <Item icon={MinusIcon} label={t('editor.pdf.zoomOut')} hint={PDF_SHORTCUT_LABELS.zoomOut()} onSelect={props.onZoomOut} />
+          <Item icon={MoveHorizontalIcon} label={t('editor.pdf.fitWidth')} hint={PDF_SHORTCUT_LABELS.fitWidth()} onSelect={props.onFitWidth} />
           {separator}
           <Item
             icon={PanelLeftIcon}
-            label={props.thumbnailsOpen ? t('workspace.pdf.hideThumbnails') : t('workspace.pdf.showThumbnails')}
+            label={props.thumbnailsOpen ? t('editor.pdf.hideThumbnails') : t('editor.pdf.showThumbnails')}
             onSelect={props.onToggleThumbnails}
           />
-          <Item icon={SearchIcon} label={t('workspace.pdf.search')} hint={PDF_SHORTCUT_LABELS.search()} onSelect={props.onSearch} />
-          <Item icon={DownloadIcon} label={t('workspace.pdf.download')} disabled={!props.hasDownload} onSelect={props.onDownload} />
+          <Item icon={SearchIcon} label={t('editor.pdf.search')} hint={PDF_SHORTCUT_LABELS.search()} onSelect={props.onSearch} />
+          <Item icon={DownloadIcon} label={t('editor.pdf.download')} disabled={!props.hasDownload} onSelect={props.onDownload} />
         </ContextMenu.Content>
       </ContextMenu.Portal>
     </ContextMenu.Root>

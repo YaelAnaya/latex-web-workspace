@@ -5,7 +5,7 @@ import { useSelectionStore } from '@/stores/selection-store';
 import { useEditorSessionInstance } from '../editor-context';
 
 /**
- * Hosts the single CodeMirror view of the workspace. The view is created
+ * Hosts the single CodeMirror view of the open project. The view is created
  * once; tab switches swap EditorState inside EditorSession, preserving
  * per-tab undo history, selection and scroll.
  */

@@ -27,7 +27,8 @@ export function ViewHeader({
   toolbar,
   selecting = false,
 }: {
-  icon: LucideIcon;
+  /** Optional: pages that are not a list of things (Configuración) show the title alone. */
+  icon?: LucideIcon;
   parents?: ReactNode[];
   title: string;
   titleAddon?: ReactNode;
@@ -41,7 +42,7 @@ export function ViewHeader({
     <header className="shrink-0 border-b border-border bg-background">
       <div className="flex h-12 items-center gap-3 px-4">
         <nav aria-label={t('shell.breadcrumb')} className="flex min-w-0 items-center gap-2 text-[13px]">
-          <Icon aria-hidden strokeWidth={STROKE} className="size-4 shrink-0 text-muted-foreground" />
+          {Icon && <Icon aria-hidden strokeWidth={STROKE} className="size-4 shrink-0 text-muted-foreground" />}
           {parents.map((p, i) => (
             <Fragment key={i}>
               <span className="shrink-0 text-muted-foreground">{p}</span>

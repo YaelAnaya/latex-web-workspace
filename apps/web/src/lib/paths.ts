@@ -1,5 +1,5 @@
 /**
- * Client-side pre-validation of workspace-relative paths (TRD §3). The API
+ * Client-side pre-validation of project-relative paths (TRD §3). The API
  * is the authority; this only gives early feedback.
  */
 // Unicode default-ignorable code points (zero-width, bidi controls, BOM, variation selectors, ...).

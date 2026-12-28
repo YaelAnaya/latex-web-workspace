@@ -22,8 +22,8 @@ import { cn } from '@/lib/utils';
 import { directoriesQueryOptions, useCreateProject } from '../api';
 
 /**
- * Server-side folder picker limited to the mounted workspace root
- * (`GET /api/v1/workspace/directories`). Never a native file dialog.
+ * Server-side folder picker limited to the mounted projects root
+ * (`GET /api/v1/projects-root/directories`). Never a native file dialog.
  */
 export function RegisterFolderDialog({ trigger }: { trigger?: React.ReactNode } = {}) {
   const { t } = useTranslation();

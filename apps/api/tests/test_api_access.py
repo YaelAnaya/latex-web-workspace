@@ -35,13 +35,13 @@ def _names(client: TestClient) -> set[str]:
 # -- who may call ---------------------------------------------------------------------------
 
 
-def test_no_credentials_needed_for_local_clients(client: TestClient, workspace) -> None:
+def test_no_credentials_needed_for_local_clients(client: TestClient, projects_root) -> None:
     """CLI/MCP-style requests (no Origin, no Sec-Fetch-Site) work without any login."""
     r = _create(client, "paper")
     assert r.status_code == 201, r.text
     assert "set-cookie" not in r.headers
     assert _names(client) == {"paper"}
-    assert (workspace / "paper" / "main.tex").is_file()
+    assert (projects_root / "paper" / "main.tex").is_file()
 
 
 def test_allowed_origin_is_accepted(client: TestClient) -> None:
@@ -53,14 +53,14 @@ def test_allowed_origin_is_accepted(client: TestClient) -> None:
 
 
 @pytest.mark.parametrize("method", ["GET", "POST"])
-def test_foreign_origin_is_refused(client: TestClient, workspace, method: str) -> None:
+def test_foreign_origin_is_refused(client: TestClient, projects_root, method: str) -> None:
     headers = {"Origin": FOREIGN_ORIGIN}
     if method == "GET":
         r = client.get(PROJECTS, headers=headers)
     else:
         r = _create(client, "evil", **headers)
     assert_problem(r, 403, "CROSS_ORIGIN_FORBIDDEN")
-    assert not (workspace / "evil").exists()
+    assert not (projects_root / "evil").exists()
     assert "evil" not in _names(client)
 
 
@@ -72,7 +72,7 @@ def test_origin_match_is_exact(client: TestClient, origin: str) -> None:
 
 
 @pytest.mark.parametrize("site", ["cross-site", "same-site", "bogus"])
-def test_cross_site_fetch_metadata_is_refused(client: TestClient, workspace, site: str) -> None:
+def test_cross_site_fetch_metadata_is_refused(client: TestClient, projects_root, site: str) -> None:
     """No-cors embeds (<img>, <script>, <iframe>) carry no Origin but do carry Sec-Fetch-Site;
     `same-site` is refused too because other localhost ports are "same site"."""
     assert_problem(
@@ -80,7 +80,7 @@ def test_cross_site_fetch_metadata_is_refused(client: TestClient, workspace, sit
     )
     r = _create(client, "evil", **{"Sec-Fetch-Site": site})
     assert_problem(r, 403, "CROSS_ORIGIN_FORBIDDEN")
-    assert not (workspace / "evil").exists()
+    assert not (projects_root / "evil").exists()
 
 
 def test_bad_host_is_rejected(client: TestClient, project) -> None:
@@ -115,12 +115,12 @@ def test_bad_host_is_rejected(client: TestClient, project) -> None:
     ],
 )
 def test_simple_request_bodies_cannot_mutate(
-    client: TestClient, workspace, kwargs: dict, label: str
+    client: TestClient, projects_root, kwargs: dict, label: str
 ) -> None:
     """The bodies a cross-site <form> or no-cors fetch can send are all refused (415)."""
     r = client.post(PROJECTS, **kwargs)
     assert_problem(r, 415, "UNSUPPORTED_MEDIA_TYPE")
-    assert not (workspace / "evil").exists(), label
+    assert not (projects_root / "evil").exists(), label
     assert "evil" not in _names(client)
 
 
@@ -141,7 +141,7 @@ def test_bodyless_mutations_need_json_content_type(client: TestClient, project) 
     assert r.status_code == 204, r.text
 
 
-def test_multipart_upload_route_rules(client: TestClient, project, workspace) -> None:
+def test_multipart_upload_route_rules(client: TestClient, project, projects_root) -> None:
     url = f"{PROJECTS}/{project['id']}/files"
     form = {"path": (None, "figs"), "kind": (None, "directory")}
     # local client without Origin: fine
@@ -156,7 +156,7 @@ def test_multipart_upload_route_rules(client: TestClient, project, workspace) ->
     # multipart without Origin but with browser fetch metadata is refused
     r = client.post(url, files=form3, headers={"Sec-Fetch-Site": "same-origin"})
     assert_problem(r, 403, "CROSS_ORIGIN_FORBIDDEN")
-    assert not (workspace / "paper" / "evil").exists()
+    assert not (projects_root / "paper" / "evil").exists()
     # form-urlencoded is never accepted, even on the upload route
     r = client.post(url, data={"path": "evil", "kind": "directory"})
     assert_problem(r, 415, "UNSUPPORTED_MEDIA_TYPE")
@@ -309,7 +309,7 @@ def test_invalid_client_headers_are_rejected(client: TestClient, headers: dict) 
 
 
 def test_self_declared_agent_cannot_take_human_actions(
-    client: TestClient, project, workspace
+    client: TestClient, project, projects_root
 ) -> None:
     """Best-effort guard rail (not a boundary): honest agents can't trust/write/delete."""
     pid = project["id"]
@@ -342,7 +342,7 @@ def test_doctor_is_public_and_leaks_no_paths(client: TestClient, settings) -> No
         assert str(path) not in body
     names = {c["name"] for c in r.json()["checks"]}
     assert "bootstrap_secret" not in names
-    assert {"database", "workspace", "worker"} <= names
+    assert {"database", "projects_root", "worker"} <= names
 
 
 def test_validation_errors_do_not_echo_values(client: TestClient) -> None:

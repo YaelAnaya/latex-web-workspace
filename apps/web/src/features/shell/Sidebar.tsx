@@ -34,8 +34,8 @@ import {
 } from '@/components/ui/alert-dialog';
 import { Tooltip, TooltipContent, TooltipTrigger } from '@/components/ui/tooltip';
 import { useFilteredProjects } from '@/features/projects/api';
-import { useCreateWorkspace, useDeleteWorkspace, useRenameWorkspace, useWorkspaces } from '@/features/workspaces/api';
-import type { Workspace } from '@/lib/api-contract';
+import { useCreateSpace, useDeleteSpace, useRenameSpace, useSpaces } from '@/features/spaces/api';
+import type { Space } from '@/lib/api-contract';
 import { formatNumber } from '@/lib/format';
 import { useErrorMessage } from '@/lib/use-error-message';
 import { cn } from '@/lib/utils';
@@ -136,7 +136,7 @@ function SectionHead({ id, label, open, onToggle, action }: { id: string; label:
   );
 }
 
-/** Square monogram for a workspace (the collapsed rail shows only this). */
+/** Square monogram for a space (the collapsed rail shows only this). */
 function Monogram({ name, active }: { name: string; active: boolean }) {
   return (
     <span aria-hidden className={cn('grid size-5 shrink-0 place-items-center text-[10px] font-semibold uppercase', active ? 'bg-foreground text-background' : 'bg-background text-foreground ring-1 ring-border ring-inset')}>
@@ -169,8 +169,8 @@ function NameField({ initial, pending, error, onSubmit, onCancel }: { initial: s
           if (name.trim() && name.trim() !== initial) onSubmit(name.trim());
           else onCancel();
         }}
-        placeholder={t('shell.workspaceName')}
-        aria-label={t('shell.workspaceName')}
+        placeholder={t('shell.spaceName')}
+        aria-label={t('shell.spaceName')}
         aria-invalid={!!error || undefined}
         className="h-7 w-full border border-input bg-background px-2 text-[13px] outline-none focus-visible:border-ring aria-invalid:border-destructive"
       />
@@ -179,34 +179,34 @@ function NameField({ initial, pending, error, onSubmit, onCancel }: { initial: s
   );
 }
 
-function WorkspaceRow({ workspace, activeId, onRename, onDelete }: { workspace: Workspace; activeId: string | null; onRename: (w: Workspace) => void; onDelete: (w: Workspace) => void }) {
+function SpaceRow({ space, activeId, onRename, onDelete }: { space: Space; activeId: string | null; onRename: (w: Space) => void; onDelete: (w: Space) => void }) {
   const { t, i18n } = useTranslation();
   const linkMenu = useLinkMenu();
-  const setCreating = useCommandStore((s) => s.setCreatingWorkspace);
-  const active = workspace.id === activeId;
+  const setCreating = useCommandStore((s) => s.setCreatingSpace);
+  const active = space.id === activeId;
   const entries = (): MenuEntry[] =>
     withSeparators([
-      linkMenu('/workspaces/$workspaceId', { workspaceId: workspace.id }),
+      linkMenu('/spaces/$spaceId', { spaceId: space.id }),
       [
         // After the menu has returned focus to its trigger, so the field keeps it.
-        { type: 'item', id: 'rename', label: t('shell.rename'), icon: PencilIcon, onSelect: () => window.setTimeout(() => onRename(workspace), 0) },
-        { type: 'item', id: 'new', label: t('shell.newWorkspace'), icon: PlusIcon, onSelect: () => window.setTimeout(() => setCreating(true), 0) },
+        { type: 'item', id: 'rename', label: t('shell.rename'), icon: PencilIcon, onSelect: () => window.setTimeout(() => onRename(space), 0) },
+        { type: 'item', id: 'new', label: t('shell.newSpace'), icon: PlusIcon, onSelect: () => window.setTimeout(() => setCreating(true), 0) },
       ],
-      [{ type: 'item', id: 'delete', label: t('shell.deleteWorkspace'), icon: Trash2Icon, destructive: true, onSelect: () => onDelete(workspace) }],
+      [{ type: 'item', id: 'delete', label: t('shell.deleteSpace'), icon: Trash2Icon, destructive: true, onSelect: () => onDelete(space) }],
     ]);
   return (
     <RowContextMenu entries={entries}>
       <li className={cn(ROW, 'pr-1', active && CURRENT)}>
-        <Link to="/workspaces/$workspaceId" params={{ workspaceId: workspace.id }} aria-current={active ? 'page' : undefined} className={cn('min-w-0 flex-1 truncate', FOCUS)}>
-          {workspace.name}
+        <Link to="/spaces/$spaceId" params={{ spaceId: space.id }} aria-current={active ? 'page' : undefined} className={cn('min-w-0 flex-1 truncate', FOCUS)}>
+          {space.name}
         </Link>
         {/* Count, replaced by ••• on hover / focus; both stay in the DOM so the menu is reachable by keyboard. */}
         <span className="relative grid h-6 min-w-6 shrink-0 place-items-center">
           <span aria-hidden className="text-[12px] tabular-nums opacity-70 transition-opacity duration-150 ease-out group-focus-within:opacity-0 group-hover:opacity-0 group-has-[[aria-expanded=true]]:opacity-0">
-            {formatNumber(workspace.projectCount, i18n.language)}
+            {formatNumber(space.projectCount, i18n.language)}
           </span>
           <ActionsDropdown
-            label={t('shell.workspaceActions', { name: workspace.name })}
+            label={t('shell.spaceActions', { name: space.name })}
             entries={entries()}
             align="start"
             className={cn('absolute inset-0 grid place-items-center text-muted-foreground opacity-0 transition-opacity duration-150 ease-out group-focus-within:opacity-100 group-hover:opacity-100 hover:text-foreground data-[state=open]:opacity-100', FOCUS)}
@@ -217,13 +217,13 @@ function WorkspaceRow({ workspace, activeId, onRename, onDelete }: { workspace: 
   );
 }
 
-/** Overflow list ("N more"): every workspace, searchable. */
-function MoreWorkspaces({ workspaces, hidden, collapsed, activeId }: { workspaces: Workspace[]; hidden: number; collapsed: boolean; activeId: string | null }) {
+/** Overflow list ("N more"): every space, searchable. */
+function MoreSpaces({ spaces, hidden, collapsed, activeId }: { spaces: Space[]; hidden: number; collapsed: boolean; activeId: string | null }) {
   const { t, i18n } = useTranslation();
   const navigate = useNavigate();
   const [open, setOpen] = useState(false);
   const [query, setQuery] = useState('');
-  const matches = workspaces.filter((w) => w.name.toLowerCase().includes(query.trim().toLowerCase()));
+  const matches = spaces.filter((w) => w.name.toLowerCase().includes(query.trim().toLowerCase()));
   const label = t('shell.more', { count: hidden });
   return (
     <Popover.Root
@@ -248,9 +248,9 @@ function MoreWorkspaces({ workspaces, hidden, collapsed, activeId }: { workspace
         >
           <label className="flex h-9 items-center gap-2 border-b border-border px-3">
             <SearchIcon aria-hidden strokeWidth={STROKE} className="size-3.5 text-muted-foreground" />
-            <input autoFocus value={query} onChange={(e) => setQuery(e.target.value)} placeholder={t('shell.searchWorkspaces')} aria-label={t('shell.searchWorkspaces')} className="min-w-0 flex-1 bg-transparent outline-none placeholder:text-muted-foreground" />
+            <input autoFocus value={query} onChange={(e) => setQuery(e.target.value)} placeholder={t('shell.searchSpaces')} aria-label={t('shell.searchSpaces')} className="min-w-0 flex-1 bg-transparent outline-none placeholder:text-muted-foreground" />
           </label>
-          <p className="px-3 pt-2 pb-1 text-[11px] text-muted-foreground">{t('shell.allWorkspaces')}</p>
+          <p className="px-3 pt-2 pb-1 text-[11px] text-muted-foreground">{t('shell.allSpaces')}</p>
           <ul className="max-h-72 overflow-y-auto pb-1">
             {matches.map((w) => (
               <li key={w.id}>
@@ -258,7 +258,7 @@ function MoreWorkspaces({ workspaces, hidden, collapsed, activeId }: { workspace
                   type="button"
                   onClick={() => {
                     setOpen(false);
-                    void navigate({ to: '/workspaces/$workspaceId', params: { workspaceId: w.id } });
+                    void navigate({ to: '/spaces/$spaceId', params: { spaceId: w.id } });
                   }}
                   className={cn('flex h-8 w-full items-center gap-2 px-3 text-left hover:bg-muted focus-visible:bg-muted focus-visible:outline-none', w.id === activeId && 'font-medium')}
                 >
@@ -276,25 +276,25 @@ function MoreWorkspaces({ workspaces, hidden, collapsed, activeId }: { workspace
   );
 }
 
-function WorkspacesSection({ collapsed }: { collapsed: boolean }) {
+function SpacesSection({ collapsed }: { collapsed: boolean }) {
   const { t } = useTranslation();
   const navigate = useNavigate();
   const errorMessage = useErrorMessage();
-  const workspaces = useWorkspaces();
-  const create = useCreateWorkspace();
-  const rename = useRenameWorkspace();
-  const remove = useDeleteWorkspace();
-  const max = useShellStore((s) => s.sidebarWorkspaces);
-  const creating = useCommandStore((s) => s.creatingWorkspace);
-  const setCreating = useCommandStore((s) => s.setCreatingWorkspace);
+  const spaces = useSpaces();
+  const create = useCreateSpace();
+  const rename = useRenameSpace();
+  const remove = useDeleteSpace();
+  const max = useShellStore((s) => s.sidebarSpaces);
+  const creating = useCommandStore((s) => s.creatingSpace);
+  const setCreating = useCommandStore((s) => s.setCreatingSpace);
   const [open, setOpen] = useState(true);
   const [renaming, setRenaming] = useState<string | null>(null);
-  const [deleting, setDeleting] = useState<Workspace | null>(null);
-  const activeId = useRouterState({ select: (s) => /^\/workspaces\/([^/]+)/.exec(s.location.pathname)?.[1] ?? null });
-  const all = useMemo(() => workspaces.data ?? [], [workspaces.data]);
+  const [deleting, setDeleting] = useState<Space | null>(null);
+  const activeId = useRouterState({ select: (s) => /^\/spaces\/([^/]+)/.exec(s.location.pathname)?.[1] ?? null });
+  const all = useMemo(() => spaces.data ?? [], [spaces.data]);
   const visible = useMemo(() => {
     const head = all.slice(0, max);
-    // The open workspace is always reachable in one click, even when it lives in the overflow.
+    // The open space is always reachable in one click, even when it lives in the overflow.
     const active = all.find((w) => w.id === activeId);
     if (active && !head.includes(active)) head[head.length - 1] = active;
     return head;
@@ -302,14 +302,14 @@ function WorkspacesSection({ collapsed }: { collapsed: boolean }) {
   const hidden = all.length - visible.length;
 
   const addButton = (
-    <WithTooltip show={collapsed} label={t('shell.newWorkspace')}>
+    <WithTooltip show={collapsed} label={t('shell.newSpace')}>
       <button
         type="button"
         onClick={() => {
           setOpen(true);
           setCreating(true);
         }}
-        aria-label={t('shell.newWorkspace')}
+        aria-label={t('shell.newSpace')}
         className={cn(
           'grid shrink-0 place-items-center text-muted-foreground transition-[opacity,transform] duration-150 ease-out hover:text-foreground active:scale-[0.96]',
           FOCUS,
@@ -322,11 +322,11 @@ function WorkspacesSection({ collapsed }: { collapsed: boolean }) {
   );
 
   return (
-    <section aria-labelledby="sidebar-workspaces">
+    <section aria-labelledby="sidebar-spaces">
       {collapsed ? (
         <>
-          <h2 id="sidebar-workspaces" className="sr-only">
-            {t('shell.nav.workspaces')}
+          <h2 id="sidebar-spaces" className="sr-only">
+            {t('shell.nav.spaces')}
           </h2>
           <div aria-hidden className="mx-3 my-2 h-px bg-border" />
           {addButton}
@@ -334,7 +334,7 @@ function WorkspacesSection({ collapsed }: { collapsed: boolean }) {
       ) : (
         <>
           <div aria-hidden className="mx-4 my-2 h-px bg-border" />
-          <SectionHead id="sidebar-workspaces" label={t('shell.nav.workspaces')} open={open} onToggle={() => setOpen((o) => !o)} action={addButton} />
+          <SectionHead id="sidebar-spaces" label={t('shell.nav.spaces')} open={open} onToggle={() => setOpen((o) => !o)} action={addButton} />
         </>
       )}
       {creating && !collapsed && (
@@ -350,7 +350,7 @@ function WorkspacesSection({ collapsed }: { collapsed: boolean }) {
             create.mutate(name, {
               onSuccess: (w) => {
                 setCreating(false);
-                void navigate({ to: '/workspaces/$workspaceId', params: { workspaceId: w.id } });
+                void navigate({ to: '/spaces/$spaceId', params: { spaceId: w.id } });
               },
             })
           }
@@ -362,7 +362,7 @@ function WorkspacesSection({ collapsed }: { collapsed: boolean }) {
             collapsed ? (
               <li key={w.id}>
                 <WithTooltip show label={w.name}>
-                  <Link to="/workspaces/$workspaceId" params={{ workspaceId: w.id }} aria-current={w.id === activeId ? 'page' : undefined} className={cn(ROW, 'w-9 justify-center px-0', w.id === activeId && CURRENT)}>
+                  <Link to="/spaces/$spaceId" params={{ spaceId: w.id }} aria-current={w.id === activeId ? 'page' : undefined} className={cn(ROW, 'w-9 justify-center px-0', w.id === activeId && CURRENT)}>
                     <Monogram name={w.name} active={w.id === activeId} />
                     <span className="sr-only">{w.name}</span>
                   </Link>
@@ -378,27 +378,27 @@ function WorkspacesSection({ collapsed }: { collapsed: boolean }) {
                     rename.reset();
                     setRenaming(null);
                   }}
-                  onSubmit={(name) => rename.mutate({ workspaceId: w.id, name }, { onSuccess: () => setRenaming(null) })}
+                  onSubmit={(name) => rename.mutate({ spaceId: w.id, name }, { onSuccess: () => setRenaming(null) })}
                 />
               </li>
             ) : (
-              <WorkspaceRow key={w.id} workspace={w} activeId={activeId} onRename={(x) => setRenaming(x.id)} onDelete={setDeleting} />
+              <SpaceRow key={w.id} space={w} activeId={activeId} onRename={(x) => setRenaming(x.id)} onDelete={setDeleting} />
             ),
           )}
           {hidden > 0 && (
             <li>
-              <MoreWorkspaces workspaces={all} hidden={hidden} collapsed={collapsed} activeId={activeId} />
+              <MoreSpaces spaces={all} hidden={hidden} collapsed={collapsed} activeId={activeId} />
             </li>
           )}
         </ul>
       )}
-      {!collapsed && open && !workspaces.isPending && all.length === 0 && !creating && <p className="px-4 py-1 text-[12px] text-muted-foreground">{t('shell.noWorkspaces')}</p>}
+      {!collapsed && open && !spaces.isPending && all.length === 0 && !creating && <p className="px-4 py-1 text-[12px] text-muted-foreground">{t('shell.noSpaces')}</p>}
 
       <AlertDialog open={!!deleting} onOpenChange={(o) => !o && setDeleting(null)}>
         <AlertDialogContent>
           <AlertDialogHeader>
-            <AlertDialogTitle>{t('shell.deleteWorkspaceTitle', { name: deleting?.name ?? '' })}</AlertDialogTitle>
-            <AlertDialogDescription>{t('shell.deleteWorkspaceDescription')}</AlertDialogDescription>
+            <AlertDialogTitle>{t('shell.deleteSpaceTitle', { name: deleting?.name ?? '' })}</AlertDialogTitle>
+            <AlertDialogDescription>{t('shell.deleteSpaceDescription')}</AlertDialogDescription>
           </AlertDialogHeader>
           <AlertDialogFooter>
             <AlertDialogCancel>{t('common.cancel')}</AlertDialogCancel>
@@ -410,7 +410,7 @@ function WorkspacesSection({ collapsed }: { collapsed: boolean }) {
                 setDeleting(null);
               }}
             >
-              {t('shell.deleteWorkspace')}
+              {t('shell.deleteSpace')}
             </AlertDialogAction>
           </AlertDialogFooter>
         </AlertDialogContent>
@@ -434,9 +434,9 @@ function SystemRows({ collapsed }: { collapsed: boolean }) {
 }
 
 /**
- * App sidebar for the root views: logo, search (⌘K command menu), views, workspaces; at the foot,
+ * App sidebar for the root views: logo, search (⌘K command menu), views, spaces; at the foot,
  * archive / trash / settings rows. Version, server and notifications live in the status bar. Every
- * row has a right-click menu; workspaces also have •••. The width animates on pointer toggles only.
+ * row has a right-click menu; spaces also have •••. The width animates on pointer toggles only.
  */
 export function Sidebar({ collapsed, instant, onToggle }: { collapsed: boolean; instant: boolean; onToggle: () => void }) {
   const { t } = useTranslation();
@@ -484,7 +484,7 @@ export function Sidebar({ collapsed, instant, onToggle }: { collapsed: boolean; 
         <SearchRow collapsed={collapsed} />
         <NavRow to="/projects" icon={FolderClosedIcon} label={t('shell.nav.projects')} collapsed={collapsed} count={activeProjects.data?.length} />
         <NavRow to="/library" icon={LibraryBigIcon} label={t('shell.nav.library')} collapsed={collapsed} />
-        <WorkspacesSection collapsed={collapsed} />
+        <SpacesSection collapsed={collapsed} />
       </nav>
       <SystemRows collapsed={collapsed} />
     </aside>

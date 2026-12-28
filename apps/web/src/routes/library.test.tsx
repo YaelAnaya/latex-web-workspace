@@ -39,7 +39,7 @@ function project(id: string, name: string) {
     settings: { rootTex: 'main.tex', engine: 'pdflatex', autoBuild: false, autoSave: false, debounceMs: 800, timeoutSeconds: 120 },
     archivedAt: null,
     trashedAt: null,
-    workspaceId: null,
+    spaceId: null,
   };
 }
 
@@ -81,24 +81,38 @@ const dto = (r: FakeRef) => {
   return { ...rest, projectCount: projects.length, createdAt: NOW, updatedAt: NOW };
 };
 
-function renderLibrary(refs: FakeRef[]) {
+function renderLibrary(refs: FakeRef[], entry = '/library') {
   const calls: { method: string; path: string; body: unknown }[] = [];
   const store = new Map(refs.map((r) => [r.id, r]));
-  const replies: { put?: () => Response } = {};
+  const replies: { put?: () => Response; registry?: (url: URL) => Response; classify?: boolean } = {};
+  const proposals: Record<string, unknown>[] = [];
+  const registry: string[] = [];
   vi.stubGlobal(
     'fetch',
     vi.fn(async (input: Request | string) => {
       const req = typeof input === 'string' ? new Request(input) : input;
       const url = new URL(req.url);
+      // The DOI registries the link field asks (ADR-0009): never the app's own API.
+      if (url.hostname !== 'localhost') {
+        registry.push(url.href);
+        return replies.registry ? replies.registry(url) : new Response('Resource not found.', { status: 404 });
+      }
       const text = req.method === 'GET' || req.method === 'DELETE' ? '' : await req.text();
       const body = text ? (JSON.parse(text) as Record<string, unknown>) : null;
       calls.push({ method: req.method, path: `${url.pathname}${url.search}`, body });
       const p = url.pathname;
       if (p === '/api/v1/projects' && req.method === 'GET') return json({ items: PROJECTS, nextCursor: null });
-      if (p === '/api/v1/workspaces') return json({ items: [] });
+      if (p === '/api/v1/spaces') return json({ items: [] });
       if (p === '/api/v1/library/references' && req.method === 'GET') {
         const items = [...store.values()].sort((a, b) => a.citekey.localeCompare(b.citekey)).map(dto);
         return json({ items, total: items.length, nextCursor: null });
+      }
+      if (p === '/api/v1/library/proposals') return json({ items: proposals });
+      const decision = /^\/api\/v1\/library\/proposals\/([^/]+)\/(accept|reject)$/.exec(p);
+      if (decision) {
+        const [proposal] = proposals.splice(proposals.findIndex((x) => x.id === decision[1]), 1);
+        if (decision[2] === 'accept') store.set('r8', reference('r8', proposal!.citekey as string));
+        return json({ ...proposal, status: `${decision[2]}ed` });
       }
       if (p === '/api/v1/library/references/batch/usage') {
         const { referenceIds, projectId } = body as { referenceIds: string[]; projectId: string };
@@ -122,6 +136,19 @@ function renderLibrary(refs: FakeRef[]) {
           return json(dto(ref));
         }
       }
+      if (p === '/api/v1/library/import/preview' && replies.classify) {
+        // Like the server, for one entry: the key first, then the DOI.
+        const bibtex = (body as { bibtex: string }).bibtex;
+        const citekey = /@\w+\{([^,]+),/.exec(bibtex)![1]!;
+        const doi = /doi = \{([^}]+)\}/.exec(bibtex)?.[1] ?? null;
+        const refs = [...store.values()];
+        const byKey = refs.find((r) => r.citekey.toLowerCase() === citekey.toLowerCase());
+        const byDoi = refs.find((r) => r.doi !== null && r.doi === doi);
+        const item = { citekey, entryType: 'inproceedings', title: null };
+        if (byKey) return json({ items: [{ ...item, status: 'conflict', existingId: byKey.id, reason: 'citekey' }], warnings: [] });
+        if (byDoi) return json({ items: [{ ...item, status: 'conflict', existingId: byDoi.id, reason: 'doi' }], warnings: [] });
+        return json({ items: [{ ...item, status: 'new', existingId: null, reason: null }], warnings: [] });
+      }
       if (p === '/api/v1/library/import/preview') {
         return json({
           items: [
@@ -135,6 +162,7 @@ function renderLibrary(refs: FakeRef[]) {
       if (p === '/api/v1/library/import') {
         const resolutions = (body as { resolutions: Record<string, string> }).resolutions;
         const replaced = Object.values(resolutions).filter((r) => r === 'replace').length;
+        store.set('r9', reference('r9', 'nuevo2024'));
         return json({ created: 1, replaced, skipped: 2 - replaced });
       }
       if (/\/diagnostics$/.test(p)) return json({ buildId: null, items: [], stale: false });
@@ -144,14 +172,16 @@ function renderLibrary(refs: FakeRef[]) {
     }),
   );
   const queryClient = createAppQueryClient();
-  const router = createAppRouter({ queryClient, api }, createMemoryHistory({ initialEntries: ['/library'] }));
+  const router = createAppRouter({ queryClient, api }, createMemoryHistory({ initialEntries: [entry] }));
   render(
     <QueryClientProvider client={queryClient}>
       <RouterProvider router={router} />
     </QueryClientProvider>,
   );
   const writes = () => calls.filter((c) => c.method !== 'GET');
-  return { calls, writes, store, replies };
+  /** Writes that change the library: the import preview travels as POST but only reads. */
+  const changes = () => writes().filter((c) => c.path !== '/api/v1/library/import/preview');
+  return { calls, writes, changes, store, replies, proposals, registry, router };
 }
 
 const SAMPLE = () => [
@@ -161,8 +191,8 @@ const SAMPLE = () => [
 ];
 
 beforeEach(() => {
-  useShellStore.setState({ sidebarCollapsed: false, sidebarWorkspaces: 5 });
-  useCommandStore.setState({ open: false, newProjectOpen: false, creatingWorkspace: false });
+  useShellStore.setState({ sidebarCollapsed: false, sidebarSpaces: 5 });
+  useCommandStore.setState({ open: false, newProjectOpen: false, creatingSpace: false });
   useActivityStore.setState({ open: false, filter: 'all', dismissed: new Set() });
   useNotificationStore.setState({ items: [] });
   useToastStore.setState({ toasts: [] });
@@ -201,6 +231,30 @@ describe('/library', () => {
     await user.type(screen.getByRole('searchbox'), 'nada');
     expect(within(t).getByText('Ninguna referencia coincide con «nada».')).toBeInTheDocument();
     expect(screen.getByText(/0 de 0 filas/)).toBeInTheDocument();
+  });
+
+  it('reviews the references an agent proposes: only accepting adds to the library', async () => {
+    const { proposals, changes } = renderLibrary(SAMPLE());
+    const proposal = (id: string, citekey: string, title: string) => ({
+      id, citekey, title, entryType: 'article', author: 'He, Kaiming and others', year: '2016', doi: null, bibtex: `@article{${citekey}}`,
+      sources: ['scopus'], sourceUrl: null, note: 'Línea base', clientLabel: 'pliego-research', status: 'pending', createdAt: NOW, decidedAt: null, referenceId: null,
+    });
+    proposals.push(proposal('a', 'he2016deep', 'Deep Residual Learning'), proposal('b', 'otro2020', 'Otro artículo'));
+    const user = userEvent.setup();
+    const t = await table();
+    await user.click(await screen.findByRole('button', { name: /Propuestas/ }));
+    const panel = screen.getByRole('complementary', { name: 'Propuestas' });
+    expect(within(panel).getAllByText('Scopus')).toHaveLength(2);
+    expect(within(panel).getAllByText('Kaiming He et al.')).toHaveLength(2);
+    expect(changes()).toEqual([]);
+
+    await user.click(within(panel).getByRole('button', { name: 'Descartar «Otro artículo»' }));
+    await waitFor(() => expect(within(panel).queryByText('Otro artículo')).not.toBeInTheDocument());
+    expect(within(t).queryByText('otro2020')).not.toBeInTheDocument();
+    await user.click(within(panel).getByRole('button', { name: 'Añadir «Deep Residual Learning» a la biblioteca' }));
+    expect(await within(t).findByText('he2016deep')).toBeInTheDocument();
+    expect(changes().map((c) => c.path)).toEqual(['/api/v1/library/proposals/b/reject', '/api/v1/library/proposals/a/accept']);
+    expect(await within(panel).findByText(/No hay propuestas pendientes/)).toBeInTheDocument();
   });
 
   it('keeps the illustrated empty state, with Import as its action', async () => {
@@ -276,54 +330,159 @@ describe('/library', () => {
 });
 
 describe('import', () => {
-  it('previews new / identical / conflict, applies the chosen resolutions all at once and shows the result', async () => {
+  it('lists each pasted entry with what the import would do, applies the resolutions at once, then uses the result in a project', async () => {
     const { writes } = renderLibrary(SAMPLE());
     const user = userEvent.setup();
     await table();
     await user.click(screen.getByRole('button', { name: 'Importar' }));
     const dialog = await screen.findByRole('dialog', { name: 'Importar referencias' });
-    const review = within(dialog).getByRole('button', { name: 'Revisar' });
-    expect(review).toBeDisabled();
-    const bib = '@article{nuevo2024, title={Nuevo}}\n@article{smith2020, title={Igual}}\n@book{doe2019, title={Otro contenido}}\n';
-    fireEvent.change(within(dialog).getByRole('textbox', { name: 'BibTeX' }), { target: { value: bib } });
-    await user.click(review);
+    expect(within(dialog).getByRole('textbox', { name: 'Enlace, DOI o BibTeX' })).toHaveFocus();
+    // Nothing to import yet: no list, no button.
+    expect(within(dialog).queryByRole('button', { name: 'Importar' })).not.toBeInTheDocument();
 
-    const items = await within(dialog).findByRole('list', { name: 'Entradas del archivo' });
-    expect(within(dialog).getByText('1 nueva')).toBeInTheDocument();
-    expect(within(dialog).getByText('1 idéntica')).toBeInTheDocument();
-    expect(within(dialog).getByText('1 en conflicto')).toBeInTheDocument();
-    expect(within(items).getAllByRole('listitem').map((li) => li.textContent)).toEqual([
-      expect.stringContaining('Nuevanuevo2024'),
-      expect.stringContaining('Ya está en la biblioteca'),
-      expect.stringContaining('La clave ya existe con otro contenido'),
-    ]);
-    // Conflicts are skipped unless resolved.
-    const resolution = within(items).getByRole('radiogroup', { name: 'Qué hacer con «doe2019»' });
+    await user.paste('@article{nuevo2024, title={Nuevo}}\n@article{smith2020, title={Igual}}\n@book{doe2019, title={Otro contenido}}\n');
+    const rows = await within(dialog).findByRole('list', { name: 'Referencias encontradas' });
+    await waitFor(() =>
+      expect(within(rows).getAllByRole('listitem').map((li) => li.textContent)).toEqual([
+        expect.stringMatching(/^Nueva: Nuevonuevo2024/),
+        expect.stringMatching(/^En la biblioteca: Igualsmith2020/),
+        expect.stringContaining('La clave doe2019 ya es de otro artículo.'),
+      ]),
+    );
+    // "Already there" is an info icon; its message lives in the tooltip.
+    expect(within(rows).getByRole('button', { name: 'smith2020 ya está en la biblioteca' })).toBeInTheDocument();
+    // Conflicts are skipped unless resolved; the button names the action only.
+    const resolution = within(rows).getByRole('radiogroup', { name: 'Qué hacer con «doe2019»' });
     expect(within(resolution).getByRole('radio', { name: 'Omitir' })).toBeChecked();
-    expect(within(dialog).getByRole('button', { name: 'Importar 1 referencia' })).toBeEnabled();
+    const importButton = within(dialog).getByRole('button', { name: 'Importar' });
+    expect(importButton).toBeEnabled();
+    expect(importButton).toHaveAttribute('aria-keyshortcuts', 'Meta+Enter');
     await user.click(within(resolution).getByRole('radio', { name: 'Reemplazar' }));
-    await user.click(within(dialog).getByRole('button', { name: '1 aviso' }));
-    expect(within(dialog).getByText('Línea 12: entrada mal formada; no se importa.')).toBeInTheDocument();
+    await user.click(importButton);
 
-    await user.click(within(dialog).getByRole('button', { name: 'Importar 2 referencias' }));
-    expect(await within(dialog).findByText('1 referencia añadida · 1 reemplazada · 1 omitida')).toBeInTheDocument();
+    // The field becomes the project search; the outcome is announced, not printed.
+    const search = await within(dialog).findByRole('combobox', { name: 'Usar en un proyecto' });
+    expect(search).toHaveFocus();
+    expect(within(dialog).getByRole('status')).toHaveTextContent('2 referencias importadas, 1 omitida.');
+    const bib = '@article{nuevo2024, title={Nuevo}}\n\n@article{smith2020, title={Igual}}\n\n@book{doe2019, title={Otro contenido}}';
     expect(writes()).toEqual([
       { method: 'POST', path: '/api/v1/library/import/preview', body: { bibtex: bib } },
       { method: 'POST', path: '/api/v1/library/import', body: { bibtex: bib, resolutions: { doe2019: 'replace' } } },
     ]);
-    await user.click(within(dialog).getByRole('button', { name: 'Cerrar' }));
+
+    // What the import left in the library (new, identical and replaced) goes to a project in one request.
+    await user.click(within(dialog).getByRole('option', { name: /tesis-doctoral/ }));
+    await waitFor(() => expect(within(dialog).getByRole('option', { name: /tesis-doctoral/ })).toHaveAttribute('aria-selected', 'true'));
+    expect(writes().at(-1)).toEqual({ method: 'POST', path: '/api/v1/library/references/batch/usage', body: { referenceIds: ['r1', 'r2', 'r9'], projectId: 'p1', used: true } });
+    expect(within(dialog).getByRole('status')).toHaveTextContent('2 referencias importadas, 1 omitida. En uso en tesis-doctoral.');
+
+    await user.type(search, 'icassp');
+    expect(within(dialog).getAllByRole('option').map((o) => o.textContent)).toEqual([expect.stringContaining('articulo-icassp')]);
+    await user.type(search, 'zzz');
+    expect(within(dialog).getByText('Ningún proyecto se llama «icassplzzz».'.replace('pl', 'p'))).toBeInTheDocument();
+
+    await user.click(within(dialog).getByRole('button', { name: 'Listo' }));
     expect(screen.queryByRole('dialog')).not.toBeInTheDocument();
   });
 
-  it('reads an uploaded .bib file into the box', async () => {
-    renderLibrary(SAMPLE());
+  it('reads an uploaded .bib file into rows, and names a malformed entry by its line', async () => {
+    const { replies } = renderLibrary(SAMPLE());
+    replies.classify = true;
     const user = userEvent.setup();
     await table();
     await user.click(screen.getByRole('button', { name: 'Importar' }));
     const dialog = await screen.findByRole('dialog', { name: 'Importar referencias' });
-    const file = new File(['\uFEFF@misc{subido, title={Desde archivo}}\n'], 'refs.bib', { type: 'text/x-bibtex' });
-    await user.upload(within(dialog).getByLabelText('Elegir archivo .bib', { selector: 'input' }), file);
-    await waitFor(() => expect(within(dialog).getByRole('textbox', { name: 'BibTeX' })).toHaveValue('@misc{subido, title={Desde archivo}}\n'));
-    expect(within(dialog).getByText(/refs\.bib ·/)).toBeInTheDocument();
+    const file = new File(['﻿@misc{subido, title={Desde archivo}}\n\n@misc{roto, title = {x}\n'], 'refs.bib', { type: 'text/x-bibtex' });
+    await user.upload(within(dialog).getByLabelText('Subir un archivo .bib', { selector: 'input' }), file);
+    const rows = await within(dialog).findByRole('list', { name: 'Referencias encontradas' });
+    await waitFor(() =>
+      expect(within(rows).getAllByRole('listitem').map((li) => li.textContent)).toEqual([expect.stringMatching(/^Nueva: Desde archivosubido/), expect.stringContaining('BibTeX mal formadoLínea 4: no se importa.')]),
+    );
+    expect(within(dialog).getByRole('button', { name: 'Importar' })).toBeEnabled();
+    await user.click(within(rows).getByRole('button', { name: 'Quitar subido' }));
+    expect(await within(dialog).findByText('No hay nada nuevo que importar.')).toBeInTheDocument();
+  });
+});
+
+const CROSSREF_BIBTEX = ' @inproceedings{He_2016, title={Deep Residual Learning for Image Recognition}, DOI={10.1109/cvpr.2016.90}, author={He, Kaiming and Zhang, Xiangyu}, year={2016}, month=June, pages={770–778} }';
+const TIDY = '@inproceedings{he2016deep,\n  title = {Deep Residual Learning for Image Recognition},\n  doi = {10.1109/cvpr.2016.90},\n  author = {He, Kaiming and Zhang, Xiangyu},\n  year = {2016},\n  month = jun,\n  pages = {770--778},\n}\n';
+
+describe('import from a link', () => {
+  const open = async () => {
+    const user = userEvent.setup();
+    await table();
+    await user.click(screen.getByRole('button', { name: 'Importar' }));
+    const dialog = await screen.findByRole('dialog', { name: 'Importar referencias' });
+    return { user, dialog, field: within(dialog).getByRole('textbox', { name: 'Enlace, DOI o BibTeX' }) };
+  };
+  const rowTexts = (dialog: HTMLElement) => within(within(dialog).getByRole('list', { name: 'Referencias encontradas' })).getAllByRole('listitem').map((li) => li.textContent);
+
+  it('looks a pasted link up in the registry and lists its article, to import like any entry', async () => {
+    const { replies, registry, writes, changes } = renderLibrary(SAMPLE());
+    replies.classify = true;
+    replies.registry = () => new Response(CROSSREF_BIBTEX, { headers: { 'content-type': 'application/x-bibtex' } });
+    const { user, dialog, field } = await open();
+    await user.paste('https://doi.org/10.1109/CVPR.2016.90');
+    expect(field).toHaveValue('');
+    await waitFor(() => expect(rowTexts(dialog)).toEqual([expect.stringMatching(/^Nueva: Deep Residual Learning for Image Recognitionhe2016deep · He, Zhang · 2016/)]));
+    expect(registry).toEqual(['https://api.crossref.org/works/10.1109/CVPR.2016.90/transform/application/x-bibtex']);
+    // Nothing reaches the library until the user imports: the lookup and the list only ask where the citation stands.
+    await waitFor(() => expect(within(dialog).getByRole('button', { name: 'Importar' })).toBeEnabled());
+    expect(writes()).toEqual([
+      { method: 'POST', path: '/api/v1/library/import/preview', body: { bibtex: TIDY } },
+      { method: 'POST', path: '/api/v1/library/import/preview', body: { bibtex: TIDY.trim() } },
+    ]);
+    expect(changes()).toEqual([]);
+  });
+
+  it('keeps one record per article: a new citation never takes the key of another', async () => {
+    const { replies, changes } = renderLibrary([...SAMPLE(), reference('r7', 'he2016deep', { title: 'Deep learning for crops', doi: '10.9999/other' })]);
+    replies.classify = true;
+    replies.registry = () => new Response(CROSSREF_BIBTEX);
+    const { user, dialog, field } = await open();
+    await user.paste('10.1109/CVPR.2016.90');
+    await waitFor(() => expect(rowTexts(dialog)).toEqual([expect.stringContaining('he2016deepb · He, Zhang · 2016')]));
+
+    // The same article again keeps its key: the preview reports the repeat.
+    await user.click(field);
+    await user.paste('https://doi.org/10.1109/CVPR.2016.90');
+    await waitFor(() => expect(rowTexts(dialog)).toEqual([expect.stringContaining('he2016deepb'), expect.stringContaining('he2016deepb')]));
+    expect(changes()).toEqual([]);
+  });
+
+  it('names the article the library already has (same DOI) and imports nothing', async () => {
+    const { replies } = renderLibrary([...SAMPLE(), reference('r7', 'resnet', { doi: '10.1109/cvpr.2016.90' })]);
+    replies.classify = true;
+    replies.registry = () => new Response(CROSSREF_BIBTEX);
+    const { user, dialog } = await open();
+    await user.paste('10.1109/CVPR.2016.90');
+    expect(await within(dialog).findByRole('button', { name: 'resnet ya está en la biblioteca' })).toBeInTheDocument();
+    expect(rowTexts(dialog)).toEqual([expect.stringMatching(/^En la biblioteca: Title of resnetresnet/)]);
+    expect(within(dialog).getByText('No hay nada nuevo que importar.')).toBeInTheDocument();
+    expect(within(dialog).getByRole('button', { name: 'Importar' })).toBeDisabled();
+  });
+
+  it('explains a link it cannot use and offers the bookmark', async () => {
+    const { registry } = renderLibrary(SAMPLE());
+    const { user, dialog, field } = await open();
+    await user.type(field, 'https://ieeexplore.ieee.org/document/7780459{Enter}');
+    await waitFor(() => expect(rowTexts(dialog)).toEqual([expect.stringContaining('IEEE Xplore no comparte la citaAbre el artículo y usa el marcador «Añadir a Pliego».')]));
+    expect(registry).toEqual([]);
+
+    await user.click(within(dialog).getByRole('button', { name: 'Usar el marcador' }));
+    const bookmark = within(dialog).getByText('Añadir a Pliego').closest('a')!;
+    expect(bookmark.getAttribute('href')).toMatch(/^javascript:.*\/library\?add=/);
+  });
+
+  it('opens on the link of /library?add= (the bookmark) and clears it from the address when closed', async () => {
+    const { replies, router } = renderLibrary(SAMPLE(), '/library?add=10.1109%2FCVPR.2016.90');
+    replies.classify = true;
+    replies.registry = () => new Response(CROSSREF_BIBTEX);
+    const user = userEvent.setup();
+    const dialog = await screen.findByRole('dialog', { name: 'Importar referencias' });
+    await waitFor(() => expect(rowTexts(dialog)).toEqual([expect.stringContaining('Deep Residual Learning for Image Recognition')]));
+    await user.keyboard('{Escape}');
+    await waitFor(() => expect(screen.queryByRole('dialog')).not.toBeInTheDocument());
+    expect(router.state.location.search).toEqual({});
   });
 });

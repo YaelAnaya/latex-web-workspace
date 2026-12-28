@@ -404,7 +404,7 @@ export function PdfViewer({
   };
 
   return (
-    <section ref={rootRef} aria-label={t('workspace.pdf.title')} className="flex h-full min-h-0 flex-col bg-pdf-canvas">
+    <section ref={rootRef} aria-label={t('editor.pdf.title')} className="flex h-full min-h-0 flex-col bg-pdf-canvas">
       <PdfToolbar
         pageIndex={currentIndex}
         numPages={numPages}
@@ -426,7 +426,7 @@ export function PdfViewer({
       {loadFailed && (
         <Alert variant="destructive" className="m-2 w-auto rounded-md py-2">
           <AlertTriangleIcon aria-hidden />
-          <AlertDescription>{t('workspace.pdf.loadFailed')}</AlertDescription>
+          <AlertDescription>{t('editor.pdf.loadFailed')}</AlertDescription>
           <AlertAction>
             <Button size="xs" variant="outline" onClick={() => setAttempt((n) => n + 1)}>
               {t('build.pdf.retryLoad')}
@@ -439,7 +439,7 @@ export function PdfViewer({
         {overlay}
         {doc && <PdfZoomControls scale={scale} zoom={zoom} onZoom={changeZoom} />}
         <aside
-          aria-label={t('workspace.pdf.thumbnails')}
+          aria-label={t('editor.pdf.thumbnails')}
           inert={!showThumbnails}
           onTransitionEnd={(event) => {
             if (event.target === event.currentTarget && event.propertyName === 'width' && !showThumbnails) setThumbsMounted(false);
@@ -455,7 +455,7 @@ export function PdfViewer({
           <Resizer
             orientation="vertical"
             sign={1}
-            label={t('workspace.pdf.thumbnailsResize')}
+            label={t('editor.pdf.thumbnailsResize')}
             value={thumbSize}
             min={THUMBNAILS.MIN}
             max={THUMBNAILS.MAX}
@@ -488,7 +488,7 @@ export function PdfViewer({
             onScroll={onScroll}
             onContextMenu={onContextMenu}
             tabIndex={0}
-            aria-label={t('workspace.pdf.title')}
+            aria-label={t('editor.pdf.title')}
             className="relative min-h-0 min-w-0 flex-1 overflow-auto overscroll-contain outline-none focus-visible:outline-2 focus-visible:-outline-offset-2 focus-visible:outline-ring"
           >
             {doc ? (
@@ -499,7 +499,7 @@ export function PdfViewer({
             ) : loading ? (
               <div role="status" className="flex h-full items-center justify-center gap-2 text-muted-foreground">
                 <Spinner />
-                {t('workspace.pdf.loading')}
+                {t('editor.pdf.loading')}
               </div>
             ) : (
               (empty ?? (
@@ -508,8 +508,8 @@ export function PdfViewer({
                     <EmptyMedia variant="icon">
                       <FileIcon />
                     </EmptyMedia>
-                    <EmptyTitle>{t('workspace.pdf.empty')}</EmptyTitle>
-                    <EmptyDescription>{t('workspace.pdf.emptyDescription')}</EmptyDescription>
+                    <EmptyTitle>{t('editor.pdf.empty')}</EmptyTitle>
+                    <EmptyDescription>{t('editor.pdf.emptyDescription')}</EmptyDescription>
                   </EmptyHeader>
                 </Empty>
               ))

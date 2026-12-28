@@ -13,10 +13,10 @@ from latex_api.main import create_app
 
 @pytest.fixture
 def settings(tmp_path: Path) -> Settings:
-    workspace = tmp_path / "workspace"
-    workspace.mkdir()
+    projects_root = tmp_path / "workspace"
+    projects_root.mkdir()
     return Settings(
-        projects_root=workspace,
+        projects_root=projects_root,
         state_dir=tmp_path / "state",
         artifacts_dir=tmp_path / "artifacts",
         requests_dir=tmp_path / "requests",
@@ -29,7 +29,7 @@ def settings(tmp_path: Path) -> Settings:
 
 
 @pytest.fixture
-def workspace(settings: Settings) -> Path:
+def projects_root(settings: Settings) -> Path:
     return settings.projects_root
 
 
@@ -46,7 +46,7 @@ def browser() -> dict[str, str]:
 
 
 @pytest.fixture
-def project(client: TestClient, workspace: Path) -> dict:
+def project(client: TestClient, projects_root: Path) -> dict:
     r = client.post(
         "/api/v1/projects",
         json={"rootRelativePath": "paper", "template": "minimal"},

@@ -9,8 +9,11 @@ import type {
   Reference,
   ReferenceDetail,
   ReferenceList,
+  ReferenceProposal,
 } from '@/lib/api-contract';
 import { queryKeys } from '@/lib/query-keys';
+import { resolveLink, resolveLinks, type LinkFailure } from './lib/link-resolver';
+import { entryInfo, keysOf, placeEntry, type LibraryLookup, type Placement } from './lib/placement';
 
 /** Largest page the API serves. */
 const PAGE_SIZE = 200;
@@ -53,14 +56,13 @@ export function librarySearchQueryOptions(query: string) {
 
 export const useLibrarySearch = (query: string, enabled = true) => useQuery({ ...librarySearchQueryOptions(query), enabled, placeholderData: (previous) => previous });
 
+export async function fetchReference(referenceId: string, signal?: AbortSignal): Promise<ReferenceDetail> {
+  const { data } = await api.typed.GET('/api/v1/library/references/{referenceId}', { params: { path: { referenceId } }, signal });
+  return data!;
+}
+
 export function referenceQueryOptions(referenceId: string) {
-  return queryOptions({
-    queryKey: queryKeys.library.detail(referenceId),
-    queryFn: async ({ signal }): Promise<ReferenceDetail> => {
-      const { data } = await api.typed.GET('/api/v1/library/references/{referenceId}', { params: { path: { referenceId } }, signal });
-      return data!;
-    },
-  });
+  return queryOptions({ queryKey: queryKeys.library.detail(referenceId), queryFn: ({ signal }) => fetchReference(referenceId, signal) });
 }
 
 export const useReference = (referenceId: string | null) => useQuery({ ...referenceQueryOptions(referenceId ?? ''), enabled: !!referenceId });
@@ -102,15 +104,14 @@ export function invalidateLibrary(queryClient: QueryClient, projects: readonly s
 
 /* ---------- mutations (human-only on the server; the client declares itself `web`) ---------- */
 
+export async function createReference(bibtex: string): Promise<Reference> {
+  const { data } = await api.typed.POST('/api/v1/library/references', { body: { bibtex } });
+  return data!;
+}
+
 export function useCreateReference() {
   const queryClient = useQueryClient();
-  return useMutation({
-    mutationFn: async (bibtex: string): Promise<Reference> => {
-      const { data } = await api.typed.POST('/api/v1/library/references', { body: { bibtex } });
-      return data!;
-    },
-    onSuccess: () => invalidateLibrary(queryClient, []),
-  });
+  return useMutation({ mutationFn: createReference, onSuccess: () => invalidateLibrary(queryClient, []) });
 }
 
 export function useReplaceReference() {
@@ -141,13 +142,14 @@ export function useDeleteReferences() {
   });
 }
 
+/** What an import of `bibtex` would do. A read, although it travels as POST. */
+export async function previewImport(bibtex: string, signal?: AbortSignal): Promise<ImportPreview> {
+  const { data } = await api.typed.POST('/api/v1/library/import/preview', { body: { bibtex }, signal });
+  return data!;
+}
+
 export function usePreviewImport() {
-  return useMutation({
-    mutationFn: async (bibtex: string): Promise<ImportPreview> => {
-      const { data } = await api.typed.POST('/api/v1/library/import/preview', { body: { bibtex } });
-      return data!;
-    },
-  });
+  return useMutation({ mutationFn: (bibtex: string) => previewImport(bibtex) });
 }
 
 export function useImportLibrary() {
@@ -228,4 +230,89 @@ export async function downloadLibraryExport(referenceIds?: readonly string[], fi
   link.click();
   link.remove();
   setTimeout(() => URL.revokeObjectURL(url), 0);
+}
+
+/* ---------- proposals from agents (ADR-0011) ---------- */
+
+/** They arrive from another process and the library has no event stream, so the tray asks for them. */
+const PROPOSALS_INTERVAL_MS = 30_000;
+
+export const useReferenceProposals = () =>
+  useQuery({
+    queryKey: queryKeys.library.proposals(),
+    queryFn: async ({ signal }): Promise<ReferenceProposal[]> => {
+      const { data } = await api.typed.GET('/api/v1/library/proposals', { params: { query: { status: 'pending' } }, signal });
+      return data!.items;
+    },
+    refetchInterval: PROPOSALS_INTERVAL_MS,
+  });
+
+export function useDecideProposal() {
+  const queryClient = useQueryClient();
+  return useMutation({
+    mutationFn: async ({ proposalId, decision }: { proposalId: string; decision: 'accept' | 'reject' }): Promise<ReferenceProposal> => {
+      const params = { path: { proposalId } };
+      const { data } =
+        decision === 'accept'
+          ? await api.typed.POST('/api/v1/library/proposals/{proposalId}/accept', { params })
+          : await api.typed.POST('/api/v1/library/proposals/{proposalId}/reject', { params });
+      return data!;
+    },
+    // Also after a failure: the proposal may have been decided in another tab.
+    onSettled: () => invalidateLibrary(queryClient, []),
+  });
+}
+
+/* ---------- references from a link (ADR-0009) ---------- */
+
+const serverLibrary: LibraryLookup = {
+  classify: async (bibtex, signal) => (await previewImport(bibtex, signal)).items[0],
+  reference: fetchReference,
+};
+
+export interface LinkLookup {
+  placements: Placement[];
+  failures: LinkFailure[];
+}
+
+/**
+ * Looks up every link of `text` and places each citation against the library: the article is
+ * already registered, or it is new under a free key. `payload` is the BibTeX the citations will
+ * join (the import box), whose keys are avoided too. If the library cannot be asked, the citation
+ * is kept as it came and the import preview decides.
+ */
+export async function lookupLinks(text: string, { signal, payload = '' }: { signal?: AbortSignal; payload?: string } = {}): Promise<LinkLookup> {
+  const { entries, failures } = await resolveLinks(text, { signal });
+  const taken = keysOf(payload);
+  const placements: Placement[] = [];
+  for (const bibtex of entries) {
+    try {
+      placements.push(await placeEntry(bibtex, serverLibrary, taken, signal));
+    } catch (error) {
+      if (signal?.aborted) throw error;
+      placements.push({ kind: 'new', bibtex, citekey: entryInfo(bibtex)?.citekey ?? '' });
+    }
+  }
+  return { placements, failures };
+}
+
+/**
+ * One link, for the editor: the registry lookup is cached on its own (it leaves the machine), and
+ * the placement is a library query, so it is asked again after every library write.
+ */
+export function useLinkLookup(link: string | null) {
+  const citation = useQuery({
+    queryKey: queryKeys.linkCitation(link ?? ''),
+    queryFn: ({ signal }) => resolveLink(link!, { signal }),
+    enabled: link !== null,
+    retry: false,
+    staleTime: Infinity,
+  });
+  const bibtex = link !== null ? citation.data : undefined;
+  const placement = useQuery({
+    queryKey: queryKeys.library.placement(bibtex ?? ''),
+    queryFn: ({ signal }) => placeEntry(bibtex!, serverLibrary, new Map(), signal),
+    enabled: bibtex !== undefined,
+  });
+  return { citation, placement };
 }

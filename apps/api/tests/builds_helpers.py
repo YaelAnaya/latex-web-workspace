@@ -63,7 +63,7 @@ def make_pdf(pages: int = 1) -> bytes:
 
 def setup_project(
     client: TestClient,
-    workspace: Path,
+    projects_root: Path,
     fixture: str = "thesis",
     *,
     name: str | None = None,
@@ -71,7 +71,7 @@ def setup_project(
     settings: dict[str, Any] | None = None,
 ) -> str:
     name = name or fixture
-    shutil.copytree(FIXTURES / fixture, workspace / name)
+    shutil.copytree(FIXTURES / fixture, projects_root / name)
     r = client.post("/api/v1/projects", json={"rootRelativePath": name}, headers=CLI)
     assert r.status_code == 201, r.text
     project_id = r.json()["id"]

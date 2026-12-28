@@ -190,10 +190,10 @@ def test_search_paging_and_project_filter(client, project) -> None:
 
 
 def test_usage_generates_pliego_bib_and_keeps_it_header_only(
-    client, project, workspace: Path, events
+    client, project, projects_root: Path, events
 ) -> None:
     pid = project["id"]
-    path = workspace / "paper" / "pliego.bib"
+    path = projects_root / "paper" / "pliego.bib"
     assert _file(client, pid) == {
         "path": "pliego.bib",
         "state": "absent",
@@ -227,7 +227,7 @@ def test_usage_generates_pliego_bib_and_keeps_it_header_only(
     assert status["state"] == "synced" and status["referenceCount"] == 2
     assert not status["loaded"]
 
-    main = workspace / "paper" / "main.tex"
+    main = projects_root / "paper" / "main.tex"
     main.write_text(
         main.read_text().replace("\\end{document}", "\\addbibresource{pliego.bib}\n\\end{document}")
     )
@@ -248,7 +248,7 @@ def test_usage_generates_pliego_bib_and_keeps_it_header_only(
     assert actions.count("library.usage.add") == 2 and actions.count("library.usage.remove") == 2
 
 
-def test_replace_and_delete_regenerate_every_project_using_it(client, workspace: Path) -> None:
+def test_replace_and_delete_regenerate_every_project_using_it(client, projects_root: Path) -> None:
     a, b = _project(client, "a"), _project(client, "b")
     knuth, lamport = _create(client, KNUTH), _create(client, LAMPORT)
     for p in (a, b):
@@ -264,16 +264,16 @@ def test_replace_and_delete_regenerate_every_project_using_it(client, workspace:
         headers=JSON,
     )
     assert r.status_code == 200, r.text
-    assert _keys(workspace / "a" / "pliego.bib") == ["knuthTeX", "lamport1994"]
-    assert _keys(workspace / "b" / "pliego.bib") == ["knuthTeX"]
+    assert _keys(projects_root / "a" / "pliego.bib") == ["knuthTeX", "lamport1994"]
+    assert _keys(projects_root / "b" / "pliego.bib") == ["knuthTeX"]
 
     assert client.delete(f"{LIB}/references/{knuth['id']}", headers=JSON).status_code == 204
-    assert _keys(workspace / "a" / "pliego.bib") == ["lamport1994"]
-    assert (workspace / "b" / "pliego.bib").read_text() == LIBRARY_FILE_HEADER
+    assert _keys(projects_root / "a" / "pliego.bib") == ["lamport1994"]
+    assert (projects_root / "b" / "pliego.bib").read_text() == LIBRARY_FILE_HEADER
     assert _file(client, b["id"])["referenceCount"] == 0
 
 
-def test_batch_usage_is_all_or_nothing(client, project, workspace: Path) -> None:
+def test_batch_usage_is_all_or_nothing(client, project, projects_root: Path) -> None:
     pid = project["id"]
     ids = [_create(client, bib)["id"] for bib in (KNUTH, LAMPORT, PEREZ)]
     url = f"{LIB}/references/batch/usage"
@@ -282,7 +282,7 @@ def test_batch_usage_is_all_or_nothing(client, project, workspace: Path) -> None
         url, json={"referenceIds": [ids[0], missing], "projectId": pid, "used": True}, headers=JSON
     )
     assert_problem(r, 404, "REFERENCE_NOT_FOUND")
-    assert not (workspace / "paper" / "pliego.bib").exists()
+    assert not (projects_root / "paper" / "pliego.bib").exists()
     r = client.post(
         url, json={"referenceIds": [ids[0], ids[0]], "projectId": pid, "used": True}, headers=JSON
     )
@@ -298,17 +298,23 @@ def test_batch_usage_is_all_or_nothing(client, project, workspace: Path) -> None
     assert r.status_code == 200, r.text
     assert [i["id"] for i in r.json()["items"]] == ids[::-1]
     assert all(i["projectCount"] == 1 for i in r.json()["items"])
-    assert _keys(workspace / "paper" / "pliego.bib") == ["knuth1984", "lamport1994", "perez2020"]
+    assert _keys(projects_root / "paper" / "pliego.bib") == [
+        "knuth1984",
+        "lamport1994",
+        "perez2020",
+    ]
     r = client.post(
         url, json={"referenceIds": ids[:2], "projectId": pid, "used": False}, headers=JSON
     )
     assert r.status_code == 200
-    assert _keys(workspace / "paper" / "pliego.bib") == ["perez2020"]
+    assert _keys(projects_root / "paper" / "pliego.bib") == ["perez2020"]
 
 
-def test_edited_file_is_never_overwritten_until_restored(client, project, workspace: Path) -> None:
+def test_edited_file_is_never_overwritten_until_restored(
+    client, project, projects_root: Path
+) -> None:
     pid = project["id"]
-    path = workspace / "paper" / "pliego.bib"
+    path = projects_root / "paper" / "pliego.bib"
     knuth, lamport = _create(client, KNUTH), _create(client, LAMPORT)
     _use(client, pid, knuth["id"])
     path.write_text(path.read_text() + "\n@misc{mine, title = {Hand made}}\n")
@@ -328,9 +334,9 @@ def test_edited_file_is_never_overwritten_until_restored(client, project, worksp
     assert _keys(path) == ["knuth1984"] and _file(client, pid)["state"] == "synced"
 
 
-def test_a_users_own_pliego_bib_is_not_taken_over(client, project, workspace: Path) -> None:
+def test_a_users_own_pliego_bib_is_not_taken_over(client, project, projects_root: Path) -> None:
     pid = project["id"]
-    path = workspace / "paper" / "pliego.bib"
+    path = projects_root / "paper" / "pliego.bib"
     path.write_text("@misc{handmade, title = {Mine}}\n")
     assert _file(client, pid)["state"] == "modified"
     _use(client, pid, _create(client, KNUTH)["id"])
@@ -338,7 +344,7 @@ def test_a_users_own_pliego_bib_is_not_taken_over(client, project, workspace: Pa
     assert _file(client, pid)["state"] == "modified"
 
 
-def test_trashed_and_unavailable_projects_are_skipped(client, project, workspace: Path) -> None:
+def test_trashed_and_unavailable_projects_are_skipped(client, project, projects_root: Path) -> None:
     pid = project["id"]
     ref = _create(client, KNUTH)
     assert (
@@ -348,7 +354,7 @@ def test_trashed_and_unavailable_projects_are_skipped(client, project, workspace
         == 200
     )
     _use(client, pid, ref["id"])
-    assert not (workspace / "paper" / "pliego.bib").exists()
+    assert not (projects_root / "paper" / "pliego.bib").exists()
     assert _file(client, pid)["state"] == "unavailable"
     r = client.post(f"/api/v1/projects/{pid}/library-file/restore", headers=JSON)
     assert_problem(r, 409, "PROJECT_TRASHED")
@@ -365,23 +371,23 @@ def test_trashed_and_unavailable_projects_are_skipped(client, project, workspace
 
     # Root gone: the usage change is recorded, the file is skipped and reported as stale later.
     lamport = _create(client, LAMPORT)
-    (workspace / "paper").rename(workspace / "paper-away")
+    (projects_root / "paper").rename(projects_root / "paper-away")
     _use(client, pid, lamport["id"])
     assert _file(client, pid)["state"] == "unavailable"
-    (workspace / "paper-away").rename(workspace / "paper")
+    (projects_root / "paper-away").rename(projects_root / "paper")
     status = _file(client, pid)
     assert status["state"] == "synced" and status["stale"] is True
     client.post(f"/api/v1/projects/{pid}/library-file/restore", headers=JSON)
-    assert _keys(workspace / "paper" / "pliego.bib") == ["knuth1984", "lamport1994"]
+    assert _keys(projects_root / "paper" / "pliego.bib") == ["knuth1984", "lamport1994"]
 
 
-def test_adopt_edits_updates_creates_and_drops_usage(client, workspace: Path) -> None:
+def test_adopt_edits_updates_creates_and_drops_usage(client, projects_root: Path) -> None:
     a, b = _project(client, "a"), _project(client, "b")
     knuth, lamport, perez = (_create(client, bib) for bib in (KNUTH, LAMPORT, PEREZ))
     for ref in (knuth, lamport):
         _use(client, a["id"], ref["id"])
     _use(client, b["id"], knuth["id"])
-    path = workspace / "a" / "pliego.bib"
+    path = projects_root / "a" / "pliego.bib"
     path.write_text(
         "@book{knuth1984, author = {D. Knuth}, title = {The TeXbook (edited)}, year = 1986}\n"
         "@misc{brandnew, title = {Typed in the file}}\n"
@@ -400,7 +406,7 @@ def test_adopt_edits_updates_creates_and_drops_usage(client, workspace: Path) ->
     knuth_now = client.get(f"{LIB}/references/{knuth['id']}", headers=CLI).json()
     assert knuth_now["year"] == "1986"
     # Another project using an updated reference is regenerated too.
-    assert "The TeXbook (edited)" in (workspace / "b" / "pliego.bib").read_text()
+    assert "The TeXbook (edited)" in (projects_root / "b" / "pliego.bib").read_text()
     assert client.get(f"{LIB}/references/{perez['id']}", headers=CLI).json()["projectCount"] == 1
     assert client.get(f"{LIB}/references/{lamport['id']}", headers=CLI).json()["projectCount"] == 0
 
@@ -413,7 +419,7 @@ def test_adopt_edits_updates_creates_and_drops_usage(client, workspace: Path) ->
 # --- import / export -------------------------------------------------------------------------
 
 
-def test_import_preview_resolutions_and_regeneration(client, project, workspace: Path) -> None:
+def test_import_preview_resolutions_and_regeneration(client, project, projects_root: Path) -> None:
     pid = project["id"]
     knuth, lamport = _create(client, KNUTH), _create(client, LAMPORT)
     _use(client, pid, lamport["id"])
@@ -447,7 +453,7 @@ def test_import_preview_resolutions_and_regeneration(client, project, workspace:
     assert r.status_code == 200, r.text
     assert r.json() == {"created": 1, "replaced": 1, "skipped": 3}
     assert client.get(f"{LIB}/references", headers=CLI).json()["total"] == 3
-    assert "LaTeX, 2nd ed." in (workspace / "paper" / "pliego.bib").read_text()
+    assert "LaTeX, 2nd ed." in (projects_root / "paper" / "pliego.bib").read_text()
 
     # The replaced lamport1994 no longer carries the DOI: the same entry is now new.
     r = client.post(
@@ -515,9 +521,13 @@ def test_export_is_deterministic_and_round_trips(client, project) -> None:
 # --- project bibliography index -----------------------------------------------------------------
 
 
-def test_bibliography_marks_library_entries_and_conflicts(client, project, workspace: Path) -> None:
+def test_bibliography_marks_library_entries_and_conflicts(
+    client, project, projects_root: Path
+) -> None:
     pid = project["id"]
-    (workspace / "paper" / "refs.bib").write_text("@book{knuth1984, title = {Mine}}\n@misc{own,}\n")
+    (projects_root / "paper" / "refs.bib").write_text(
+        "@book{knuth1984, title = {Mine}}\n@misc{own,}\n"
+    )
     _use(client, pid, _create(client, KNUTH)["id"])
     _use(client, pid, _create(client, LAMPORT)["id"])
     body = client.get(f"/api/v1/projects/{pid}/bibliography", headers=CLI).json()

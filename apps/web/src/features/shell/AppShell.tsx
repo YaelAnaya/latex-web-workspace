@@ -5,7 +5,7 @@ import { Sidebar } from './Sidebar';
 import { ActivityStack } from './status/ActivityStack';
 import { AppStatusBar } from './status/AppStatusBar';
 
-/** Root views (projects, workspaces, library, archive, trash, settings): sidebar + content + status bar. */
+/** Root views (projects, spaces, library, archive, trash, settings): sidebar + content + status bar. */
 export function AppShell() {
   const collapsed = useShellStore((s) => s.sidebarCollapsed);
   const toggle = useShellStore((s) => s.toggleSidebar);

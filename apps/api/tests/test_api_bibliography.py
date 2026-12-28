@@ -17,13 +17,13 @@ def settings(settings):
 
 
 @pytest.fixture
-def thesis(client, workspace: Path) -> dict:
-    return register_thesis(client, workspace)
+def thesis(client, projects_root: Path) -> dict:
+    return register_thesis(client, projects_root)
 
 
 @pytest.fixture
-def root(workspace: Path, thesis) -> Path:
-    return workspace / "thesis"
+def root(projects_root: Path, thesis) -> Path:
+    return projects_root / "thesis"
 
 
 def index(client, pid: str, headers: dict[str, str], **params):

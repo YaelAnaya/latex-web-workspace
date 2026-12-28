@@ -1,138 +1,133 @@
-import { ChevronDownIcon, ChevronRightIcon } from 'lucide-react';
-import { useState, useSyncExternalStore } from 'react';
+import { useCallback, useSyncExternalStore } from 'react';
 import { useTranslation } from 'react-i18next';
 import { EmptyState } from '@/components/app/states/EmptyState';
-import { PanelSkeleton } from '@/components/app/states/Skeletons';
-import type { EditorWorkspace } from '@/features/editor/lib/editor-workspace';
-import type { LspSymbol } from '@/features/editor/lib/lsp-adapter';
-import { symbolAtLine } from '../lib/symbols';
+import type { ProjectEditor } from '@/features/editor/lib/project-editor';
 import { PanelHeader } from '@/features/projects/components/Explorer';
-import { cn } from '@/lib/utils';
 import { useSelectionStore } from '@/stores/selection-store';
+import { descendants, numberWidths, subtreeCounts, type DocumentToc, type TocCounts, type TocEntry, type TocFloat } from '../lib/document-toc';
+import { useOutlineState } from '../lib/use-outline-state';
+import { Collapse, FloatRow, HeadingRow, OutlineToolbar } from './OutlineRows';
+import './outline.css';
 
-const symbolKey = (s: LspSymbol) => `${s.selectionRange.start.line}:${s.selectionRange.start.character}:${s.name}`;
+/** Left padding of a root row, and the indent per level (a child's chevron sits under its parent's number). */
+const GUTTER = 8;
+const STEP = 14;
 
 /**
- * Outline of the active document from TexLab `symbols` (FR-10), refreshed
- * (debounced) after edits. Tree semantics; the section containing the cursor
- * is highlighted; Enter/click reveals it in the editor.
+ * "Esquema": the active document's table of contents (FR-10). Single-line rows numbered like
+ * LaTeX; figures and tables by caption behind a switch; search; folding that animates its height
+ * so what is below slides instead of jumping. Built locally from the buffer (`document-toc`), so
+ * it follows unsaved edits and works without TexLab. The row the cursor is in is marked.
  */
-export function OutlinePanel({ workspace, lspAvailable }: { workspace: EditorWorkspace; lspAvailable: boolean }) {
+export function OutlinePanel({ projectEditor }: { projectEditor: ProjectEditor }) {
   const { t } = useTranslation();
-  const outline = useSyncExternalStore(workspace.outline.subscribe, workspace.outline.getSnapshot, workspace.outline.getSnapshot);
-  const cursorLine = useSelectionStore((s) => (s.cursor ? s.cursor.line - 1 : -1));
-  const [collapsed, setCollapsed] = useState<ReadonlySet<string>>(new Set());
-  const current = outline.symbols.length > 0 && cursorLine >= 0 ? symbolAtLine(outline.symbols, cursorLine) : null;
-
-  const toggle = (key: string) =>
-    setCollapsed((prev) => {
-      const next = new Set(prev);
-      if (next.has(key)) next.delete(key);
-      else next.add(key);
-      return next;
-    });
-
-  const reveal = (symbol: LspSymbol) => {
-    if (!outline.path) return;
-    // Collapse to the start: TexLab's selectionRange of a section without a label is the whole section,
-    // and selecting it would make the next keystroke replace the entire section.
-    const start = symbol.selectionRange.start;
-    void workspace.reveal({ path: outline.path, range: { start, end: start } });
-  };
-
-  const onKeyDown = (event: React.KeyboardEvent<HTMLUListElement>) => {
-    const items = Array.from(event.currentTarget.querySelectorAll<HTMLElement>('[role="treeitem"] > [data-outline-row]'));
-    const index = items.indexOf(document.activeElement as HTMLElement);
-    const focus = (i: number) => items[Math.max(0, Math.min(items.length - 1, i))]?.focus();
-    if (event.key === 'ArrowDown') {
-      event.preventDefault();
-      focus(index + 1);
-    } else if (event.key === 'ArrowUp') {
-      event.preventDefault();
-      focus(index - 1);
-    } else if (event.key === 'Home') {
-      event.preventDefault();
-      focus(0);
-    } else if (event.key === 'End') {
-      event.preventDefault();
-      focus(items.length - 1);
-    }
-  };
-
-  const render = (symbols: readonly LspSymbol[], depth: number) =>
-    symbols.map((symbol) => {
-      const key = symbolKey(symbol);
-      const hasChildren = symbol.children.length > 0;
-      const open = !collapsed.has(key);
-      const active = current === symbol;
-      return (
-        <li key={key} role="treeitem" aria-expanded={hasChildren ? open : undefined} aria-selected={active}>
-          <div
-            data-outline-row
-            tabIndex={-1}
-            onClick={() => reveal(symbol)}
-            onKeyDown={(e) => {
-              if (e.key === 'Enter') {
-                e.preventDefault();
-                reveal(symbol);
-              } else if (e.key === 'ArrowRight' && hasChildren && !open) {
-                e.preventDefault();
-                toggle(key);
-              } else if (e.key === 'ArrowLeft' && hasChildren && open) {
-                e.preventDefault();
-                toggle(key);
-              }
-            }}
-            className={cn(
-              'flex cursor-pointer items-center gap-1 py-0.5 pr-2 text-[13px] outline-none hover:bg-muted focus-visible:outline-2 focus-visible:-outline-offset-2 focus-visible:outline-ring',
-              active && 'bg-muted font-medium',
-            )}
-            style={{ paddingLeft: 8 + 16 * depth }}
-          >
-            {hasChildren ? (
-              <button
-                type="button"
-                tabIndex={-1}
-                aria-hidden
-                onClick={(e) => {
-                  e.stopPropagation();
-                  toggle(key);
-                }}
-                className="grid size-4 place-items-center text-muted-foreground"
-              >
-                {open ? <ChevronDownIcon className="size-3.5" /> : <ChevronRightIcon className="size-3.5" />}
-              </button>
-            ) : (
-              <span className="size-4" aria-hidden />
-            )}
-            <span className="truncate">{symbol.name}</span>
-            {symbol.detail && <span className="truncate text-[12px] text-muted-foreground">{symbol.detail}</span>}
-          </div>
-          {hasChildren && open && <ul role="group">{render(symbol.children, depth + 1)}</ul>}
-        </li>
-      );
-    });
-
-  const empty = (title: string, description: string) => <EmptyState size="panel" illustration="outline" title={title} description={description} />;
+  const outline = useSyncExternalStore(projectEditor.outline.subscribe, projectEditor.outline.getSnapshot, projectEditor.outline.getSnapshot);
 
   let body: React.ReactNode;
-  if (!lspAvailable) body = empty(t('workspace.outline.empty'), t('docs.outline.lspUnavailable'));
-  else if (!outline.path) body = empty(t('workspace.outline.empty'), t('docs.outline.noDocument'));
-  else if (outline.status === 'loading' && outline.symbols.length === 0) body = <PanelSkeleton variant="tree" rows={7} label={t('docs.outline.loading')} />;
-  else if (outline.symbols.length === 0) body = empty(t('workspace.outline.empty'), t('docs.outline.noSymbols'));
-  else
-    body = (
-      <ul role="tree" aria-label={t('workspace.outline.title')} className="py-1" onKeyDown={onKeyDown} tabIndex={0} onFocus={(e) => {
-        if (e.target === e.currentTarget) e.currentTarget.querySelector<HTMLElement>('[data-outline-row]')?.focus();
-      }}>
-        {render(outline.symbols, 0)}
-      </ul>
-    );
+  if (!outline.path || !outline.toc) body = <EmptyState size="panel" illustration="outline" title={t('editor.outline.empty')} description={t('docs.outline.noDocument')} />;
+  else if (outline.toc.entries.length === 0) body = <EmptyState size="panel" illustration="outline" title={t('editor.outline.empty')} description={t('docs.outline.noSections')} />;
+  // Keyed by document: folding and search belong to the file they were made in.
+  else body = <OutlineTree key={outline.path} toc={outline.toc} onReveal={(line) => void projectEditor.reveal({ path: outline.path!, range: { start: { line: line - 1, character: 0 }, end: { line: line - 1, character: 0 } } })} />;
 
   return (
     <div className="flex h-full min-h-0 flex-col">
-      <PanelHeader title={t('workspace.outline.title')} />
-      <div className="min-h-0 flex-1 overflow-auto">{body}</div>
+      <PanelHeader title={t('editor.outline.title')} />
+      <div className="flex min-h-0 flex-1 flex-col">{body}</div>
     </div>
   );
+}
+
+function OutlineTree({ toc, onReveal }: { toc: DocumentToc; onReveal: (line: number) => void }) {
+  const { t } = useTranslation();
+  const cursorLine = useSelectionStore((st) => st.cursor?.line ?? null);
+  const floatLabel = useCallback((f: TocFloat) => t(f.kind === 'figure' ? 'docs.outline.figure' : 'docs.outline.table', { number: f.number }), [t]);
+  const s = useOutlineState(toc, cursorLine, floatLabel);
+  const widths = numberWidths(toc);
+  const roots = toc.roots.map((i) => toc.entries[i]!).filter(s.inSearch);
+
+  const describe = (c: TocCounts) =>
+    [c.figures && t('docs.outline.figures', { count: c.figures }), c.tables && t('docs.outline.tables', { count: c.tables }), c.equations && t('docs.outline.equations', { count: c.equations })]
+      .filter(Boolean)
+      .join(' · ');
+  const info = (e: TocEntry) => {
+    if (!s.isCollapsed(e)) return describe(e.own);
+    const subs = descendants(toc, e).length;
+    return [subs && t('docs.outline.subsections', { count: subs }), describe(subtreeCounts(toc, e))].filter(Boolean).join(' · ');
+  };
+
+  const branch = (e: TocEntry): React.ReactNode => {
+    const floats = s.floatsOf(e);
+    // While the figures/tables group closes, keep its rows mounted so the exit can animate.
+    const listed = floats.length > 0 || s.searching ? floats : toc.floats.filter((f) => f.entry === e.index);
+    const children = e.children.map((i) => toc.entries[i]!).filter(s.inSearch);
+    const foldable = s.canFold(e) && !s.searching;
+    const open = !s.isCollapsed(e);
+    const childIndent = GUTTER + (e.depth + 1) * STEP;
+    return (
+      <li key={e.index} role="treeitem" aria-expanded={foldable ? open : undefined} aria-selected={s.activeEntry?.index === e.index} className={e.depth === 0 ? 'mt-1 first:mt-0' : undefined}>
+        <HeadingRow entry={e} s={s} numberCh={widths[e.depth]!} indent={GUTTER + e.depth * STEP} info={info(e)} onReveal={onReveal} />
+        {(listed.length > 0 || children.length > 0) && (
+          <Collapse open={open}>
+            <ul role="group">
+              {/* Own figures/tables come before subsections: that is their place in the document. */}
+              {listed.length > 0 && (
+                <li role="none">
+                  <Collapse open={floats.length > 0}>
+                    <ul role="group">
+                      {listed.map((f) => (
+                        <li key={`${f.kind}${f.number}`} role="treeitem" aria-selected={s.activeFloat === f}>
+                          <FloatRow f={f} s={s} indent={childIndent} label={floatLabel(f)} onReveal={onReveal} />
+                        </li>
+                      ))}
+                    </ul>
+                  </Collapse>
+                </li>
+              )}
+              {children.map(branch)}
+            </ul>
+          </Collapse>
+        )}
+      </li>
+    );
+  };
+
+  return (
+    <>
+      <OutlineToolbar s={s} />
+      <div className="outline-fade min-h-0 flex-1 overflow-auto py-1.5">
+        {roots.length === 0 ? (
+          <p className="px-4 py-8 text-center text-[12.5px] text-pretty text-muted-foreground">{t('docs.outline.noMatches', { query: s.q })}</p>
+        ) : (
+          // One tab stop: the tree takes focus and hands it to the current row (or the first one).
+          <ul
+            role="tree"
+            aria-label={t('editor.outline.title')}
+            tabIndex={0}
+            onKeyDown={rovingKeys}
+            onFocus={(ev) => {
+              if (ev.target !== ev.currentTarget) return;
+              const rows = visibleRows(ev.currentTarget);
+              (rows.find((r) => r.getAttribute('aria-current') === 'location') ?? rows[0])?.focus();
+            }}
+            className="outline-none"
+          >
+            {roots.map(branch)}
+          </ul>
+        )}
+      </div>
+    </>
+  );
+}
+
+/** Rows that can take focus: those inside folded (inert) groups can't. */
+const visibleRows = (tree: HTMLElement) => Array.from(tree.querySelectorAll<HTMLElement>('[data-outline-row]')).filter((r) => !r.closest('[inert]'));
+
+/** ↑/↓/Home/End move between visible rows. */
+function rovingKeys(event: React.KeyboardEvent<HTMLElement>) {
+  const rows = visibleRows(event.currentTarget);
+  const index = rows.indexOf(document.activeElement as HTMLElement);
+  const to = { ArrowDown: index + 1, ArrowUp: index - 1, Home: 0, End: rows.length - 1 }[event.key];
+  if (to === undefined) return;
+  event.preventDefault();
+  rows[Math.max(0, Math.min(rows.length - 1, to))]?.focus();
 }

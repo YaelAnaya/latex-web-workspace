@@ -97,7 +97,7 @@ export function uniqueName(prefix: string): string {
   return `${prefix}-${Date.now().toString(36)}-${counter}-${crypto.randomBytes(2).toString('hex')}`;
 }
 
-/** Copies tests/fixtures/projects/<fixture> into the isolated workspace; returns the absolute dir. */
+/** Copies tests/fixtures/projects/<fixture> into the isolated projects root; returns the absolute dir. */
 export function copyFixture(fixture: 'thesis' | 'broken', dirName: string): string {
   const src = path.join(REPO, 'tests', 'fixtures', 'projects', fixture);
   const dest = path.join(workspaceDir(), dirName);
@@ -107,7 +107,8 @@ export function copyFixture(fixture: 'thesis' | 'broken', dirName: string): stri
 
 export async function registerProject(dirName: string, opts: { trusted?: boolean; displayName?: string; settings?: Partial<Project['settings']> } = {}): Promise<Project> {
   let project = await api<Project>('POST', '/projects', { rootRelativePath: dirName, displayName: opts.displayName ?? dirName });
-  if (opts.settings) project = await api<Project>('PATCH', `/projects/${project.id}/settings`, opts.settings);
+  // New projects save automatically; specs control when files are written unless they ask otherwise.
+  project = await api<Project>('PATCH', `/projects/${project.id}/settings`, { autoSave: false, ...opts.settings });
   if (opts.trusted) project = await api<Project>('PUT', `/projects/${project.id}/trust`, { trusted: true });
   return project;
 }
@@ -121,6 +122,15 @@ export async function fixtureProject(
   const dir = copyFixture(fixture, name);
   const project = await registerProject(name, { trusted: opts.trusted, settings: { autoBuild: false, ...opts.settings } });
   return { project, dir, name };
+}
+
+/** Empties the reference library, which every project of the run shares. */
+export async function clearLibrary(): Promise<void> {
+  for (;;) {
+    const page = await api<{ items: { id: string }[] }>('GET', '/library/references?limit=200');
+    if (page.items.length === 0) return;
+    for (const reference of page.items) await api('DELETE', `/library/references/${reference.id}`);
+  }
 }
 
 export async function listBuilds(projectId: string): Promise<Build[]> {

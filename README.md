@@ -76,6 +76,8 @@ apps/api          FastAPI, SQLAlchemy 2 + Alembic on SQLite (WAL), domain / appl
 apps/worker       build runner: latexmk, BibTeX/Biber, SyncTeX, PDF validation
 apps/cli          latexws (Typer, Rich)
 apps/mcp          latexws-mcp (official MCP Python SDK, stdio)
+apps/research     pliego-research-mcp: IEEE Xplore, Scopus and Springer metadata for agents (stdio)
+integrations/claude-code  global research skills for Claude Code, with installer
 packages/contracts       Python DTOs and spool schema (shared by API and worker)
 packages/python-client   HTTPX client used by the CLI and MCP
 packages/api-client      TypeScript client generated from the OpenAPI document
@@ -224,6 +226,10 @@ Code, Codex, Claude Desktop and generic `mcpServers` clients, the full tool list
 troubleshooting are in [docs/MCP_CLIENTS.md](docs/MCP_CLIENTS.md); the command reference is in
 [docs/CLI_MCP.md](docs/CLI_MCP.md).
 
+`pliego-research-mcp` is a second, separate server for searching the literature. It is the only
+process that contacts IEEE Xplore, Scopus and Springer Nature, each one only if you set it up in Settings > Research; see
+[docs/MCP_CLIENTS.md](docs/MCP_CLIENTS.md#academic-research-pliego-research-mcp).
+
 ## Security model
 
 Projects are code: a LaTeX project can run programs, and a Git repository can name programs in its
@@ -313,9 +319,13 @@ Operations and clients: [CLI and MCP](docs/CLI_MCP.md) · [MCP client registrati
 
 Architecture decisions:
 
-- [ADR-0001 Foundation](docs/adr/ADR-0001-foundation.md): layering, persistence, workspace, events (its auth section is superseded by ADR-0006)
+- [ADR-0001 Foundation](docs/adr/ADR-0001-foundation.md): layering, persistence, projects root, events (its auth section is superseded by ADR-0006)
 - [ADR-0002 Frontend](docs/adr/ADR-0002-frontend.md): stack, grammar, LSP seam, PDF viewer, API client
 - [ADR-0003 Docker](docs/adr/ADR-0003-docker.md): images, hardening, smoke-test evidence, limitations (bootstrap secret superseded by ADR-0006)
 - [ADR-0004 SyncTeX rehydration](docs/adr/ADR-0004-sync-rehydration.md): sync for old builds
 - [ADR-0005 Git policy](docs/adr/ADR-0005-git-policy.md): how Git runs without running project code
 - [ADR-0006 Local-only access, no authentication](docs/adr/ADR-0006-local-no-auth.md): threat model, what was removed
+- [ADR-0007 Projects, spaces and the reference library](docs/adr/ADR-0007-projects-workspaces-library.md): one space per project, archive and trash, the library and `pliego.bib`
+- [ADR-0008 Vocabulary](docs/adr/ADR-0008-vocabulary.md): spaces, English as the source language; the terms are in the [glossary](docs/GLOSSARY.md)
+- [ADR-0009 References from a link](docs/adr/ADR-0009-reference-from-link.md): paste a link or DOI to get a citation; what works, what cannot, the bookmarklet
+- [ADR-0010 References are written to the library](docs/adr/ADR-0010-library-first-references.md): new entries go to the library, and a project's own `.bib` entries can be moved there

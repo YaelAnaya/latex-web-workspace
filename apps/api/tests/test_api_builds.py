@@ -35,8 +35,8 @@ def fake(settings: Settings) -> FakeWorker:
 
 
 @pytest.fixture
-def pid(client: TestClient, workspace: Path) -> str:
-    return setup_project(client, workspace, "thesis", settings={"rootTex": "main.tex"})
+def pid(client: TestClient, projects_root: Path) -> str:
+    return setup_project(client, projects_root, "thesis", settings={"rootTex": "main.tex"})
 
 
 JSON_CLI = {**CLI, "Content-Type": "application/json"}  # body-less mutations need a JSON type
@@ -87,8 +87,8 @@ def events(client: TestClient, pid: str) -> list[tuple[str, dict]]:
 # --- trust, triggers, idempotency, coalescing ----------------------------------
 
 
-def test_untrusted_project_is_rejected(client, workspace) -> None:
-    pid = setup_project(client, workspace, "thesis", trusted=False)
+def test_untrusted_project_is_rejected(client, projects_root) -> None:
+    pid = setup_project(client, projects_root, "thesis", trusted=False)
     assert_problem(start(client, pid), 409, "PROJECT_NOT_TRUSTED")
 
 
@@ -168,9 +168,9 @@ def test_worker_down_or_stale_means_no_dispatch(client, pid, fake, settings) -> 
     assert ready["engine"] == "pdflatex" and ready["projectId"] == pid
 
 
-def test_fifo_and_single_active_build(client, workspace, fake) -> None:
-    a = setup_project(client, workspace, "thesis", name="a")
-    b = setup_project(client, workspace, "broken", name="b")
+def test_fifo_and_single_active_build(client, projects_root, fake) -> None:
+    a = setup_project(client, projects_root, "thesis", name="a")
+    b = setup_project(client, projects_root, "broken", name="b")
     client.patch(url(a, "/settings"), json={"rootTex": "main.tex"}, headers=CLI)
     ba = start(client, a).json()["id"]
     bb = start(client, b).json()["id"]
@@ -183,8 +183,8 @@ def test_fifo_and_single_active_build(client, workspace, fake) -> None:
     wait_status(client, b, bb, "running")
 
 
-def test_snapshot_contents_and_exclusions(client, pid, fake, workspace, settings):
-    root = workspace / "thesis"
+def test_snapshot_contents_and_exclusions(client, pid, fake, projects_root, settings):
+    root = projects_root / "thesis"
     (root / ".latexmkrc").write_text("$pdflatex = 'evil';\n")
     (root / "latexmkrc").write_text("x")
     (root / "main.aux").write_text("aux")
@@ -217,7 +217,7 @@ def test_snapshot_contents_and_exclusions(client, pid, fake, workspace, settings
     assert not any(p.is_symlink() for p in files_dir.rglob("*"))
 
 
-def test_snapshot_limits_and_missing_root(client, pid, fake, workspace) -> None:
+def test_snapshot_limits_and_missing_root(client, pid, fake, projects_root) -> None:
     fake.heartbeat()
     r = start(client, pid, rootTex="missing.tex")
     build = wait_status(client, pid, r.json()["id"], "failed")
@@ -231,7 +231,7 @@ def test_snapshot_limits_and_missing_root(client, pid, fake, workspace) -> None:
     assert build["errorCode"] == "SNAPSHOT_TOO_LARGE"
 
 
-def test_snapshot_byte_limit(client, pid, fake, workspace) -> None:
+def test_snapshot_byte_limit(client, pid, fake, projects_root) -> None:
     fake.heartbeat()
     from latex_api.infrastructure.spool_snapshot import SnapshotLimits
 
@@ -244,7 +244,7 @@ def test_snapshot_byte_limit(client, pid, fake, workspace) -> None:
     assert not [p for p in client.app.state.container.settings.requests_dir.iterdir() if p.is_dir()]
 
 
-def test_snapshot_limits_default_and_follow_settings(settings, workspace, fake) -> None:
+def test_snapshot_limits_default_and_follow_settings(settings, projects_root, fake) -> None:
     mib = 1024 * 1024
     with TestClient(create_app(settings)) as default:
         spool = default.app.state.container.build_scheduler._spool  # noqa: SLF001
@@ -258,7 +258,7 @@ def test_snapshot_limits_default_and_follow_settings(settings, workspace, fake) 
 
     few = settings.model_copy(update={"snapshot_max_entries": 2})
     with TestClient(create_app(few)) as client:
-        pid = setup_project(client, workspace, "thesis", settings={"rootTex": "main.tex"})
+        pid = setup_project(client, projects_root, "thesis", settings={"rootTex": "main.tex"})
         fake.heartbeat()
         build = wait_status(client, pid, start(client, pid).json()["id"], "failed")
         assert build["errorCode"] == "SNAPSHOT_TOO_LARGE"
@@ -268,7 +268,7 @@ def test_snapshot_limits_default_and_follow_settings(settings, workspace, fake) 
     small = settings.model_copy(update={"snapshot_max_bytes": 1024})
     with TestClient(create_app(small)) as client:
         pid = setup_project(
-            client, workspace, "thesis", name="thesis2", settings={"rootTex": "main.tex"}
+            client, projects_root, "thesis", name="thesis2", settings={"rootTex": "main.tex"}
         )
         fake.heartbeat()
         build = wait_status(client, pid, start(client, pid).json()["id"], "failed")
@@ -284,11 +284,11 @@ def test_snapshot_conflict_when_file_keeps_changing(tmp_path: Path) -> None:
     from latex_api.domain.builds import SnapshotError
     from latex_api.infrastructure import spool_snapshot as snap
 
-    workspace = tmp_path / "ws"
-    (workspace / "p").mkdir(parents=True)
-    target = workspace / "p" / "main.tex"
+    projects_root = tmp_path / "ws"
+    (projects_root / "p").mkdir(parents=True)
+    target = projects_root / "p" / "main.tex"
     target.write_text("hello")
-    scanner = snap.ProjectScanner(workspace)
+    scanner = snap.ProjectScanner(projects_root)
     original = snap._copy_entry  # noqa: SLF001
 
     def racing_copy(root_fd, entry, dest):
@@ -496,7 +496,7 @@ def test_failed_build_keeps_previous_pdf(client, pid, fake) -> None:
     assert lsp["items"] == []
 
 
-def test_diagnostics_merge_build_and_lsp_sources(client, pid, fake, workspace) -> None:
+def test_diagnostics_merge_build_and_lsp_sources(client, pid, fake, projects_root) -> None:
     from latexws_contracts.lsp import LspDiagnostic, LspPosition, LspRange
 
     build_diag = [
@@ -552,7 +552,7 @@ def test_diagnostics_merge_build_and_lsp_sources(client, pid, fake, workspace) -
     assert [d["source"] for d in get("?path=chapters/intro.tex")["items"]] == ["build"]
 
     # stale semantics belong to the build items and the list as a whole
-    (Path(workspace) / "thesis" / "chapters" / "intro.tex").write_text("changed")
+    (Path(projects_root) / "thesis" / "chapters" / "intro.tex").write_text("changed")
     after = get("")
     assert after["stale"] is True
     assert [(d["source"], d["stale"]) for d in after["items"]] == [
@@ -609,8 +609,10 @@ def _stored(client: TestClient, *builds: dict[str, Any]) -> list[bool]:
     return [b["artifactId"] in present for b in builds]
 
 
-def test_artifact_quota_evicts_oldest_but_keeps_last_good(quota_client, workspace, fake) -> None:
-    pid = setup_project(quota_client, workspace, "thesis", settings={"rootTex": "main.tex"})
+def test_artifact_quota_evicts_oldest_but_keeps_last_good(
+    quota_client, projects_root, fake
+) -> None:
+    pid = setup_project(quota_client, projects_root, "thesis", settings={"rootTex": "main.tex"})
     builds = [run_fake_build(quota_client, pid, fake, synctex=_bulky_synctex()) for _ in range(3)]
     assert [b["status"] for b in builds] == ["succeeded"] * 3
     # 3 x 0.7 MiB > 1 MiB: well inside the keep-last-3 window, yet the oldest go first
@@ -626,8 +628,8 @@ def test_artifact_quota_evicts_oldest_but_keeps_last_good(quota_client, workspac
     assert _artifact_status(quota_client, pid, big) == 200
 
 
-def test_artifact_quota_spares_pinned_artifacts(quota_client, workspace, fake) -> None:
-    pid = setup_project(quota_client, workspace, "thesis", settings={"rootTex": "main.tex"})
+def test_artifact_quota_spares_pinned_artifacts(quota_client, projects_root, fake) -> None:
+    pid = setup_project(quota_client, projects_root, "thesis", settings={"rootTex": "main.tex"})
     first = run_fake_build(quota_client, pid, fake, synctex=_bulky_synctex())
     assert _artifact_status(quota_client, pid, first) == 200  # serving it pins the artifact
     second = run_fake_build(quota_client, pid, fake, synctex=_bulky_synctex())
@@ -744,7 +746,7 @@ def test_log_chunks_offsets_and_utf8(client, pid, fake) -> None:
 
 
 def test_log_cap_matches_the_workers_and_allows_the_truncation_marker(
-    settings, workspace, fake
+    settings, projects_root, fake
 ) -> None:
     from latexws_contracts import spool
 
@@ -752,7 +754,7 @@ def test_log_cap_matches_the_workers_and_allows_the_truncation_marker(
     marker = spool.LOG_TRUNCATION_MARKER.encode("ascii")
     capped = settings.model_copy(update={"build_log_max_bytes": cap})
     with TestClient(create_app(capped)) as client:
-        pid = setup_project(client, workspace, "thesis", settings={"rootTex": "main.tex"})
+        pid = setup_project(client, projects_root, "thesis", settings={"rootTex": "main.tex"})
         truncated = b"x" * cap + marker  # exactly what a worker with this cap writes
         ok = run_fake_build(client, pid, fake, log=truncated, log_truncated=True)
         assert ok["status"] == "succeeded", ok
@@ -870,10 +872,10 @@ def test_pdf_with_browser_headers(client, pid, fake, browser) -> None:
 # --- sync (validation before the worker) --------------------------------------------------
 
 
-def test_sync_stale_and_unavailable(client, pid, fake, workspace) -> None:
+def test_sync_stale_and_unavailable(client, pid, fake, projects_root) -> None:
     build = run_fake_build(client, pid, fake)
     sync_url = url(pid, f"/artifacts/{build['artifactId']}/sync")
-    disk = sha((workspace / "thesis" / "chapters" / "intro.tex").read_bytes())
+    disk = sha((projects_root / "thesis" / "chapters" / "intro.tex").read_bytes())
     body = {
         "direction": "forward",
         "path": "chapters/intro.tex",
@@ -1010,17 +1012,17 @@ def test_auto_build_debounce_and_coalescing(client, pid) -> None:
     assert manual["id"] == items[0]["id"] and manual["trigger"] == "cli"
 
 
-def test_auto_build_requires_setting_and_trust(client, workspace) -> None:
+def test_auto_build_requires_setting_and_trust(client, projects_root) -> None:
     pid = setup_project(
         client,
-        workspace,
+        projects_root,
         "thesis",
         trusted=False,
         settings={"rootTex": "main.tex", "autoBuild": True, "debounceMs": 300},
     )
     bus = client.app.state.container.bus
     bus.publish(pid, "document.changed", {"path": "main.tex", "diskHash": "a", "origin": "ui"})
-    other = setup_project(client, workspace, "broken", name="b", settings={"debounceMs": 300})
+    other = setup_project(client, projects_root, "broken", name="b", settings={"debounceMs": 300})
     bus.publish(other, "document.changed", {"path": "main.tex", "diskHash": "a", "origin": "ui"})
     time.sleep(0.8)
     for p in (pid, other):

@@ -25,21 +25,21 @@ export function LayoutMenu({ sidebarOpen, onToggleSidebar }: { sidebarOpen: bool
   const togglePdf = useLayoutStore((s) => s.togglePdf);
   const togglePanel = useLayoutStore((s) => s.togglePanel);
   const preset = presetOf({ sidebarVisible: sidebarOpen, editorVisible, pdfVisible, panelVisible });
-  const presetName = preset ? t(`workspace.layout.presets.${preset}`) : null;
+  const presetName = preset ? t(`editor.layout.presets.${preset}`) : null;
   const TriggerIcon = preset ? PRESET_ICONS[preset] : CUSTOM_LAYOUT_ICON;
 
   const panes: { id: string; label: string; icon: LucideIcon; on: boolean; toggle: () => void; disabled?: boolean; kbd?: string }[] = [
-    { id: 'sidebar', label: t('workspace.layout.sidebar'), icon: PanelLeftIcon, on: sidebarOpen, toggle: onToggleSidebar, kbd: SHORTCUT_LABELS.toggleSidebar() },
+    { id: 'sidebar', label: t('editor.layout.sidebar'), icon: PanelLeftIcon, on: sidebarOpen, toggle: onToggleSidebar, kbd: SHORTCUT_LABELS.toggleSidebar() },
     // The editor or the PDF always stays visible.
-    { id: 'editor', label: t('workspace.layout.editor'), icon: FileCode2Icon, on: editorVisible, toggle: toggleEditor, disabled: editorVisible && !pdfVisible },
-    { id: 'pdf', label: t('workspace.layout.pdf'), icon: FileTextIcon, on: pdfVisible, toggle: togglePdf, disabled: pdfVisible && !editorVisible },
-    { id: 'panel', label: t('workspace.layout.panel'), icon: PanelBottomIcon, on: panelVisible, toggle: togglePanel, kbd: SHORTCUT_LABELS.togglePanel() },
+    { id: 'editor', label: t('editor.layout.editor'), icon: FileCode2Icon, on: editorVisible, toggle: toggleEditor, disabled: editorVisible && !pdfVisible },
+    { id: 'pdf', label: t('editor.layout.pdf'), icon: FileTextIcon, on: pdfVisible, toggle: togglePdf, disabled: pdfVisible && !editorVisible },
+    { id: 'panel', label: t('editor.layout.panel'), icon: PanelBottomIcon, on: panelVisible, toggle: togglePanel, kbd: SHORTCUT_LABELS.togglePanel() },
   ];
 
   return (
     <DropdownMenu.Root>
       <DropdownMenu.Trigger
-        aria-label={t('workspace.layout.label', { name: presetName ?? t('workspace.layout.custom') })}
+        aria-label={t('editor.layout.label', { name: presetName ?? t('editor.layout.custom') })}
         className="flex h-8 items-center gap-1 px-1.5 text-muted-foreground outline-none transition-transform duration-150 ease-out hover:bg-muted hover:text-foreground focus-visible:outline-2 focus-visible:outline-solid focus-visible:outline-offset-2 focus-visible:outline-ring active:scale-[0.96] data-[state=open]:bg-muted data-[state=open]:text-foreground"
       >
         <TriggerIcon aria-hidden strokeWidth={STROKE} className="size-4" />
@@ -47,7 +47,7 @@ export function LayoutMenu({ sidebarOpen, onToggleSidebar }: { sidebarOpen: bool
       </DropdownMenu.Trigger>
       <DropdownMenu.Portal>
         <DropdownMenu.Content align="end" sideOffset={6} className={cn(MENU_SURFACE, 'origin-(--radix-dropdown-menu-content-transform-origin)')}>
-          <DropdownMenu.Label className="px-2 pt-1.5 pb-1 text-[11.5px] text-muted-foreground">{t('workspace.layout.show')}</DropdownMenu.Label>
+          <DropdownMenu.Label className="px-2 pt-1.5 pb-1 text-[11.5px] text-muted-foreground">{t('editor.layout.show')}</DropdownMenu.Label>
           {panes.map((p) => (
             <DropdownMenu.CheckboxItem
               key={p.id}
@@ -70,7 +70,7 @@ export function LayoutMenu({ sidebarOpen, onToggleSidebar }: { sidebarOpen: bool
           ))}
           <DropdownMenu.Separator className="-mx-1 my-1 h-px bg-border" />
           <p className="px-2 pt-0.5 pb-1.5 text-[11.5px] text-muted-foreground">
-            {presetName ? t('workspace.layout.mode', { name: presetName }) : t('workspace.layout.customLayout')} · {t('workspace.layout.presetsHint')}
+            {presetName ? t('editor.layout.mode', { name: presetName }) : t('editor.layout.customLayout')} · {t('editor.layout.presetsHint')}
           </p>
         </DropdownMenu.Content>
       </DropdownMenu.Portal>

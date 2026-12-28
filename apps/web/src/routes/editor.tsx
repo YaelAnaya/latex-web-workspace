@@ -21,7 +21,7 @@ import { CompileControls } from '@/features/build/components/CompileControls';
 import { CompileOptionsPanel } from '@/features/build/components/CompileOptionsPanel';
 import { LocationlessErrorsBanner } from '@/features/build/components/LocationlessErrorsBanner';
 import { Toaster } from '@/components/app/toast/Toaster';
-import { useBuildWorkspace } from '@/features/build/use-build-workspace';
+import { useProjectBuild } from '@/features/build/use-project-build';
 import { useEditorBuildDiagnostics } from '@/features/build/use-editor-build-diagnostics';
 import { DiagnosticCard } from '@/features/editor/components/DiagnosticCard';
 import { ConflictBanner, LeaseBanner } from '@/features/editor/components/DocumentBanners';
@@ -29,8 +29,8 @@ import { EditorPane } from '@/features/editor/components/EditorPane';
 import { ReferencesPanel } from '@/features/editor/components/ReferencesPanel';
 import { EditorSessionContext } from '@/features/editor/editor-context';
 import { SAVE_OUTCOMES } from '@/features/editor/lib/document-controller';
-import { lspUsable, texlabStatus } from '@/features/editor/lib/lsp-status';
-import { useEditorWorkspace } from '@/features/editor/use-editor-workspace';
+import { texlabStatus } from '@/features/editor/lib/lsp-status';
+import { useProjectEditor } from '@/features/editor/use-project-editor';
 import { SourceControlPanel } from '@/features/git/components/SourceControlPanel';
 import { useLibrarySync } from '@/features/library/use-library-sync';
 import { useProposalsBadge } from '@/features/integrations/api';
@@ -41,7 +41,7 @@ import { Explorer } from '@/features/projects/components/Explorer';
 import { RecoveryBanner, RecoveryDialog } from '@/features/recovery/components/RecoveryDialog';
 import { LEASE_STATES } from '@/features/recovery/lib/lease-manager';
 import { useRecovery } from '@/features/recovery/use-recovery';
-import { useWorkspaceSession } from '@/features/recovery/use-workspace-session';
+import { useProjectSession } from '@/features/recovery/use-project-session';
 import { PdfPane } from '@/features/viewer/components/PdfPane';
 import { ActivityRail } from '@/features/editor-shell/components/ActivityRail';
 import { StatusBar } from '@/features/editor-shell/components/StatusBar';
@@ -59,7 +59,7 @@ export function EditorPage() {
   const { projectId } = route.useParams();
   const { data: project } = useSuspenseQuery(projectQueryOptions(projectId));
   // Keyed: switching project tears down the editor session (and releases the lease later).
-  return <Workspace key={project.id} project={project} />;
+  return <ProjectEditorScreen key={project.id} project={project} />;
 }
 
 function useNotice() {
@@ -72,20 +72,20 @@ function useNotice() {
   return [notice, setNotice] as const;
 }
 
-function Workspace({ project }: { project: Project }) {
+function ProjectEditorScreen({ project }: { project: Project }) {
   const { t } = useTranslation();
   const [notice, setNotice] = useNotice();
 
-  /* ----- editor services: CodeMirror owns text; EditorWorkspace owns tabs, saves, LSP, lease, drafts ----- */
-  const docs = useEditorWorkspace(project, setNotice);
-  const { session, workspace, documents } = docs;
-  const commands = workspace.commands;
-  const { restored } = useWorkspaceSession(project.id, workspace);
-  useLibrarySync(project.id, workspace);
-  useEditorBuildDiagnostics(project.id, workspace.diagnostics);
+  /* ----- editor services: CodeMirror owns text; ProjectEditor owns tabs, saves, LSP, lease, drafts ----- */
+  const docs = useProjectEditor(project, setNotice);
+  const { session, projectEditor, documents } = docs;
+  const commands = projectEditor.commands;
+  const { restored } = useProjectSession(project.id, projectEditor);
+  useLibrarySync(project.id, projectEditor);
+  useEditorBuildDiagnostics(project.id, projectEditor.diagnostics);
   const recovery = useRecovery({
     projectId: project.id,
-    workspace,
+    projectEditor,
     drafts: docs.services.drafts,
     ready: restored && docs.lease.state !== LEASE_STATES.IDLE && docs.lease.state !== LEASE_STATES.ACQUIRING,
     ownGeneration: docs.lease.generation,
@@ -136,7 +136,7 @@ function Workspace({ project }: { project: Project }) {
   const openTableBuilder = () => builders.open(BUILDER_KIND.TABLE);
 
   /* ----- build / PDF / SyncTeX (features/build + features/viewer) ----- */
-  const buildUi = useBuildWorkspace({ project, session, saveAll, notify: setNotice });
+  const buildUi = useProjectBuild({ project, session, saveAll, notify: setNotice });
   const build = buildUi.build.requestBuild;
   const forwardSync = buildUi.sync.forwardSync;
 
@@ -197,7 +197,10 @@ function Workspace({ project }: { project: Project }) {
   /* ----- open files ----- */
   const openFile = (path: string) => void documents.open(path);
 
-  const requestClose = (path: string) => {
+  const requestClose = async (path: string) => {
+    if (session.close(path)) return;
+    // With automatic saving there is nothing to ask unless the save does not go through.
+    if (project.settings.autoSave) await documents.save(path, { quiet: true });
     if (!session.close(path)) setPendingClose(path);
   };
 
@@ -235,7 +238,7 @@ function Workspace({ project }: { project: Project }) {
         onSaveBuffers={saveBuffers}
       />
     ) : activity === ACTIVITIES.OUTLINE ? (
-      <OutlinePanel workspace={workspace} lspAvailable={lspUsable(texlabStatus(docs.lsp, project.trusted))} />
+      <OutlinePanel projectEditor={projectEditor} />
     ) : activity === ACTIVITIES.BIBLIOGRAPHY ? (
       <BibliographyPanel projectId={project.id} />
     ) : activity === ACTIVITIES.PROPOSALS ? (
@@ -268,9 +271,9 @@ function Workspace({ project }: { project: Project }) {
             sidebarOpen={sidebarOpen}
             rail={<ActivityRail sidebarOpen={sidebarOpen} onSelect={onSelectActivity} badges={{ [ACTIVITIES.PROPOSALS]: pendingProposals }} />}
             sidebar={sidebar}
-            editor={<EditorPane onRequestClose={requestClose} recoveryPending={recovery.pendingPaths} tools={editorTools} onForwardSync={forwardSync} />}
+            editor={<EditorPane onRequestClose={(path) => void requestClose(path)} recoveryPending={recovery.pendingPaths} tools={editorTools} onForwardSync={forwardSync} />}
             pdf={<PdfPane projectId={project.id} build={buildUi.build} sync={buildUi.sync} viewerRef={buildUi.viewerRef} />}
-            panel={<BottomPanel projectId={project.id} build={buildUi.build.build} dirtyPaths={buildUi.dirtyPaths} notify={setNotice} references={<ReferencesPanel workspace={workspace} />} />}
+            panel={<BottomPanel projectId={project.id} build={buildUi.build.build} dirtyPaths={buildUi.dirtyPaths} notify={setNotice} references={<ReferencesPanel projectEditor={projectEditor} />} />}
           />
           <ActivityStack />
           <DiagnosticCard projectId={project.id} rootTex={project.settings.rootTex ?? null} />

@@ -26,8 +26,8 @@ def settings(settings: Settings) -> Settings:
 
 
 @pytest.fixture
-def thesis(client: TestClient, workspace: Path) -> dict:
-    shutil.copytree(THESIS, workspace / "thesis")
+def thesis(client: TestClient, projects_root: Path) -> dict:
+    shutil.copytree(THESIS, projects_root / "thesis")
     r = client.post("/api/v1/projects", json={"rootRelativePath": "thesis"}, headers=CLI)
     assert r.status_code == 201, r.text
     project = r.json()
@@ -189,8 +189,8 @@ def test_disabled_when_texlab_not_configured(client, browser, thesis) -> None:
 
 
 @needs_texlab
-def test_allowlist_and_validation(client, browser, thesis, workspace) -> None:
-    (workspace / "thesis" / "evil.tex").symlink_to("/etc/hosts")
+def test_allowlist_and_validation(client, browser, thesis, projects_root) -> None:
+    (projects_root / "thesis" / "evil.tex").symlink_to("/etc/hosts")
     with client.websocket_connect(lsp_url(thesis), headers=dict(WEB)) as ws:
         lsp = Lsp(ws)
         for method in ("executeCommand", "workspace/executeCommand", "applyEdit", "formatting"):

@@ -49,17 +49,17 @@ export function PdfZoomControls({ scale, zoom, onZoom }: PdfZoomControlsProps) {
   const index = CYCLE.findIndex((c) => c.mode === mode);
   // From a free zoom the cycle restarts at "fit width".
   const next = CYCLE[index < 0 ? 0 : (index + 1) % CYCLE.length]!;
-  const current = mode ? t(`workspace.pdf.${CYCLE[index]!.key}`) : t('workspace.pdf.zoomFree');
+  const current = mode ? t(`editor.pdf.${CYCLE[index]!.key}`) : t('editor.pdf.zoomFree');
 
   return (
-    <div role="toolbar" aria-label={t('workspace.pdf.zoom')} className="pdf-zoom absolute right-4 bottom-4 z-20 flex items-center border border-border bg-background p-1 text-[13px] whitespace-nowrap shadow-[0_4px_12px_rgb(0_0_0/0.08),0_1px_2px_rgb(0_0_0/0.06)]">
+    <div role="toolbar" aria-label={t('editor.pdf.zoom')} className="pdf-zoom absolute right-4 bottom-4 z-20 flex items-center border border-border bg-background p-1 text-[13px] whitespace-nowrap shadow-[0_4px_12px_rgb(0_0_0/0.08),0_1px_2px_rgb(0_0_0/0.06)]">
       <div className="pdf-zoom-reveal grid">
         <div className="flex min-w-0 items-center gap-1 overflow-hidden">
           <Tooltip>
             <TooltipTrigger asChild>
               <button
                 type="button"
-                aria-label={`${t('workspace.pdf.fit')}: ${current}. ${t('workspace.pdf.cycleTo', { mode: t(`workspace.pdf.${next.key}`) })}`}
+                aria-label={`${t('editor.pdf.fit')}: ${current}. ${t('editor.pdf.cycleTo', { mode: t(`editor.pdf.${next.key}`) })}`}
                 onClick={() => onZoom(next.setting)}
                 className={cn(
                   'grid size-7 shrink-0 place-items-center outline-none focus-visible:ring-2 focus-visible:ring-ring/50 focus-visible:ring-inset',
@@ -74,21 +74,21 @@ export function PdfZoomControls({ scale, zoom, onZoom }: PdfZoomControlsProps) {
             </TooltipTrigger>
             <TooltipContent className="flex flex-col items-start gap-0.5">
               <span>{current}</span>
-              <span className="opacity-70">{t('workspace.pdf.cycleTo', { mode: t(`workspace.pdf.${next.key}`) })}</span>
+              <span className="opacity-70">{t('editor.pdf.cycleTo', { mode: t(`editor.pdf.${next.key}`) })}</span>
             </TooltipContent>
           </Tooltip>
           <span aria-hidden className="mx-0.5 h-4 w-px shrink-0 bg-border" />
-          <IconButton label={t('workspace.pdf.zoomOut')} shortcut={PDF_SHORTCUT_LABELS.zoomOut()} disabled={scale <= ZOOM.MIN + 1e-6} onClick={() => onZoom(stepZoom(scale, -1))} className={cn(BTN, 'size-7 shrink-0')}>
+          <IconButton label={t('editor.pdf.zoomOut')} shortcut={PDF_SHORTCUT_LABELS.zoomOut()} disabled={scale <= ZOOM.MIN + 1e-6} onClick={() => onZoom(stepZoom(scale, -1))} className={cn(BTN, 'size-7 shrink-0')}>
             <MinusIcon {...ICON} />
           </IconButton>
         </div>
       </div>
-      <span role="status" aria-label={t('workspace.pdf.zoomReadout', { percent })} className="w-14 shrink-0 text-center text-[12px] tabular-nums">
+      <span role="status" aria-label={t('editor.pdf.zoomReadout', { percent })} className="w-14 shrink-0 text-center text-[12px] tabular-nums">
         {percent} %
       </span>
       <div className="pdf-zoom-reveal grid">
         <div className="flex min-w-0 items-center overflow-hidden">
-          <IconButton label={t('workspace.pdf.zoomIn')} shortcut={PDF_SHORTCUT_LABELS.zoomIn()} disabled={scale >= ZOOM.MAX - 1e-6} onClick={() => onZoom(stepZoom(scale, 1))} className={cn(BTN, 'size-7 shrink-0')}>
+          <IconButton label={t('editor.pdf.zoomIn')} shortcut={PDF_SHORTCUT_LABELS.zoomIn()} disabled={scale >= ZOOM.MAX - 1e-6} onClick={() => onZoom(stepZoom(scale, 1))} className={cn(BTN, 'size-7 shrink-0')}>
             <PlusIcon {...ICON} />
           </IconButton>
         </div>

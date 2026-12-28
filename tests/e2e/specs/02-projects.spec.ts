@@ -66,7 +66,7 @@ async function openNewProjectDialog(page: Page): Promise<Locator> {
 }
 
 test.describe('create a project from the minimal template', () => {
-  test('New project dialog creates main.tex in a new folder and lands in the workspace', async ({ page }) => {
+  test('New project dialog creates main.tex in a new folder and lands in the editor', async ({ page }) => {
     const dirName = uniqueName('tpl');
     const dialog = await openNewProjectDialog(page);
     await dialog.getByLabel('Name').fill('Template paper');
@@ -141,7 +141,7 @@ test.describe('create a project from the minimal template', () => {
 });
 
 test.describe('open an existing folder from the mounted root', () => {
-  test('the picker registers the thesis fixture and the workspace shows main.tex, chapters/ and refs.bib', async ({ page }) => {
+  test('the picker registers the thesis fixture and the editor shows main.tex, chapters/ and refs.bib', async ({ page }) => {
     const name = uniqueName('thesis-open');
     copyFixture('thesis', name);
     const dialog = await openFolderPicker(page);
@@ -238,7 +238,7 @@ test.describe('the mounted root cannot be escaped', () => {
     }
   });
 
-  test('the picker never goes above the workspace root', async ({ page }) => {
+  test('the picker never goes above the projects root', async ({ page }) => {
     const name = uniqueName('nav');
     fs.mkdirSync(path.join(workspaceDir(), name, 'child'), { recursive: true });
     const dialog = await openFolderPicker(page);

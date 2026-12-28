@@ -148,3 +148,57 @@ real clients.
 Protocol-level coverage (SDK client, in memory and over a real stdio subprocess against a real
 API) lives in `apps/mcp/tests`; re-run the manual smoke (list tools, read a file, propose a patch,
 approve in the UI, apply) in each client before relying on it.
+
+## Academic research (pliego-research-mcp)
+
+A separate server ([ADR-0011](adr/ADR-0011-academic-research-mcp.md)). It is not bound to a project
+and reads no file; it asks the official APIs of IEEE Xplore, Scopus and Springer Nature.
+
+```text
+pliego-research-mcp [--allow-propose] [--base-url URL] [--label NAME]
+```
+
+### Providers and keys
+
+**Settings → Research** in the web UI: paste the API key of each provider and confirm that you may
+use it with an AI assistant. Nothing is asked of a provider without both. Changes apply at once.
+The key is stored in a private file on this machine and the browser cannot read it back.
+
+### Before enabling a provider
+
+Signing in through your institution in a browser does **not** authenticate these APIs: each needs
+its own key. Read its terms first:
+
+| Provider | Key | What to check |
+|---|---|---|
+| `ieee` | [developer.ieee.org](https://developer.ieee.org/) | Its terms bar using content as a source for an AI system without IEEE's prior written consent. Ask first. |
+| `scopus` | [dev.elsevier.com](https://dev.elsevier.com/) | Works from the institution's network, or with an institutional token that Elsevier issues. Use with AI is allowed only under the conditions of §2.4 of the API Service Agreement. |
+| `springer` | [dev.springernature.com](https://dev.springernature.com/) | Terms not reviewed for ADR-0011: the site was unavailable. |
+
+### Registration in Claude Code
+
+```bash
+claude mcp add pliego-research -- <venv>/bin/pliego-research-mcp --allow-propose
+```
+
+With the dev stack add `--base-url http://127.0.0.1:8000`.
+
+### Tools
+
+| Tool | Effect |
+|---|---|
+| `list_providers` | which providers are active, and why the others are not |
+| `search_works` | search by topic, title, author and years; one record per article |
+| `get_work` | the merged record of one article |
+| `verify_citation` | `confirmed`, `mismatch`, `not_found` or `unverifiable` |
+| `get_bibtex` | BibTeX with the library's conventions |
+| `check_library` | which DOIs are already in the library |
+| `propose_references` | `--allow-propose`: suggests articles, by id; you decide in Library → Proposals |
+| `list_proposals` | `--allow-propose`: what was suggested in this session and what you decided |
+
+Pliego must be running: the server reads the providers from its API.
+
+### Skills
+
+The [global research skills](../integrations/claude-code/README.md) use these tools when they are
+connected, and work with local files when they are not.

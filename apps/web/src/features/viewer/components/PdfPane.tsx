@@ -65,7 +65,7 @@ export function PdfPane({ projectId, build, sync, viewerRef }: PdfPaneProps) {
   );
 
   const empty = build.latestLoading ? (
-    <DeferredStatus label={t('workspace.pdf.loading')} />
+    <DeferredStatus label={t('editor.pdf.loading')} />
   ) : status.busy ? (
     <DeferredStatus label={t('build.pdf.building')} />
   ) : failed ? (
@@ -88,8 +88,8 @@ export function PdfPane({ projectId, build, sync, viewerRef }: PdfPaneProps) {
   ) : (
     <EmptyState
       illustration="pdf"
-      title={t('workspace.pdf.empty')}
-      description={t('workspace.pdf.emptyDescription')}
+      title={t('editor.pdf.empty')}
+      description={t('editor.pdf.emptyDescription')}
       actions={
         <>
           <Button size="sm" onClick={build.requestBuild} disabled={build.starting}>

@@ -42,6 +42,8 @@ from latexws_contracts import files as files_dto
 from latexws_contracts import git as git_dto
 from latexws_contracts import library as library_dto
 from latexws_contracts import proposals as proposals_dto
+from latexws_contracts import reference_proposals as refprop_dto
+from latexws_contracts import research as research_dto
 from latexws_contracts.errors import PROBLEM_CONTENT_TYPE
 from pydantic import BaseModel, TypeAdapter
 
@@ -349,14 +351,14 @@ class LatexwsClient:
         cursor: str | None = None,
         limit: int | None = None,
         status: str | None = None,
-        workspace: str | None = None,
+        space: str | None = None,
     ) -> api_dto.ProjectList:
-        """``status``: all|active|archived|trashed. ``workspace``: a workspace id, or ``"none"``
-        for projects that are in no workspace."""
+        """``status``: all|active|archived|trashed. ``space``: a space id, or ``"none"``
+        for projects that are in no space."""
         resp = self._request(
             "GET",
             "/projects",
-            params={"cursor": cursor, "limit": limit, "status": status, "workspace": workspace},
+            params={"cursor": cursor, "limit": limit, "status": status, "space": space},
         )
         return self._model(api_dto.ProjectList, resp)
 
@@ -378,17 +380,17 @@ class LatexwsClient:
         *,
         display_name: str | None = None,
         template: str | None = "minimal",
-        workspace_id: str | None = None,
+        space_id: str | None = None,
     ) -> api_dto.Project:
         """Create from a template in a new/empty directory (default) or, with
-        ``template=None``, register an existing directory. ``workspace_id`` puts the project in
-        that workspace atomically."""
+        ``template=None``, register an existing directory. ``space_id`` puts the project in
+        that space atomically."""
         body = api_dto.ProjectCreateRequest.model_validate(
             {
                 "rootRelativePath": root_relative_path,
                 "displayName": display_name,
                 "template": template,
-                "workspaceId": workspace_id,
+                "spaceId": space_id,
             }
         )
         resp = self._request("POST", "/projects", json=body.model_dump(by_alias=True))
@@ -413,16 +415,14 @@ class LatexwsClient:
         )
         return self._model(api_dto.Project, resp)
 
-    def set_projects_workspace(
-        self, project_ids: list[str], workspace_id: str | None
+    def set_projects_space(
+        self, project_ids: list[str], space_id: str | None
     ) -> list[api_dto.Project]:
-        """Move projects into a workspace (``None`` clears it); all or nothing."""
-        body = api_dto.ProjectBatchWorkspaceRequest.model_validate(
-            {"projectIds": project_ids, "workspaceId": workspace_id}
+        """Move projects into a space (``None`` clears it); all or nothing."""
+        body = api_dto.ProjectBatchSpaceRequest.model_validate(
+            {"projectIds": project_ids, "spaceId": space_id}
         )
-        resp = self._request(
-            "POST", "/projects/batch/workspace", json=body.model_dump(by_alias=True)
-        )
+        resp = self._request("POST", "/projects/batch/space", json=body.model_dump(by_alias=True))
         return self._model(api_dto.ProjectBatchResult, resp).items
 
     def set_projects_lifecycle(
@@ -900,6 +900,28 @@ class LatexwsClient:
         ids = ",".join(reference_ids) if reference_ids else None
         resp = self._request("GET", "/library/export", params={"projectId": project_id, "ids": ids})
         return resp.text
+
+    def propose_references(
+        self, items: list[refprop_dto.ReferenceProposalInput]
+    ) -> refprop_dto.ReferenceProposalResults:
+        """Suggest references for the library; a person accepts or rejects each one."""
+        body = refprop_dto.ReferenceProposalsRequest(items=items)
+        resp = self._request(
+            "POST", "/library/proposals", json=body.model_dump(mode="json", by_alias=True)
+        )
+        return self._model(refprop_dto.ReferenceProposalResults, resp)
+
+    def list_reference_proposals(
+        self, status: refprop_dto.ReferenceProposalStatus | None = None
+    ) -> refprop_dto.ReferenceProposalList:
+        """The tray (an ``mcp`` client sees only the proposals it made)."""
+        resp = self._request("GET", "/library/proposals", params={"status": status})
+        return self._model(refprop_dto.ReferenceProposalList, resp)
+
+    def get_research_credentials(self) -> research_dto.ResearchCredentials:
+        """The provider keys set in Settings (never log or return them)."""
+        resp = self._request("GET", "/research/credentials")
+        return self._model(research_dto.ResearchCredentials, resp)
 
     def get_library_file(self, project_id: str) -> library_dto.LibraryFileStatus:
         """State of the project's generated ``pliego.bib``."""

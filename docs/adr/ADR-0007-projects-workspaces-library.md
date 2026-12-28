@@ -2,6 +2,8 @@
 
 **Status:** accepted · **Date:** 2026-12-16 · **Scope:** `apps/api` (projects, workspaces, bibliography; migrations `0004`+), `packages/{contracts,api-client,python-client}`, `apps/web` (shell, projects, workspaces, library, editor bibliography), `apps/cli`, `apps/mcp`, `apps/worker` (build snapshot)
 
+**Superseded in part by:** [ADR-0008](ADR-0008-vocabulary.md) — the group of projects is now called a **space** (`/spaces`, `spaceId`, tables `space`/`space_project`); read "workspace" below as "space".
+
 **Supersedes in part:** the many-to-many workspace membership introduced by migration `0003_workspaces` (CHANGELOG "Redesign phase 1"). Clarifies the word "workspace" used in [ADR-0001](ADR-0001-foundation.md) §5 and [ADR-0002](ADR-0002-frontend.md).
 
 ## Context
@@ -116,7 +118,8 @@ Decisions taken while building the web UI beyond what §3 states:
   completion use the server search instead (one page of 30).
 - **Panel sections.** The reference panel has two tabs. *Proyecto* lists only the project's own
   `.bib` entries (entries with `source: "library"`, or of a file listed as `library` in `files[]`,
-  are kept apart, and `pliego.bib` is never offered as a target for "Nueva entrada"). Key clashes
+  are kept apart). "Nueva entrada" no longer writes to a project `.bib`: it registers the entry in
+  the library ([ADR-0010](ADR-0010-library-first-references.md)). Key clashes
   are recomputed client-side over saved and unsaved buffers: duplicates among project files, and
   `library-conflict` for a project key also in `pliego.bib` (the server's warnings of both kinds are
   replaced by the recomputed ones). *Biblioteca* lists `GET /projects/{id}/references`.

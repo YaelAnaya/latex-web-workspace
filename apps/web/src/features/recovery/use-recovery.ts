@@ -1,5 +1,5 @@
 import { useEffect, useEffectEvent, useState, useSyncExternalStore } from 'react';
-import type { EditorWorkspace } from '@/features/editor/lib/editor-workspace';
+import type { ProjectEditor } from '@/features/editor/lib/project-editor';
 import type { Draft, DocumentSnapshot, Eol } from '@/lib/api-contract';
 import { deleteDraft, fetchDraft, listDrafts } from './api';
 import { fetchDocument } from '@/features/editor/api';
@@ -110,14 +110,14 @@ export interface CompareTarget {
 
 export function useRecovery(options: {
   projectId: string;
-  workspace: EditorWorkspace;
+  projectEditor: ProjectEditor;
   /** The draft persister: reports recovery-pending paths, supersedes/resumes after a decision. */
   drafts: DraftPersister;
   /** Only look once the session is restored and the lease outcome is known. */
   ready: boolean;
   ownGeneration: string | null;
 }) {
-  const { projectId, workspace, drafts: persister, ready, ownGeneration } = options;
+  const { projectId, projectEditor, drafts: persister, ready, ownGeneration } = options;
   const [drafts, setDrafts] = useState<RecoverableDraft[] | null>(null);
   const [dialogOpen, setDialogOpen] = useState(false);
   const [busy, setBusy] = useState<string | null>(null);
@@ -190,7 +190,7 @@ export function useRecovery(options: {
     try {
       const text = await draftText(draft);
       if (text === null) return false;
-      const { documents, session } = workspace;
+      const { documents, session } = projectEditor;
       const outcome = await documents.open(draft.path);
       if (outcome !== 'opened' && outcome !== 'activated') {
         return false;

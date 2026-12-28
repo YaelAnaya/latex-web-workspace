@@ -12,6 +12,8 @@ export const LIBRARY_ERRORS = {
   FILE_NOT_FOUND: 'LIBRARY_FILE_NOT_FOUND',
   FILE_UNREADABLE: 'LIBRARY_FILE_UNREADABLE',
   PROJECT_TRASHED: 'PROJECT_TRASHED',
+  ALREADY_REGISTERED: 'REFERENCE_ALREADY_REGISTERED',
+  PROPOSAL_DECIDED: 'REFERENCE_PROPOSAL_DECIDED',
 } as const;
 
 const MESSAGE_KEY = {
@@ -23,6 +25,8 @@ const MESSAGE_KEY = {
   [LIBRARY_ERRORS.FILE_NOT_FOUND]: 'views.library.errors.fileNotFound',
   [LIBRARY_ERRORS.FILE_UNREADABLE]: 'views.library.errors.fileUnreadable',
   [LIBRARY_ERRORS.PROJECT_TRASHED]: 'views.library.errors.projectTrashed',
+  [LIBRARY_ERRORS.ALREADY_REGISTERED]: 'views.library.errors.alreadyRegistered',
+  [LIBRARY_ERRORS.PROPOSAL_DECIDED]: 'views.library.errors.proposalDecided',
 } as const;
 
 export const errorCode = (error: unknown): string | null => (isApiError(error) ? error.code : null);

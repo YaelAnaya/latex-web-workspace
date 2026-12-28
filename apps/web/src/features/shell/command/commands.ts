@@ -26,14 +26,14 @@ export const VIEW_COMMANDS: ViewCommand[] = [
 ];
 
 export interface ActionCommand {
-  id: 'newProject' | 'newWorkspace';
+  id: 'newProject' | 'newSpace';
   icon: LucideIcon;
   keys: [string, string];
 }
 
 export const ACTION_COMMANDS: ActionCommand[] = [
   { id: 'newProject', icon: PlusIcon, keys: ['N', 'P'] },
-  { id: 'newWorkspace', icon: FolderPlusIcon, keys: ['N', 'E'] },
+  { id: 'newSpace', icon: FolderPlusIcon, keys: ['N', 'E'] },
 ];
 
 /** Runs a command; shared by the command menu and the global key sequences. */
@@ -44,12 +44,12 @@ export function useRunCommand() {
     if (view) return void navigate({ to: view.to });
     const store = useCommandStore.getState();
     if (id === 'newProject') return store.setNewProjectOpen(true);
-    if (id === 'newWorkspace') {
+    if (id === 'newSpace') {
       // The inline creation row lives in the sidebar of the root views; open it there.
       const shell = useShellStore.getState();
       if (shell.sidebarCollapsed) shell.toggleSidebar();
-      if (!/^\/(projects|library|archive|trash|config|workspaces)(\/|$)/.test(window.location.pathname) || /^\/projects\/[^/]+$/.test(window.location.pathname)) void navigate({ to: '/projects' });
-      store.setCreatingWorkspace(true);
+      if (!/^\/(projects|library|archive|trash|config|spaces)(\/|$)/.test(window.location.pathname) || /^\/projects\/[^/]+$/.test(window.location.pathname)) void navigate({ to: '/projects' });
+      store.setCreatingSpace(true);
     }
   };
 }

@@ -11,7 +11,7 @@ import fs from 'node:fs';
 import path from 'node:path';
 import type { Locator, Page } from '@playwright/test';
 import { copyFixture, getDocument, registerProject, startBuild, uniqueName, fixtureProject, waitForBuild, api } from '../support/api';
-import { editorText, expect, expectClean, expectDirty, mod, openFile, openWorkspace, placeCursor, saveActive, test, withEditorView } from '../support/fixtures';
+import { editorText, expect, expectClean, expectDirty, mod, openFile, openEditor, placeCursor, saveActive, test, withEditorView } from '../support/fixtures';
 
 const INTRO = 'chapters/intro.tex';
 /** Empty line between the first paragraph and \subsection{Motivación} in chapters/intro.tex. */
@@ -29,8 +29,19 @@ function mathField(dialog: Locator): Locator {
   return dialog.locator('math-field[aria-label="Formula"]');
 }
 
-function output(dialog: Locator, label: string): Locator {
-  return dialog.getByLabel(label, { exact: true });
+async function goTo(dialog: Locator, step: string): Promise<void> {
+  await dialog.getByRole('list', { name: 'Steps' }).getByRole('button', { name: step }).click();
+}
+
+const latexToggle = (dialog: Locator) => dialog.getByRole('button', { name: 'Formula LaTeX', exact: true });
+const latexSource = (dialog: Locator) => dialog.getByRole('textbox', { name: 'Formula LaTeX', exact: true });
+
+/** Reads the formula in the LaTeX view and goes back to the visual field. */
+async function expectLatex(dialog: Locator, expected: string | RegExp): Promise<void> {
+  await latexToggle(dialog).click();
+  await expect(latexSource(dialog)).toHaveValue(expected);
+  await latexToggle(dialog).click();
+  await expect(mathField(dialog)).toBeFocused();
 }
 
 async function placeOnBlankLine(page: Page): Promise<number> {
@@ -46,41 +57,42 @@ test.describe('equation builder (FR-13)', () => {
     });
     const fontResponses: { url: string; status: number }[] = [];
     page.on('response', (res) => {
-      if (res.url().includes('/mathlive/fonts/')) fontResponses.push({ url: res.url(), status: res.status() });
+      if (/\/KaTeX_[^/]*\.woff2/.test(res.url())) fontResponses.push({ url: res.url(), status: res.status() });
     });
     const { project } = await fixtureProject('thesis', { trusted: true });
-    await openWorkspace(page, project.id);
+    await openEditor(page, project.id);
     await openFile(page, INTRO);
     const original = await editorText(page);
     const at = await placeOnBlankLine(page);
 
     // Lazy: nothing from MathLive was fetched until the dialog opens.
-    expect(mathliveRequests, 'MathLive must not load with the workspace').toEqual([]);
+    expect(mathliveRequests, 'MathLive must not load with the editor').toEqual([]);
 
     const dialog = await openBuilder(page, 'Equation…');
+    await goTo(dialog, 'Formula');
     await expect(mathField(dialog)).toBeVisible();
     expect(mathliveRequests.length).toBeGreaterThan(0);
     // The math-field custom element is upgraded (it has a shadow root with the editable surface).
     await expect.poll(() => mathField(dialog).evaluate((el) => !!el.shadowRoot)).toBe(true);
+    await expect(mathField(dialog)).toBeFocused();
 
-    // Palette: Fraction button inserts \frac{#0}{#?}; the numerator is the first slot.
+    // Symbols: Fraction inserts \frac{#0}{#?}; the numerator is the first slot.
     await dialog.getByRole('button', { name: 'Fraction', exact: true }).click();
-    await expect(output(dialog, 'Code to be inserted')).toContainText('\\frac');
 
     // Keyboard: type the numerator, move to the denominator, type it.
     await page.keyboard.type('a');
     await page.keyboard.press('ArrowDown');
     await page.keyboard.type('b');
-    await expect(output(dialog, 'Code to be inserted')).toContainText('\\frac{a}{b}');
-    await expect(dialog.getByLabel('Formula LaTeX (advanced)')).toHaveValue('\\frac{a}{b}');
+    await expectLatex(dialog, '\\frac{a}{b}');
 
-    // Math fonts come from our own origin (/mathlive/fonts), never a CDN, and load successfully.
-    await expect.poll(() => fontResponses.length, { message: 'MathLive fonts requested from /mathlive/fonts' }).toBeGreaterThan(0);
-    expect(fontResponses.filter((r) => r.status >= 400)).toEqual([]);
+    // Math fonts come from our own origin, never a CDN, and load successfully.
+    await expect.poll(() => fontResponses.length, { message: 'math fonts requested' }).toBeGreaterThan(0);
+    const { origin } = new URL(page.url());
+    expect(fontResponses.filter((r) => r.status >= 400 || !r.url.startsWith(origin))).toEqual([]);
 
-    // Display mode.
-    await dialog.getByRole('radio', { name: 'Display \\[ … \\]' }).check();
-    await expect(output(dialog, 'Code to be inserted')).toHaveText('\\[\n  \\frac{a}{b}\n\\]');
+    // On a blank line the proposed placement is already "Display".
+    await goTo(dialog, 'Placement');
+    await expect(dialog.getByRole('radio', { name: 'Display' })).toBeChecked();
 
     await dialog.getByRole('button', { name: 'Insert', exact: true }).click();
     await expect(dialog).toBeHidden();
@@ -98,60 +110,87 @@ test.describe('equation builder (FR-13)', () => {
 
   test('pure keyboard fraction (typing "/") and a 2x2 matrix from the palette', async ({ page }) => {
     const { project } = await fixtureProject('thesis', { trusted: true });
-    await openWorkspace(page, project.id);
+    await openEditor(page, project.id);
     await openFile(page, INTRO);
     await placeOnBlankLine(page);
 
     const dialog = await openBuilder(page, 'Equation…');
+    await goTo(dialog, 'Formula');
     const field = mathField(dialog);
-    await expect(field).toBeVisible();
-    // Opening the dialog puts the caret in the formula field.
-    await expect(field).toBeFocused();
-    // A real click (MathLive tracks the pointer between down and up, so hold it like a person does).
-    await dialog.getByLabel('Formula LaTeX (advanced)').focus();
-    await field.click({ delay: 80 });
+    // The step puts the caret in the formula field.
     await expect(field).toBeFocused();
     await page.keyboard.type('x/y');
-    await expect(output(dialog, 'Code to be inserted')).toContainText('\\frac{x}{y}');
+    await expectLatex(dialog, '\\frac{x}{y}');
 
-    // Clear and build a matrix; unfilled placeholders block the insert.
-    await dialog.getByLabel('Formula LaTeX (advanced)').fill('');
-    await dialog.getByRole('tab', { name: 'Matrices' }).click();
-    await dialog.getByRole('button', { name: '2×2 matrix with parentheses', exact: true }).click();
-    await expect(dialog.getByText('There are empty placeholders')).toBeVisible();
+    // Start over from the matrix template; unfilled holes block the insert.
+    await goTo(dialog, 'Template');
+    await dialog.getByRole('button', { name: '2×2 matrix', exact: true }).click();
+    await expect(dialog.getByRole('button', { name: 'Undo' })).toBeVisible();
+    await expect(field).toBeFocused();
+    await goTo(dialog, 'Placement');
     await expect(dialog.getByRole('button', { name: 'Insert', exact: true })).toBeDisabled();
 
+    // Undo brings the replaced formula back into the visual field.
+    await dialog.getByRole('button', { name: 'Undo' }).click();
+    await goTo(dialog, 'Formula');
+    await expectLatex(dialog, '\\frac{x}{y}');
+    await latexToggle(dialog).click();
+    await latexSource(dialog).fill('');
+    await latexToggle(dialog).click();
+    await expect(field).toBeFocused();
+    await dialog.getByRole('button', { name: '2×2 matrix with parentheses', exact: true }).click();
+    await expect(dialog.getByText('Fill in the empty boxes to insert')).toBeVisible();
     for (const cell of ['1', '2', '3', '4']) {
       await page.keyboard.type(cell);
       await page.keyboard.press('Tab');
     }
-    const code = output(dialog, 'Code to be inserted');
-    await expect(code).toContainText('\\begin{pmatrix}');
-    await expect(code).toContainText('1 & 2');
-    await expect(code).toContainText('3 & 4');
-    await expect(dialog.getByText('There are empty placeholders')).toBeHidden();
+    await expect(dialog.getByText('Fill in the empty boxes to insert')).toBeHidden();
+    await latexToggle(dialog).click();
+    await expect(latexSource(dialog)).toHaveValue(/\\begin\{pmatrix\}\s*1 & 2\s*\\\\\s*3 & 4/);
+    await goTo(dialog, 'Placement');
     await expect(dialog.getByRole('button', { name: 'Insert', exact: true })).toBeEnabled();
+  });
+
+  test('the dialog keeps its size and its primary button in place through every step', async ({ page }) => {
+    const { project } = await fixtureProject('thesis', { trusted: true });
+    await openEditor(page, project.id);
+    await openFile(page, INTRO);
+    await placeOnBlankLine(page);
+    for (const [item, steps] of [['Equation…', ['Formula', 'Placement']], ['Table…', ['Content', 'Style']]] as const) {
+      const dialog = await openBuilder(page, item);
+      const primary = dialog.getByRole('button', { name: /^(Next|Insert)$/ });
+      // The opening zoom has to finish before measuring.
+      await dialog.evaluate((el) => Promise.all(el.getAnimations().map((animation) => animation.finished)));
+      const before = [await dialog.boundingBox(), await primary.boundingBox()];
+      for (const step of steps) {
+        await goTo(dialog, step);
+        expect([await dialog.boundingBox(), await primary.boundingBox()], `${item} ${step}`).toEqual(before);
+      }
+      await dialog.getByRole('button', { name: 'Close' }).click();
+      await expect(dialog).toBeHidden();
+    }
   });
 
   test('Cancel leaves the document untouched (no dirty state)', async ({ page }) => {
     const { project } = await fixtureProject('thesis', { trusted: true });
-    await openWorkspace(page, project.id);
+    await openEditor(page, project.id);
     await openFile(page, INTRO);
     const original = await editorText(page);
     await placeOnBlankLine(page);
 
     // Untouched dialog: Cancel closes immediately.
     let dialog = await openBuilder(page, 'Equation…');
-    await expect(mathField(dialog)).toBeVisible();
     await dialog.getByRole('button', { name: 'Cancel', exact: true }).click();
     await expect(dialog).toBeHidden();
     expect(await editorText(page)).toBe(original);
     await expectClean(page, INTRO);
 
-    // Edited dialog: Cancel asks to discard; discarding still leaves the file untouched.
+    // Edited dialog: closing asks to discard; discarding still leaves the file untouched.
     dialog = await openBuilder(page, 'Equation…');
-    await dialog.getByLabel('Formula LaTeX (advanced)').fill('x^2');
-    await dialog.getByRole('button', { name: 'Cancel', exact: true }).click();
+    await goTo(dialog, 'Formula');
+    await expect(mathField(dialog)).toBeFocused();
+    await page.keyboard.type('x');
+    await dialog.getByRole('button', { name: 'Close' }).click();
     await page.getByRole('alertdialog', { name: 'Discard changes?' }).getByRole('button', { name: 'Discard' }).click();
     await expect(dialog).toBeHidden();
     expect(await editorText(page)).toBe(original);
@@ -160,12 +199,12 @@ test.describe('equation builder (FR-13)', () => {
 
   test('dead keys and IME composition (Spanish Mac keyboard) reach the formula; the stock virtual keyboard never opens', async ({ page }) => {
     const { project } = await fixtureProject('thesis', { trusted: true });
-    await openWorkspace(page, project.id);
+    await openEditor(page, project.id);
     await openFile(page, INTRO);
     await placeOnBlankLine(page);
     const dialog = await openBuilder(page, 'Equation…');
     const field = mathField(dialog);
-    const advanced = dialog.getByLabel('Formula LaTeX (advanced)');
+    await goTo(dialog, 'Formula');
     await expect(field).toBeFocused();
     const cdp = await page.context().newCDPSession(page);
 
@@ -177,20 +216,24 @@ test.describe('equation builder (FR-13)', () => {
     await cdp.send('Input.insertText', { text: 'á' });
     await cdp.send('Input.dispatchKeyEvent', { type: 'keyUp', key: 'a', code: 'KeyA', windowsVirtualKeyCode: 65 });
     await page.keyboard.type('=2');
-    await expect(advanced).toHaveValue('á=2');
+    await expectLatex(dialog, 'á=2');
+    await page.keyboard.press('End');
 
     // A composition abandoned with Escape leaves nothing behind and typing continues normally.
     await cdp.send('Input.imeSetComposition', { text: 'ˆ', selectionStart: 1, selectionEnd: 1 });
     await cdp.send('Input.imeSetComposition', { text: '', selectionStart: 0, selectionEnd: 0 });
     await page.keyboard.insertText('ñ');
     await page.keyboard.type('+1');
-    await expect(advanced).toHaveValue('á=2ñ+1');
+    await expectLatex(dialog, 'á=2ñ+1');
 
-    // Back and forth between the advanced source and the visual field.
-    await advanced.fill('\\alpha');
-    await field.click({ delay: 80 });
+    // Back and forth between the LaTeX view and the visual field.
+    await latexToggle(dialog).click();
+    await latexSource(dialog).fill('\\alpha');
+    await latexToggle(dialog).click();
+    await expect(field).toBeFocused();
+    await page.keyboard.press('End');
     await page.keyboard.type('+x');
-    await expect(advanced).toHaveValue('\\alpha+x');
+    await expectLatex(dialog, '\\alpha+x');
 
     // The palette replaces MathLive's keyboard (which would mount outside the dialog's focus trap).
     expect(await page.evaluate(() => (window as { mathVirtualKeyboard?: { visible: boolean } }).mathVirtualKeyboard?.visible ?? false)).toBe(false);
@@ -212,20 +255,21 @@ test.describe('table builder (FR-15)', () => {
   ];
 
   async function fillGrid(dialog: Locator): Promise<void> {
-    await dialog.getByLabel('Columns', { exact: true }).fill('4');
-    await expect(dialog.getByRole('grid', { name: 'Table cells' }).getByRole('row')).toHaveCount(3);
+    await dialog.getByRole('button', { name: '3 rows × 4 columns' }).click();
+    await expect(dialog.getByRole('grid', { name: 'Table cells' }).getByRole('rowheader')).toHaveCount(3);
     await expect(dialog.getByLabel('Row 1, column 4', { exact: true })).toBeVisible();
     for (const [r, row] of CELLS.entries()) {
       for (const [c, text] of row.entries()) {
         await dialog.getByLabel(`Row ${r + 1}, column ${c + 1}`, { exact: true }).fill(text);
       }
     }
+    await goTo(dialog, 'Style');
     await expect(dialog.getByRole('switch', { name: 'Header row' })).toBeChecked();
   }
 
   test('3x4 table with special characters: escaped code, one undo, redo, save, and it compiles', async ({ page }) => {
     const { project } = await fixtureProject('thesis', { trusted: true });
-    await openWorkspace(page, project.id);
+    await openEditor(page, project.id);
     await openFile(page, 'main.tex');
     const original = await editorText(page);
     await placeCursor(page, '\\section{Conclusiones}');
@@ -234,9 +278,10 @@ test.describe('table builder (FR-15)', () => {
     const dialog = await openBuilder(page, 'Table…');
     await fillGrid(dialog);
     // booktabs is loaded by the fixture preamble: no package warning.
-    await expect(dialog.getByText('A package is missing from the preamble')).toBeHidden();
+    await expect(dialog.getByText('Missing package: booktabs')).toBeHidden();
 
-    const code = output(dialog, 'Generated code');
+    await dialog.getByText('Code', { exact: true }).click();
+    const code = dialog.locator('pre');
     for (const line of EXPECTED_ROWS) await expect(code).toContainText(line);
     await expect(code).toContainText('\\toprule');
     await expect(code).toContainText('\\midrule');
@@ -283,25 +328,27 @@ test.describe('table builder (FR-15)', () => {
     const mainPath = path.join(dir, 'main.tex');
     fs.writeFileSync(mainPath, fs.readFileSync(mainPath, 'utf8').replace('\\usepackage{booktabs}\n', ''));
     const project = await registerProject(name, { trusted: true, settings: { autoBuild: false } });
-    await openWorkspace(page, project.id);
+    await openEditor(page, project.id);
     await openFile(page, 'main.tex');
     const original = await editorText(page);
     await placeCursor(page, '\\section{Conclusiones}');
 
     const dialog = await openBuilder(page, 'Table…');
+    await goTo(dialog, 'Style');
     // Without booktabs the builder starts with \hline borders and no warning.
-    await expect(dialog.getByText('A package is missing from the preamble')).toBeHidden();
-    await dialog.getByRole('radio', { name: 'Professional (booktabs)' }).check();
-    await expect(dialog.getByText('A package is missing from the preamble')).toBeVisible();
-    await expect(dialog.getByText('\\usepackage{booktabs}', { exact: true })).toBeVisible();
+    await expect(dialog.getByText('Missing package: booktabs')).toBeHidden();
+    await dialog.getByText('Booktabs', { exact: true }).click();
+    await expect(dialog.getByText('Missing package: booktabs')).toBeVisible();
+    await expect(dialog.getByRole('button', { name: 'Copy \\usepackage{booktabs}' })).toBeVisible();
 
     // Back to a border that needs no package: the warning goes away.
-    await dialog.getByRole('radio', { name: 'No borders' }).check();
-    await expect(dialog.getByText('A package is missing from the preamble')).toBeHidden();
+    await dialog.getByText('None', { exact: true }).click();
+    await expect(dialog.getByText('Missing package: booktabs')).toBeHidden();
 
-    // Edit something, Cancel + Discard: buffer and file are untouched.
+    // Edit something, close + Discard: buffer and file are untouched.
+    await goTo(dialog, 'Content');
     await dialog.getByLabel('Row 1, column 1', { exact: true }).fill('x');
-    await dialog.getByRole('button', { name: 'Cancel', exact: true }).click();
+    await dialog.getByRole('button', { name: 'Close' }).click();
     await page.getByRole('alertdialog', { name: 'Discard changes?' }).getByRole('button', { name: 'Discard' }).click();
     await expect(dialog).toBeHidden();
     expect(await editorText(page)).toBe(original);
@@ -311,13 +358,14 @@ test.describe('table builder (FR-15)', () => {
 
   test('in a file without \\documentclass the builder says the preamble cannot be checked', async ({ page }) => {
     const { project } = await fixtureProject('thesis', { trusted: true });
-    await openWorkspace(page, project.id);
+    await openEditor(page, project.id);
     await openFile(page, INTRO);
     await placeOnBlankLine(page);
     const dialog = await openBuilder(page, 'Table…');
-    await dialog.getByRole('radio', { name: 'Professional (booktabs)' }).check();
+    await goTo(dialog, 'Style');
+    await dialog.getByText('Booktabs', { exact: true }).click();
     await expect(dialog.getByText('The preamble could not be checked')).toBeVisible();
-    await dialog.getByRole('button', { name: 'Cancel', exact: true }).click();
+    await dialog.getByRole('button', { name: 'Close' }).click();
     await page.getByRole('alertdialog', { name: 'Discard changes?' }).getByRole('button', { name: 'Discard' }).click();
     await expect(dialog).toBeHidden();
   });

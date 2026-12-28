@@ -5,7 +5,7 @@ import { toast } from '@/components/app/toast/toast-store';
 import { formatAuthors, plainText } from '@/features/bibliography/lib/format';
 import type { ServerIndex } from '@/features/bibliography/lib/merge';
 import { EVENT_TYPES, useProjectEvents } from '@/features/editor-shell/lib/events';
-import type { EditorWorkspace } from '@/features/editor/lib/editor-workspace';
+import type { ProjectEditor } from '@/features/editor/lib/project-editor';
 import type { Reference } from '@/lib/api-contract';
 import { queryKeys } from '@/lib/query-keys';
 import { invalidateLibrary, searchReferences, setReferenceUsage } from './api';
@@ -25,7 +25,7 @@ const TEX_FILE = /\.tex$/i;
  * - Completion inside `\cite{…}` also offers library references the project does not know yet;
  *   picking one uses it in the project.
  */
-export function useLibrarySync(projectId: string, workspace: EditorWorkspace): void {
+export function useLibrarySync(projectId: string, projectEditor: ProjectEditor): void {
   const { t } = useTranslation();
   const queryClient = useQueryClient();
   const errorMessage = useLibraryErrorMessage();
@@ -50,7 +50,7 @@ export function useLibrarySync(projectId: string, workspace: EditorWorkspace): v
   const hooks = useRef<LibraryCompletionHooks | null>(null);
   useEffect(() => {
     hooks.current = {
-      section: t('workspace.bibliography.library.completionSection'),
+      section: t('editor.bibliography.library.completionSection'),
       search: async (prefix, signal) => {
         // Keys TexLab already offers: the project's .bib files and pliego.bib (the references in use).
         const index = queryClient.getQueryData<ServerIndex>(keys.bibliography());
@@ -69,12 +69,12 @@ export function useLibrarySync(projectId: string, workspace: EditorWorkspace): v
       use: (item) => {
         setReferenceUsage(projectId, item.id, true)
           .then(() => invalidateLibrary(queryClient, [projectId]))
-          .catch((error: unknown) => toast({ tone: 'error', title: t('workspace.bibliography.library.status.failed', { message: errorMessage(error) }) }));
+          .catch((error: unknown) => toast({ tone: 'error', title: t('editor.bibliography.library.status.failed', { message: errorMessage(error) }) }));
       },
     };
   });
   useEffect(() => {
-    workspace.setExtraCompletion(libraryCompletionSource(() => hooks.current));
-    return () => workspace.setExtraCompletion(null);
-  }, [workspace]);
+    projectEditor.setExtraCompletion(libraryCompletionSource(() => hooks.current));
+    return () => projectEditor.setExtraCompletion(null);
+  }, [projectEditor]);
 }

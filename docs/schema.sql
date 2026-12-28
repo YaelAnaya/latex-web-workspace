@@ -1,4 +1,4 @@
--- SQLite reference DDL at Alembic head (0005_library); tests/test_api_migrations.py
+-- SQLite reference DDL at Alembic head (0007_reference_proposals); tests/test_api_migrations.py
 -- checks the migrated sqlite_master against this file. No credentials are stored (ADR-0006).
 PRAGMA foreign_keys = ON;
 CREATE TABLE project (
@@ -132,20 +132,20 @@ CREATE TABLE audit_event (
 );
 CREATE INDEX idx_audit_project ON audit_event(project_id, created_at DESC);
 CREATE INDEX idx_proposal_pending ON patch_proposal(project_id, status, expires_at);
-CREATE TABLE workspace (
+CREATE TABLE space (
   id TEXT PRIMARY KEY NOT NULL,
   name TEXT NOT NULL CHECK (length(trim(name)) BETWEEN 1 AND 80),
   created_at TEXT NOT NULL,
   updated_at TEXT NOT NULL
 );
-CREATE UNIQUE INDEX idx_workspace_name ON workspace(name COLLATE NOCASE);
-CREATE TABLE workspace_project (
-  workspace_id TEXT NOT NULL REFERENCES workspace(id) ON DELETE CASCADE,
+CREATE UNIQUE INDEX idx_space_name ON space(name COLLATE NOCASE);
+CREATE TABLE space_project (
+  space_id TEXT NOT NULL REFERENCES space(id) ON DELETE CASCADE,
   project_id TEXT NOT NULL REFERENCES project(id) ON DELETE CASCADE,
   added_at TEXT NOT NULL,
-  PRIMARY KEY (workspace_id, project_id)
+  PRIMARY KEY (space_id, project_id)
 );
-CREATE UNIQUE INDEX idx_workspace_project_project ON workspace_project(project_id);
+CREATE UNIQUE INDEX idx_space_project_project ON space_project(project_id);
 CREATE TABLE project_lifecycle (
   project_id TEXT PRIMARY KEY REFERENCES project(id) ON DELETE CASCADE,
   archived_at TEXT,
@@ -172,6 +172,29 @@ CREATE TABLE project_reference (
   PRIMARY KEY (project_id, reference_id)
 );
 CREATE INDEX idx_project_reference_reference ON project_reference(reference_id);
+CREATE TABLE reference_proposal (
+  id TEXT PRIMARY KEY NOT NULL,
+  identity TEXT NOT NULL,
+  bibtex TEXT NOT NULL,
+  citekey TEXT NOT NULL,
+  entry_type TEXT NOT NULL,
+  fields TEXT NOT NULL CHECK (json_valid(fields)),
+  doi TEXT,
+  title TEXT,
+  author TEXT,
+  year TEXT,
+  sources TEXT NOT NULL CHECK (json_valid(sources)),
+  source_url TEXT,
+  note TEXT,
+  client_key TEXT NOT NULL,
+  client_label TEXT,
+  status TEXT NOT NULL CHECK (status IN ('pending','accepted','rejected')),
+  created_at TEXT NOT NULL,
+  decided_at TEXT,
+  reference_id TEXT REFERENCES reference(id) ON DELETE SET NULL
+);
+CREATE UNIQUE INDEX idx_reference_proposal_pending ON reference_proposal(identity) WHERE status = 'pending';
+CREATE INDEX idx_reference_proposal_status ON reference_proposal(status, created_at DESC);
 CREATE TABLE project_library_file (
   project_id TEXT PRIMARY KEY NOT NULL REFERENCES project(id) ON DELETE CASCADE,
   path TEXT NOT NULL DEFAULT 'pliego.bib',

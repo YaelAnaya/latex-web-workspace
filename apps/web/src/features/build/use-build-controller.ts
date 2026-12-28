@@ -208,11 +208,17 @@ export function useBuildController({ project, dirtyPaths, saveAll }: BuildContro
     );
   };
 
+  /** Unsaved buffers: ask what to do, or just save them when the project saves automatically. */
+  const saveFirst = () => {
+    if (project.settings.autoSave) void saveAllAndBuild();
+    else setDialog(BUILD_DIALOGS.SAVE_FIRST);
+  };
+
   const requestBuild = () => {
     if (startBuild.isPending) return;
     if (!project.trusted) return setDialog(BUILD_DIALOGS.TRUST);
     if (!project.settings.rootTex) return setDialog(BUILD_DIALOGS.ROOT);
-    if (dirtyPaths.length > 0) return setDialog(BUILD_DIALOGS.SAVE_FIRST);
+    if (dirtyPaths.length > 0) return saveFirst();
     start({ savedOnly: false });
   };
 

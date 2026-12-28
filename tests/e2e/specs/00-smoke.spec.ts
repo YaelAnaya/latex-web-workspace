@@ -1,10 +1,10 @@
-/** Harness smoke: stack up, fixture project registered via API, workspace + editor reachable. */
+/** Harness smoke: stack up, fixture project registered via API, editor reachable. */
 import { fixtureProject, startBuild, waitForBuild } from '../support/api';
-import { editorCursor, editorText, expect, openFile, openWorkspace, placeCursor, statusBar, test } from '../support/fixtures';
+import { editorCursor, editorText, expect, openFile, openEditor, placeCursor, statusBar, test } from '../support/fixtures';
 
-test('workspace opens a fixture file in the editor', async ({ page }) => {
+test('the editor opens a fixture file', async ({ page }) => {
   const { project } = await fixtureProject('thesis');
-  await openWorkspace(page, project.id);
+  await openEditor(page, project.id);
   await openFile(page, 'chapters/intro.tex');
   await expect.poll(() => editorText(page)).toContain('\\section{Introducción}');
   await placeCursor(page, 'Motivación');

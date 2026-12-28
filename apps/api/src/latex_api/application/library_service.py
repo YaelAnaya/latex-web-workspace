@@ -388,6 +388,10 @@ class LibraryService:
             )
         return changed
 
+    def parse_entry(self, bibtex: str) -> ReferenceData:
+        """Exactly one valid entry (422 otherwise), as ``create`` would read it."""
+        return self._single(bibtex)
+
     # -- helpers -------------------------------------------------------------------------------
 
     def _regenerate(self, ctx: CallContext, project_ids: Sequence[str]) -> None:

@@ -33,7 +33,7 @@ export interface paths {
         };
         /**
          * Get Doctor
-         * @description Diagnostics: database, directories, workspace mount, worker and toolchain (no secrets).
+         * @description Diagnostics: database, directories, projects root, worker and toolchain (no secrets).
          */
         get: operations["getDoctor"];
         put?: never;
@@ -75,8 +75,8 @@ export interface paths {
          * List Projects
          * @description Registered projects. ``status=active`` excludes archived and trashed projects.
          *
-         *     ``workspace=<id>`` lists one workspace's members (404 ``WORKSPACE_NOT_FOUND`` if unknown);
-         *     ``workspace=none`` lists the projects that are in no workspace.
+         *     ``space=<id>`` lists one space's members (404 ``SPACE_NOT_FOUND`` if unknown);
+         *     ``space=none`` lists the projects that are in no space.
          */
         get: operations["listProjects"];
         put?: never;
@@ -91,7 +91,7 @@ export interface paths {
         patch?: never;
         trace?: never;
     };
-    "/api/v1/projects/batch/workspace": {
+    "/api/v1/projects/batch/space": {
         parameters: {
             query?: never;
             header?: never;
@@ -101,12 +101,12 @@ export interface paths {
         get?: never;
         put?: never;
         /**
-         * Set Projects Workspace
-         * @description Move every listed project into a workspace (replacing its current one), or clear their
-         *     workspace with ``workspaceId: null``. One unit of work: an unknown project
-         *     (404 ``PROJECT_NOT_FOUND``) or workspace (404 ``WORKSPACE_NOT_FOUND``) changes nothing.
+         * Set Projects Space
+         * @description Move every listed project into a space (replacing its current one), or clear their
+         *     space with ``spaceId: null``. One unit of work: an unknown project
+         *     (404 ``PROJECT_NOT_FOUND``) or space (404 ``SPACE_NOT_FOUND``) changes nothing.
          */
-        post: operations["setProjectsWorkspace"];
+        post: operations["setProjectsSpace"];
         delete?: never;
         options?: never;
         head?: never;
@@ -958,7 +958,7 @@ export interface paths {
         patch?: never;
         trace?: never;
     };
-    "/api/v1/workspaces": {
+    "/api/v1/spaces": {
         parameters: {
             query?: never;
             header?: never;
@@ -966,42 +966,42 @@ export interface paths {
             cookie?: never;
         };
         /**
-         * List Workspaces
-         * @description Every workspace, sorted by name (case-insensitive).
+         * List Spaces
+         * @description Every space, sorted by name (case-insensitive).
          */
-        get: operations["listWorkspaces"];
+        get: operations["listSpaces"];
         put?: never;
-        /** Create Workspace */
-        post: operations["createWorkspace"];
+        /** Create Space */
+        post: operations["createSpace"];
         delete?: never;
         options?: never;
         head?: never;
         patch?: never;
         trace?: never;
     };
-    "/api/v1/workspaces/{workspaceId}": {
+    "/api/v1/spaces/{spaceId}": {
         parameters: {
             query?: never;
             header?: never;
             path?: never;
             cookie?: never;
         };
-        /** Get Workspace */
-        get: operations["getWorkspace"];
+        /** Get Space */
+        get: operations["getSpace"];
         put?: never;
         post?: never;
         /**
-         * Delete Workspace
+         * Delete Space
          * @description Delete the group only; its projects stay registered and on disk.
          */
-        delete: operations["deleteWorkspace"];
+        delete: operations["deleteSpace"];
         options?: never;
         head?: never;
-        /** Rename Workspace */
-        patch: operations["renameWorkspace"];
+        /** Rename Space */
+        patch: operations["renameSpace"];
         trace?: never;
     };
-    "/api/v1/workspaces/{workspaceId}/projects/{projectId}": {
+    "/api/v1/spaces/{spaceId}/projects/{projectId}": {
         parameters: {
             query?: never;
             header?: never;
@@ -1011,15 +1011,15 @@ export interface paths {
         get?: never;
         /**
          * Add Project
-         * @description Moves the project into this workspace (replacing its current one). Idempotent.
+         * @description Moves the project into this space (replacing its current one). Idempotent.
          */
-        put: operations["addProjectToWorkspace"];
+        put: operations["addProjectToSpace"];
         post?: never;
         /**
          * Remove Project
-         * @description Clears the project's workspace only if it is this one. Idempotent: otherwise a no-op.
+         * @description Clears the project's space only if it is this one. Idempotent: otherwise a no-op.
          */
-        delete: operations["removeProjectFromWorkspace"];
+        delete: operations["removeProjectFromSpace"];
         options?: never;
         head?: never;
         patch?: never;
@@ -1258,6 +1258,131 @@ export interface paths {
          *     it; drop usages the file no longer lists), then regenerate it.
          */
         post: operations["adoptLibraryFileEdits"];
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
+    "/api/v1/library/proposals": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        /**
+         * List Reference Proposals
+         * @description References suggested by agents. An agent sees only its own.
+         */
+        get: operations["listReferenceProposals"];
+        put?: never;
+        /**
+         * Propose References
+         * @description Suggest references. The library does not change until a person accepts each one.
+         */
+        post: operations["proposeReferences"];
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
+    "/api/v1/library/proposals/{proposalId}/accept": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        get?: never;
+        put?: never;
+        /**
+         * Accept Reference Proposal
+         * @description Human only: create the reference in the library, under a free key.
+         */
+        post: operations["acceptReferenceProposal"];
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
+    "/api/v1/library/proposals/{proposalId}/reject": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        get?: never;
+        put?: never;
+        /**
+         * Reject Reference Proposal
+         * @description Human only: dismiss it. The same article is not suggested again.
+         */
+        post: operations["rejectReferenceProposal"];
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
+    "/api/v1/research/providers": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        /**
+         * List Research Providers
+         * @description Which providers are enabled and have a key. Never the keys.
+         */
+        get: operations["listResearchProviders"];
+        put?: never;
+        post?: never;
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
+    "/api/v1/research/providers/{provider}": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        get?: never;
+        /**
+         * Update Research Provider
+         * @description Human only. Enabling needs a key (422 ``RESEARCH_KEY_REQUIRED``).
+         */
+        put: operations["updateResearchProvider"];
+        post?: never;
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
+    "/api/v1/research/credentials": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        /**
+         * Get Research Credentials
+         * @description For ``pliego-research-mcp`` on this machine; refused to the web UI. The keys of a provider
+         *     that is off are not included.
+         */
+        get: operations["getResearchCredentials"];
+        put?: never;
+        post?: never;
         delete?: never;
         options?: never;
         head?: never;
@@ -2382,10 +2507,10 @@ export interface components {
              */
             trashedAt?: string | null;
             /**
-             * Workspaceid
-             * @description The workspace it belongs to (at most one); null for none
+             * Spaceid
+             * @description The space it belongs to (at most one); null for none
              */
-            workspaceId?: string | null;
+            spaceId?: string | null;
         };
         /** ProjectArchiveRequest */
         ProjectArchiveRequest: {
@@ -2419,18 +2544,18 @@ export interface components {
              */
             items: components["schemas"]["Project"][];
         };
-        /** ProjectBatchWorkspaceRequest */
-        ProjectBatchWorkspaceRequest: {
+        /** ProjectBatchSpaceRequest */
+        ProjectBatchSpaceRequest: {
             /**
              * Projectids
              * @description Unique project ids (1 to 500)
              */
             projectIds: string[];
             /**
-             * Workspaceid
-             * @description Workspace to move every listed project into (replacing its current one); null clears their workspace. Required: send null explicitly.
+             * Spaceid
+             * @description Space to move every listed project into (replacing its current one); null clears their space. Required: send null explicitly.
              */
-            workspaceId: string | null;
+            spaceId: string | null;
         };
         /** ProjectCreateRequest */
         ProjectCreateRequest: {
@@ -2444,10 +2569,10 @@ export interface components {
              */
             template?: "minimal" | null;
             /**
-             * Workspaceid
-             * @description Put the new project in this workspace, in the same unit of work as its creation (an unknown workspace means the project is not created: 404 WORKSPACE_NOT_FOUND)
+             * Spaceid
+             * @description Put the new project in this space, in the same unit of work as its creation (an unknown space means the project is not created: 404 SPACE_NOT_FOUND)
              */
-            workspaceId?: string | null;
+            spaceId?: string | null;
         };
         /** ProjectList */
         ProjectList: {
@@ -2840,6 +2965,177 @@ export interface components {
             /** Nextcursor */
             nextCursor?: string | null;
         };
+        /** ReferenceProposal */
+        ReferenceProposal: {
+            /** Id */
+            id: string;
+            /** Citekey */
+            citekey: string;
+            /** Entrytype */
+            entryType: string;
+            /** Doi */
+            doi?: string | null;
+            /** Title */
+            title?: string | null;
+            /** Author */
+            author?: string | null;
+            /** Year */
+            year?: string | null;
+            /** Bibtex */
+            bibtex: string;
+            /** Sources */
+            sources: string[];
+            /** Sourceurl */
+            sourceUrl?: string | null;
+            /** Note */
+            note?: string | null;
+            /** Clientlabel */
+            clientLabel?: string | null;
+            /**
+             * Status
+             * @enum {string}
+             */
+            status: "pending" | "accepted" | "rejected";
+            /**
+             * Createdat
+             * Format: date-time
+             */
+            createdAt: string;
+            /** Decidedat */
+            decidedAt?: string | null;
+            /**
+             * Referenceid
+             * @description The library reference an accepted proposal created
+             */
+            referenceId?: string | null;
+        };
+        /** ReferenceProposalInput */
+        ReferenceProposalInput: {
+            /**
+             * Bibtex
+             * @description Exactly one BibTeX entry
+             */
+            bibtex: string;
+            /**
+             * Sources
+             * @description Where the metadata comes from, e.g. `scopus`
+             */
+            sources: string[];
+            /**
+             * Sourceurl
+             * @description The article's page
+             */
+            sourceUrl?: string | null;
+            /**
+             * Note
+             * @description Why the agent suggests it
+             */
+            note?: string | null;
+        };
+        /** ReferenceProposalList */
+        ReferenceProposalList: {
+            /**
+             * Items
+             * @description Newest first
+             */
+            items: components["schemas"]["ReferenceProposal"][];
+        };
+        /** ReferenceProposalResult */
+        ReferenceProposalResult: {
+            /**
+             * Outcome
+             * @description `proposed`: waiting for a person; `already_pending`: the article is waiting already; `in_library`: it is registered (`referenceId`); `rejected_before`: a person said no
+             * @enum {string}
+             */
+            outcome: "proposed" | "already_pending" | "in_library" | "rejected_before";
+            /** Citekey */
+            citekey: string;
+            /** Doi */
+            doi?: string | null;
+            /** Title */
+            title?: string | null;
+            /** Proposalid */
+            proposalId?: string | null;
+            /** Referenceid */
+            referenceId?: string | null;
+        };
+        /** ReferenceProposalResults */
+        ReferenceProposalResults: {
+            /**
+             * Items
+             * @description In request order
+             */
+            items: components["schemas"]["ReferenceProposalResult"][];
+        };
+        /** ReferenceProposalsRequest */
+        ReferenceProposalsRequest: {
+            /** Items */
+            items: components["schemas"]["ReferenceProposalInput"][];
+        };
+        /** ResearchCredential */
+        ResearchCredential: {
+            /**
+             * Provider
+             * @enum {string}
+             */
+            provider: "ieee" | "scopus" | "springer";
+            /** Enabled */
+            enabled: boolean;
+            /** Haskey */
+            hasKey: boolean;
+            /**
+             * Apikey
+             * @description Only when enabled
+             */
+            apiKey?: string | null;
+            /** Institutiontoken */
+            institutionToken?: string | null;
+        };
+        /** ResearchCredentials */
+        ResearchCredentials: {
+            /** Items */
+            items: components["schemas"]["ResearchCredential"][];
+        };
+        /** ResearchProvider */
+        ResearchProvider: {
+            /**
+             * Provider
+             * @enum {string}
+             */
+            provider: "ieee" | "scopus" | "springer";
+            /**
+             * Enabled
+             * @description A person stated that they may use this provider with an AI assistant
+             */
+            enabled: boolean;
+            /** Haskey */
+            hasKey: boolean;
+            /**
+             * Hasinstitutiontoken
+             * @description Scopus only
+             */
+            hasInstitutionToken: boolean;
+        };
+        /** ResearchProviderList */
+        ResearchProviderList: {
+            /** Items */
+            items: components["schemas"]["ResearchProvider"][];
+        };
+        /** ResearchProviderUpdate */
+        ResearchProviderUpdate: {
+            /** Enabled */
+            enabled: boolean;
+            /**
+             * Apikey
+             * @description Omitted: unchanged; `null`: removed
+             */
+            apiKey?: string | null;
+            /**
+             * Institutiontoken
+             * @description Scopus only. Omitted: unchanged; `null`: removed
+             */
+            institutionToken?: string | null;
+        };
         /** SessionState */
         SessionState: {
             /** Activepath */
@@ -2885,6 +3181,43 @@ export interface components {
             viewer?: {
                 [key: string]: unknown;
             };
+        };
+        /** Space */
+        Space: {
+            /** Id */
+            id: string;
+            /** Name */
+            name: string;
+            /**
+             * Createdat
+             * Format: date-time
+             */
+            createdAt: string;
+            /**
+             * Updatedat
+             * Format: date-time
+             */
+            updatedAt: string;
+            /**
+             * Projectcount
+             * @description Active member projects (not archived, not trashed)
+             */
+            projectCount: number;
+        };
+        /** SpaceCreateRequest */
+        SpaceCreateRequest: {
+            /** Name */
+            name: string;
+        };
+        /** SpaceList */
+        SpaceList: {
+            /** Items */
+            items: components["schemas"]["Space"][];
+        };
+        /** SpaceUpdateRequest */
+        SpaceUpdateRequest: {
+            /** Name */
+            name: string;
         };
         /** SyncBox */
         SyncBox: {
@@ -2950,43 +3283,6 @@ export interface components {
             heartbeatAgeSeconds?: number | null;
             /** Workerversion */
             workerVersion?: string | null;
-        };
-        /** Workspace */
-        Workspace: {
-            /** Id */
-            id: string;
-            /** Name */
-            name: string;
-            /**
-             * Createdat
-             * Format: date-time
-             */
-            createdAt: string;
-            /**
-             * Updatedat
-             * Format: date-time
-             */
-            updatedAt: string;
-            /**
-             * Projectcount
-             * @description Active member projects (not archived, not trashed)
-             */
-            projectCount: number;
-        };
-        /** WorkspaceCreateRequest */
-        WorkspaceCreateRequest: {
-            /** Name */
-            name: string;
-        };
-        /** WorkspaceList */
-        WorkspaceList: {
-            /** Items */
-            items: components["schemas"]["Workspace"][];
-        };
-        /** WorkspaceUpdateRequest */
-        WorkspaceUpdateRequest: {
-            /** Name */
-            name: string;
         };
         /**
          * FieldError
@@ -3183,8 +3479,8 @@ export interface operations {
                 cursor?: string | null;
                 limit?: number;
                 status?: "all" | "active" | "archived" | "trashed";
-                /** @description Only members of this workspace (id), or `none` for projects that are in no workspace. Omit for all projects. */
-                workspace?: string | null;
+                /** @description Only members of this space (id), or `none` for projects that are in no space. Omit for all projects. */
+                space?: string | null;
             };
             header?: never;
             path?: never;
@@ -3299,7 +3595,7 @@ export interface operations {
             };
         };
     };
-    setProjectsWorkspace: {
+    setProjectsSpace: {
         parameters: {
             query?: never;
             header?: never;
@@ -3308,7 +3604,7 @@ export interface operations {
         };
         requestBody: {
             content: {
-                "application/json": components["schemas"]["ProjectBatchWorkspaceRequest"];
+                "application/json": components["schemas"]["ProjectBatchSpaceRequest"];
             };
         };
         responses: {
@@ -6794,7 +7090,7 @@ export interface operations {
             };
         };
     };
-    listWorkspaces: {
+    listSpaces: {
         parameters: {
             query?: never;
             header?: never;
@@ -6809,7 +7105,7 @@ export interface operations {
                     [name: string]: unknown;
                 };
                 content: {
-                    "application/json": components["schemas"]["WorkspaceList"];
+                    "application/json": components["schemas"]["SpaceList"];
                 };
             };
             /** @description Forbidden */
@@ -6823,7 +7119,7 @@ export interface operations {
             };
         };
     };
-    createWorkspace: {
+    createSpace: {
         parameters: {
             query?: never;
             header?: never;
@@ -6832,7 +7128,7 @@ export interface operations {
         };
         requestBody: {
             content: {
-                "application/json": components["schemas"]["WorkspaceCreateRequest"];
+                "application/json": components["schemas"]["SpaceCreateRequest"];
             };
         };
         responses: {
@@ -6842,7 +7138,7 @@ export interface operations {
                     [name: string]: unknown;
                 };
                 content: {
-                    "application/json": components["schemas"]["Workspace"];
+                    "application/json": components["schemas"]["Space"];
                 };
             };
             /** @description Forbidden */
@@ -6883,12 +7179,12 @@ export interface operations {
             };
         };
     };
-    getWorkspace: {
+    getSpace: {
         parameters: {
             query?: never;
             header?: never;
             path: {
-                workspaceId: string;
+                spaceId: string;
             };
             cookie?: never;
         };
@@ -6900,7 +7196,7 @@ export interface operations {
                     [name: string]: unknown;
                 };
                 content: {
-                    "application/json": components["schemas"]["Workspace"];
+                    "application/json": components["schemas"]["Space"];
                 };
             };
             /** @description Forbidden */
@@ -6932,12 +7228,12 @@ export interface operations {
             };
         };
     };
-    deleteWorkspace: {
+    deleteSpace: {
         parameters: {
             query?: never;
             header?: never;
             path: {
-                workspaceId: string;
+                spaceId: string;
             };
             cookie?: never;
         };
@@ -6988,18 +7284,18 @@ export interface operations {
             };
         };
     };
-    renameWorkspace: {
+    renameSpace: {
         parameters: {
             query?: never;
             header?: never;
             path: {
-                workspaceId: string;
+                spaceId: string;
             };
             cookie?: never;
         };
         requestBody: {
             content: {
-                "application/json": components["schemas"]["WorkspaceUpdateRequest"];
+                "application/json": components["schemas"]["SpaceUpdateRequest"];
             };
         };
         responses: {
@@ -7009,7 +7305,7 @@ export interface operations {
                     [name: string]: unknown;
                 };
                 content: {
-                    "application/json": components["schemas"]["Workspace"];
+                    "application/json": components["schemas"]["Space"];
                 };
             };
             /** @description Forbidden */
@@ -7059,12 +7355,12 @@ export interface operations {
             };
         };
     };
-    addProjectToWorkspace: {
+    addProjectToSpace: {
         parameters: {
             query?: never;
             header?: never;
             path: {
-                workspaceId: string;
+                spaceId: string;
                 projectId: string;
             };
             cookie?: never;
@@ -7077,7 +7373,7 @@ export interface operations {
                     [name: string]: unknown;
                 };
                 content: {
-                    "application/json": components["schemas"]["Workspace"];
+                    "application/json": components["schemas"]["Space"];
                 };
             };
             /** @description Forbidden */
@@ -7118,12 +7414,12 @@ export interface operations {
             };
         };
     };
-    removeProjectFromWorkspace: {
+    removeProjectFromSpace: {
         parameters: {
             query?: never;
             header?: never;
             path: {
-                workspaceId: string;
+                spaceId: string;
                 projectId: string;
             };
             cookie?: never;
@@ -7136,7 +7432,7 @@ export interface operations {
                     [name: string]: unknown;
                 };
                 content: {
-                    "application/json": components["schemas"]["Workspace"];
+                    "application/json": components["schemas"]["Space"];
                 };
             };
             /** @description Forbidden */
@@ -8081,6 +8377,388 @@ export interface operations {
             };
             /** @description Invalid input */
             422: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/problem+json": components["schemas"]["ProblemDetails"];
+                };
+            };
+            /** @description Service unavailable */
+            503: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/problem+json": components["schemas"]["ProblemDetails"];
+                };
+            };
+        };
+    };
+    listReferenceProposals: {
+        parameters: {
+            query?: {
+                /** @description All when omitted */
+                status?: ("pending" | "accepted" | "rejected") | null;
+            };
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        requestBody?: never;
+        responses: {
+            /** @description Successful Response */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ReferenceProposalList"];
+                };
+            };
+            /** @description Cross-origin request refused */
+            403: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/problem+json": components["schemas"]["ProblemDetails"];
+                };
+            };
+            /** @description Invalid input */
+            422: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/problem+json": components["schemas"]["ProblemDetails"];
+                };
+            };
+        };
+    };
+    proposeReferences: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        requestBody: {
+            content: {
+                "application/json": components["schemas"]["ReferenceProposalsRequest"];
+            };
+        };
+        responses: {
+            /** @description Successful Response */
+            201: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ReferenceProposalResults"];
+                };
+            };
+            /** @description Cross-origin request refused */
+            403: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/problem+json": components["schemas"]["ProblemDetails"];
+                };
+            };
+            /** @description Payload too large */
+            413: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/problem+json": components["schemas"]["ProblemDetails"];
+                };
+            };
+            /** @description Content-Type must be application/json */
+            415: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/problem+json": components["schemas"]["ProblemDetails"];
+                };
+            };
+            /** @description Invalid input */
+            422: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/problem+json": components["schemas"]["ProblemDetails"];
+                };
+            };
+            /** @description Too many requests */
+            429: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/problem+json": components["schemas"]["ProblemDetails"];
+                };
+            };
+        };
+    };
+    acceptReferenceProposal: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path: {
+                proposalId: string;
+            };
+            cookie?: never;
+        };
+        requestBody?: never;
+        responses: {
+            /** @description Successful Response */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ReferenceProposal"];
+                };
+            };
+            /** @description Forbidden */
+            403: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/problem+json": components["schemas"]["ProblemDetails"];
+                };
+            };
+            /** @description Not found */
+            404: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/problem+json": components["schemas"]["ProblemDetails"];
+                };
+            };
+            /** @description Conflict */
+            409: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/problem+json": components["schemas"]["ProblemDetails"];
+                };
+            };
+            /** @description Content-Type must be application/json */
+            415: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/problem+json": components["schemas"]["ProblemDetails"];
+                };
+            };
+            /** @description Invalid input */
+            422: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/problem+json": components["schemas"]["ProblemDetails"];
+                };
+            };
+        };
+    };
+    rejectReferenceProposal: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path: {
+                proposalId: string;
+            };
+            cookie?: never;
+        };
+        requestBody?: never;
+        responses: {
+            /** @description Successful Response */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ReferenceProposal"];
+                };
+            };
+            /** @description Forbidden */
+            403: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/problem+json": components["schemas"]["ProblemDetails"];
+                };
+            };
+            /** @description Not found */
+            404: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/problem+json": components["schemas"]["ProblemDetails"];
+                };
+            };
+            /** @description Conflict */
+            409: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/problem+json": components["schemas"]["ProblemDetails"];
+                };
+            };
+            /** @description Content-Type must be application/json */
+            415: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/problem+json": components["schemas"]["ProblemDetails"];
+                };
+            };
+            /** @description Invalid input */
+            422: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/problem+json": components["schemas"]["ProblemDetails"];
+                };
+            };
+        };
+    };
+    listResearchProviders: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        requestBody?: never;
+        responses: {
+            /** @description Successful Response */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ResearchProviderList"];
+                };
+            };
+            /** @description Cross-origin request refused */
+            403: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/problem+json": components["schemas"]["ProblemDetails"];
+                };
+            };
+            /** @description Service unavailable */
+            503: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/problem+json": components["schemas"]["ProblemDetails"];
+                };
+            };
+        };
+    };
+    updateResearchProvider: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path: {
+                provider: "ieee" | "scopus" | "springer";
+            };
+            cookie?: never;
+        };
+        requestBody: {
+            content: {
+                "application/json": components["schemas"]["ResearchProviderUpdate"];
+            };
+        };
+        responses: {
+            /** @description Successful Response */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ResearchProvider"];
+                };
+            };
+            /** @description Forbidden */
+            403: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/problem+json": components["schemas"]["ProblemDetails"];
+                };
+            };
+            /** @description Content-Type must be application/json */
+            415: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/problem+json": components["schemas"]["ProblemDetails"];
+                };
+            };
+            /** @description Invalid input */
+            422: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/problem+json": components["schemas"]["ProblemDetails"];
+                };
+            };
+            /** @description Service unavailable */
+            503: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/problem+json": components["schemas"]["ProblemDetails"];
+                };
+            };
+        };
+    };
+    getResearchCredentials: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        requestBody?: never;
+        responses: {
+            /** @description Successful Response */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ResearchCredentials"];
+                };
+            };
+            /** @description Forbidden */
+            403: {
                 headers: {
                     [name: string]: unknown;
                 };

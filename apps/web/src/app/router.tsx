@@ -8,6 +8,7 @@ import {
   redirect,
   type RouterHistory,
 } from '@tanstack/react-router';
+import { isConfigSection, type ConfigSectionId } from '@/features/config/lib/sections';
 import { projectQueryOptions } from '@/features/projects/api';
 import { AppShell } from '@/features/shell/AppShell';
 import { NotFound, RootErrorBoundary, RootLayout } from '@/routes/root';
@@ -54,15 +55,17 @@ export const projectsRoute = createRoute({
   component: ProjectsPage,
 });
 
-export const workspaceViewRoute = createRoute({
+export const spaceViewRoute = createRoute({
   getParentRoute: () => shellRoute,
-  path: '/workspaces/$workspaceId',
-  component: lazyRouteComponent(() => import('@/routes/workspace-view'), 'WorkspaceViewPage'),
+  path: '/spaces/$spaceId',
+  component: lazyRouteComponent(() => import('@/routes/space-view'), 'SpaceViewPage'),
 });
 
 export const libraryRoute = createRoute({
   getParentRoute: () => shellRoute,
   path: '/library',
+  // `?add=` (a URL or DOI) opens the import dialog on that link: the bookmarklet's entry point (ADR-0009).
+  validateSearch: (search: Record<string, unknown>): { add?: string } => (typeof search.add === 'string' && search.add.trim() && search.add.length <= 2000 ? { add: search.add } : {}),
   component: lazyRouteComponent(() => import('@/routes/library'), 'LibraryPage'),
 });
 
@@ -81,6 +84,8 @@ export const trashRoute = createRoute({
 export const configRoute = createRoute({
   getParentRoute: () => shellRoute,
   path: '/config',
+  /** `?s=` is the open section; anything unknown falls back to the first one. */
+  validateSearch: (search: Record<string, unknown>): { s?: ConfigSectionId } => (isConfigSection(search.s) ? { s: search.s } : {}),
   component: lazyRouteComponent(() => import('@/routes/config'), 'ConfigPage'),
 });
 
@@ -113,7 +118,7 @@ export const editorRoute = createRoute({
 export const routeTree = rootRoute.addChildren([
   indexRoute,
   appRoute.addChildren([
-    shellRoute.addChildren([projectsRoute, workspaceViewRoute, libraryRoute, archiveRoute, trashRoute, configRoute, projectSettingsRoute]),
+    shellRoute.addChildren([projectsRoute, spaceViewRoute, libraryRoute, archiveRoute, trashRoute, configRoute, projectSettingsRoute]),
     editorRoute,
     settingsRedirectRoute,
   ]),

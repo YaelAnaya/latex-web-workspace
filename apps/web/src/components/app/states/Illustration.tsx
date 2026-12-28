@@ -1,7 +1,7 @@
 import { cn } from '@/lib/utils';
 import './states.css';
 
-export type IllustrationKind = 'projects' | 'library' | 'pdf' | 'citations' | 'files' | 'outline' | 'history' | 'proposals' | 'archive' | 'trash' | 'workspace' | 'references';
+export type IllustrationKind = 'projects' | 'library' | 'pdf' | 'citations' | 'files' | 'outline' | 'history' | 'proposals' | 'archive' | 'trash' | 'space' | 'references';
 
 /**
  * Square line art for empty states: 1.5 stroke, currentColor, one accent stroke in the primary
@@ -23,7 +23,7 @@ export function Illustration({ kind, className }: { kind: IllustrationKind; clas
           <polyline points="64,66 74,76 92,58" className={accent} stroke="currentColor" />
         </>
       )}
-      {kind === 'workspace' && (
+      {kind === 'space' && (
         <>
           <path d="M30 40 L80 20 L130 40 L80 60 Z" />
           <path d="M30 60 L80 80 L130 60" className="text-foreground/40" stroke="currentColor" />

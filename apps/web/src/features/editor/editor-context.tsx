@@ -37,7 +37,7 @@ type RevealHandler = (location: EditorLocation, options: RevealOptions) => Promi
 
 let revealHandler: RevealHandler | null = null;
 
-/** The workspace installs the handler that opens the file (if needed) and selects the range. */
+/** The project editor installs the handler that opens the file (if needed) and selects the range. */
 export function registerRevealHandler(handler: RevealHandler): () => void {
   revealHandler = handler;
   return () => {
@@ -47,7 +47,7 @@ export function registerRevealHandler(handler: RevealHandler): () => void {
 
 /**
  * Opens `path` in a tab if needed, selects `range` and scrolls it into view.
- * Resolves `false` when no workspace is mounted or the file cannot be opened.
+ * Resolves `false` when no project editor is mounted or the file cannot be opened.
  */
 export function revealLocation(location: EditorLocation, options: RevealOptions = {}): Promise<boolean> {
   if (!revealHandler) return Promise.resolve(false);

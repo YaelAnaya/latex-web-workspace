@@ -59,9 +59,9 @@ export function installWorstCase() {
 
     if (path === '/api/v1/projects') {
       const status = url.searchParams.get('status') ?? 'all';
-      const wsId = url.searchParams.get('workspace');
+      const wsId = url.searchParams.get('space');
       const items = (await all()).filter((p) => {
-        if (wsId === 'none' ? !!p.workspaceId : wsId && p.workspaceId !== wsId) return false;
+        if (wsId === 'none' ? !!p.spaceId : wsId && p.spaceId !== wsId) return false;
         if (status === 'active') return !p.archivedAt && !p.trashedAt;
         if (status === 'archived') return !!p.archivedAt && !p.trashedAt;
         if (status === 'trashed') return !!p.trashedAt;
@@ -85,10 +85,10 @@ export function installWorstCase() {
       const index = list.findIndex((p) => p.id === diagnostics[1]);
       return json({ buildId: `wc-b-${dataset}`, items: index < 0 ? [] : data.diagnostics(index), stale: false });
     }
-    if (path === '/api/v1/workspaces') return json({ items: data.workspaces });
-    const workspace = /^\/api\/v1\/workspaces\/([^/]+)$/.exec(path);
-    if (workspace) {
-      const found = data.workspaces.find((w) => w.id === workspace[1]);
+    if (path === '/api/v1/spaces') return json({ items: data.spaces });
+    const space = /^\/api\/v1\/spaces\/([^/]+)$/.exec(path);
+    if (space) {
+      const found = data.spaces.find((w) => w.id === space[1]);
       if (found) return json(found);
     }
     if (path === '/api/v1/health') return json({ status: 'ok', version: data.version, ready: true });

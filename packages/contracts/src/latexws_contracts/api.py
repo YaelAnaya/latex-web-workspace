@@ -73,8 +73,8 @@ class Project(CamelModel):
     trashed_at: datetime | None = Field(
         default=None, description="In the trash (reversible); deleting only unregisters"
     )
-    workspace_id: str | None = Field(
-        default=None, description="The workspace it belongs to (at most one); null for none"
+    space_id: str | None = Field(
+        default=None, description="The space it belongs to (at most one); null for none"
     )
 
 
@@ -90,11 +90,11 @@ class ProjectCreateRequest(CamelRequest):
         default=None,
         description="Create from template in a new or empty directory; omit to register",
     )
-    workspace_id: str | None = Field(
+    space_id: str | None = Field(
         default=None,
         description=(
-            "Put the new project in this workspace, in the same unit of work as its creation "
-            "(an unknown workspace means the project is not created: 404 WORKSPACE_NOT_FOUND)"
+            "Put the new project in this space, in the same unit of work as its creation "
+            "(an unknown space means the project is not created: 404 SPACE_NOT_FOUND)"
         ),
     )
 
@@ -133,14 +133,14 @@ def _unique_ids(value: list[str]) -> list[str]:
     return value
 
 
-class ProjectBatchWorkspaceRequest(CamelRequest):
+class ProjectBatchSpaceRequest(CamelRequest):
     project_ids: list[str] = Field(
         min_length=1, max_length=BATCH_MAX, description="Unique project ids (1 to 500)"
     )
-    workspace_id: str | None = Field(
+    space_id: str | None = Field(
         description=(
-            "Workspace to move every listed project into (replacing its current one); "
-            "null clears their workspace. Required: send null explicitly."
+            "Space to move every listed project into (replacing its current one); "
+            "null clears their space. Required: send null explicitly."
         )
     )
 
@@ -161,12 +161,12 @@ class ProjectBatchResult(CamelModel):
     items: list[Project] = Field(description="The updated projects, in request order")
 
 
-# --- workspaces ------------------------------------------------------------------
+# --- spaces ------------------------------------------------------------------
 
-WORKSPACE_NAME_MAX = 80
+SPACE_NAME_MAX = 80
 
 
-class Workspace(CamelModel):
+class Space(CamelModel):
     id: str
     name: str
     created_at: datetime
@@ -176,13 +176,13 @@ class Workspace(CamelModel):
     )
 
 
-class WorkspaceList(CamelModel):
-    items: list[Workspace]
+class SpaceList(CamelModel):
+    items: list[Space]
 
 
-class WorkspaceCreateRequest(CamelRequest):
-    name: str = Field(min_length=1, max_length=WORKSPACE_NAME_MAX)
+class SpaceCreateRequest(CamelRequest):
+    name: str = Field(min_length=1, max_length=SPACE_NAME_MAX)
 
 
-class WorkspaceUpdateRequest(CamelRequest):
-    name: str = Field(min_length=1, max_length=WORKSPACE_NAME_MAX)
+class SpaceUpdateRequest(CamelRequest):
+    name: str = Field(min_length=1, max_length=SPACE_NAME_MAX)

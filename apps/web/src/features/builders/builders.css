@@ -1,0 +1,25 @@
+/* Scroll areas of the builder dialogs: the gutter is reserved, so a scrollbar never shifts the content. */
+.builder-scroll {
+  overflow: auto;
+  scrollbar-gutter: stable;
+  overscroll-behavior: contain;
+}
+
+/* The MathLive field blends into the dialog instead of drawing its own box. */
+.builder-formula math-field {
+  border: 0;
+  background: transparent;
+  color: var(--foreground);
+  outline: none;
+  --caret-color: var(--primary);
+  --selection-background-color: var(--editor-selection);
+  --selection-color: var(--foreground);
+  --placeholder-color: var(--primary);
+}
+.builder-formula math-field::part(content) {
+  justify-content: center;
+}
+.builder-formula math-field::part(menu-toggle),
+.builder-formula math-field::part(virtual-keyboard-toggle) {
+  display: none;
+}

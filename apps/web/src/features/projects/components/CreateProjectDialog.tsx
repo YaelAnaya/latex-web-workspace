@@ -17,7 +17,7 @@ import {
 import { Field, FieldDescription, FieldError, FieldGroup, FieldLabel } from '@/components/ui/field';
 import { Input } from '@/components/ui/input';
 import { Select, SelectContent, SelectItem, SelectTrigger, SelectValue } from '@/components/ui/select';
-import { useWorkspaces } from '@/features/workspaces/api';
+import { useSpaces } from '@/features/spaces/api';
 import { Spinner } from '@/components/ui/spinner';
 import type { Project } from '@/lib/api-contract';
 import { isValidRelativePath, slugify } from '@/lib/paths';
@@ -31,11 +31,11 @@ export interface CreateProjectDialogProps {
   onOpenChange?: (open: boolean) => void;
   /** Runs after creation and before navigating. */
   onCreated?: (project: Project) => unknown;
-  /** Preselected workspace (the open workspace page); the user can still change it. */
-  workspaceId?: string;
+  /** Preselected space (the open space page); the user can still change it. */
+  spaceId?: string;
 }
 
-export function CreateProjectDialog({ trigger, onCreated, workspaceId, open: controlledOpen, onOpenChange }: CreateProjectDialogProps = {}) {
+export function CreateProjectDialog({ trigger, onCreated, spaceId, open: controlledOpen, onOpenChange }: CreateProjectDialogProps = {}) {
   const { t } = useTranslation();
   const [localOpen, setLocalOpen] = useState(false);
   const open = controlledOpen ?? localOpen;
@@ -54,18 +54,18 @@ export function CreateProjectDialog({ trigger, onCreated, workspaceId, open: con
       )}
       <DialogContent>
         {/* Remount on open so the form starts clean (key-based reset). */}
-        {open && <CreateProjectForm onDone={() => setOpen(false)} onCreated={onCreated} initialWorkspaceId={workspaceId ?? null} />}
+        {open && <CreateProjectForm onDone={() => setOpen(false)} onCreated={onCreated} initialSpaceId={spaceId ?? null} />}
       </DialogContent>
     </Dialog>
   );
 }
 
-const NO_WORKSPACE = 'none';
+const NO_SPACE = 'none';
 
-function CreateProjectForm({ onDone, onCreated, initialWorkspaceId }: { onDone: () => void; onCreated?: CreateProjectDialogProps['onCreated']; initialWorkspaceId: string | null }) {
+function CreateProjectForm({ onDone, onCreated, initialSpaceId }: { onDone: () => void; onCreated?: CreateProjectDialogProps['onCreated']; initialSpaceId: string | null }) {
   const { t } = useTranslation();
-  const workspaces = useWorkspaces().data ?? [];
-  const [workspaceId, setWorkspaceId] = useState<string | null>(initialWorkspaceId);
+  const spaces = useSpaces().data ?? [];
+  const [spaceId, setSpaceId] = useState<string | null>(initialSpaceId);
   const navigate = useNavigate();
   const errorMessage = useErrorMessage();
   const create = useCreateProject();
@@ -82,8 +82,8 @@ function CreateProjectForm({ onDone, onCreated, initialWorkspaceId }: { onDone: 
     setSubmitted(true);
     if (!name.trim() || !isValidRelativePath(effectivePath)) return;
     create.mutate(
-      // Created and placed in its workspace in one request (ADR-0007).
-      { displayName: name.trim(), rootRelativePath: effectivePath.trim(), template: 'minimal', workspaceId },
+      // Created and placed in its space in one request (ADR-0007).
+      { displayName: name.trim(), rootRelativePath: effectivePath.trim(), template: 'minimal', spaceId },
       {
         onSuccess: async (project) => {
           try {
@@ -131,16 +131,16 @@ function CreateProjectForm({ onDone, onCreated, initialWorkspaceId }: { onDone: 
           <FieldDescription id="project-path-hint">{t('projects.create.pathHint')}</FieldDescription>
           {pathError && <FieldError>{pathError}</FieldError>}
         </Field>
-        {workspaces.length > 0 && (
+        {spaces.length > 0 && (
           <Field>
-            <FieldLabel htmlFor="project-workspace">{t('projects.create.workspace')}</FieldLabel>
-            <Select value={workspaceId ?? NO_WORKSPACE} onValueChange={(v) => setWorkspaceId(v === NO_WORKSPACE ? null : v)}>
-              <SelectTrigger id="project-workspace" className="w-full">
+            <FieldLabel htmlFor="project-space">{t('projects.create.space')}</FieldLabel>
+            <Select value={spaceId ?? NO_SPACE} onValueChange={(v) => setSpaceId(v === NO_SPACE ? null : v)}>
+              <SelectTrigger id="project-space" className="w-full">
                 <SelectValue />
               </SelectTrigger>
               <SelectContent>
-                <SelectItem value={NO_WORKSPACE}>{t('views.tabs.unfiled')}</SelectItem>
-                {workspaces.map((w) => (
+                <SelectItem value={NO_SPACE}>{t('views.tabs.unfiled')}</SelectItem>
+                {spaces.map((w) => (
                   <SelectItem key={w.id} value={w.id}>
                     {w.name}
                   </SelectItem>

@@ -1,13 +1,15 @@
-import { DownloadIcon, FileUpIcon, LibraryBigIcon } from 'lucide-react';
+import { getRouteApi } from '@tanstack/react-router';
+import { DownloadIcon, FileUpIcon, InboxIcon, LibraryBigIcon } from 'lucide-react';
 import { useState } from 'react';
 import { useTranslation } from 'react-i18next';
 import { DataTableFooter, type DataTableEmpty } from '@/components/app/DataTable';
 import { Toaster } from '@/components/app/toast/Toaster';
 import { Button } from '@/components/ui/button';
-import { useLibrary } from '@/features/library/api';
+import { useLibrary, useReferenceProposals } from '@/features/library/api';
 import { ConfirmDeleteReferences } from '@/features/library/components/ConfirmDeleteReferences';
 import { ImportDialog } from '@/features/library/components/ImportDialog';
 import { LibraryBulkActions, LibraryTable } from '@/features/library/components/LibraryTable';
+import { ProposalsPanel } from '@/features/library/components/ProposalsPanel';
 import { ReferenceInspector } from '@/features/library/components/ReferenceInspector';
 import { LIBRARY_SORT_KEYS, LIBRARY_TABS, useLibraryTableState, type LibraryTab } from '@/features/library/components/use-library-table';
 import { useExportReferences } from '@/features/library/use-reference-actions';
@@ -16,6 +18,8 @@ import { useQueryNotice } from '@/features/shell/use-query-notice';
 import { FilterInput, RefreshButton, SelectionBar, SortMenu, ViewHeader, ViewTabs } from '@/features/shell/ViewHeader';
 import type { Reference } from '@/lib/api-contract';
 
+const route = getRouteApi('/app/shell/library');
+
 /** /library: the shared reference bank (ADR-0007 §3) — table, import, export, inspector and "use in project". */
 export function LibraryPage() {
   const { t } = useTranslation();
@@ -23,6 +27,15 @@ export function LibraryPage() {
   const table = useLibraryTableState(library.data);
   const [inspected, setInspected] = useState<string | null>(null);
   const [importing, setImporting] = useState(false);
+  const [reviewing, setReviewing] = useState(false);
+  const pendingProposals = useReferenceProposals().data?.length ?? 0;
+  // `?add=` keeps the import dialog open on that link until it is closed (a reload resumes it).
+  const { add } = route.useSearch();
+  const navigate = route.useNavigate();
+  const closeImport = () => {
+    setImporting(false);
+    if (add !== undefined) void navigate({ search: {}, replace: true });
+  };
   const [toDelete, setToDelete] = useState<Reference[] | null>(null);
   const exportRefs = useExportReferences();
   const notice = useQueryNotice(library);
@@ -48,6 +61,13 @@ export function LibraryPage() {
         titleAddon={<QueryNoticeChip notice={notice} />}
         actions={
           <>
+            {(pendingProposals > 0 || reviewing) && (
+              <Button variant="outline" aria-pressed={reviewing} onClick={() => setReviewing(!reviewing)}>
+                <InboxIcon data-icon="inline-start" />
+                {t('views.library.proposals.title')}
+                <span className="text-muted-foreground tabular-nums">{pendingProposals}</span>
+              </Button>
+            )}
             <Button variant="outline" disabled={table.total === 0} onClick={() => exportRefs()} title={t('views.library.actions.exportAll')}>
               <DownloadIcon data-icon="inline-start" />
               {t('views.library.actions.export')}
@@ -79,16 +99,23 @@ export function LibraryPage() {
             selection={table.selection}
             onSelectionChange={table.setSelection}
             inspectedId={inspected}
-            onInspect={(r) => setInspected(r.id)}
+            onInspect={(r) => {
+              setReviewing(false);
+              setInspected(r.id);
+            }}
             onDelete={setToDelete}
             empty={empty}
           />
         </main>
-        {inspected && <ReferenceInspector key={inspected} referenceId={inspected} onClose={() => setInspected(null)} onDelete={setToDelete} />}
+        {reviewing ? (
+          <ProposalsPanel onClose={() => setReviewing(false)} />
+        ) : (
+          inspected && <ReferenceInspector key={inspected} referenceId={inspected} onClose={() => setInspected(null)} onDelete={setToDelete} />
+        )}
       </div>
       <DataTableFooter selected={table.selection.size} total={table.rows.length} pagination={table.pagination} />
       <QueryNoticeToast notice={notice} className="right-4 bottom-14" />
-      {importing && <ImportDialog onClose={() => setImporting(false)} />}
+      {(importing || add !== undefined) && <ImportDialog key={add ?? 'manual'} initialLink={add} onClose={closeImport} />}
       <ConfirmDeleteReferences
         references={toDelete}
         onClose={() => setToDelete(null)}

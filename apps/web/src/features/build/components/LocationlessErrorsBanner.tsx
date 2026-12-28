@@ -25,7 +25,7 @@ export function LocationlessErrorsBanner({ projectId }: { projectId: string }) {
       <CircleXIcon aria-hidden className="text-error" />
       <AlertDescription className="flex min-w-0 flex-wrap items-center gap-x-3 gap-y-1">
         <span className="min-w-0 truncate text-foreground" title={first.message}>
-          {t('workspace.diagnostics.locationless', { count: errors.length, title })}
+          {t('editor.diagnostics.locationless', { count: errors.length, title })}
         </span>
         <span className="shrink-0 text-[12px] text-muted-foreground">{problemSourceLabel('build', first.tool)}</span>
         <Button size="xs" variant="outline" onClick={() => showPanelTab(PANEL_TABS.PROBLEMS)}>

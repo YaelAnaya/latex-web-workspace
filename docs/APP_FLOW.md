@@ -4,12 +4,12 @@
 
 | Route | Screen | Entry/exit |
 |---|---|---|
-| `/projects` | Active projects (tabs: All, Recent, No workspace), new, open registered folder; the app opens here (no login) | Choose a folder of the projects root, not an arbitrary host path |
-| `/workspaces/$workspaceId` | Active projects of one workspace; add/move projects, create a project inside it, rename, delete | Deleting leaves its projects without a workspace |
-| `/library` | Global reference bank (tabs: All, In use, Unused): import (paste/upload → preview → all-or-nothing apply), export, inspector with BibTeX editing and delete, use in projects ([ADR-0007](adr/ADR-0007-projects-workspaces-library.md)) | Using, editing or deleting a reference regenerates the `pliego.bib` of the projects that use it |
+| `/projects` | Active projects (tabs: All, Recent, No space), new, open registered folder; the app opens here (no login) | Choose a folder of the projects root, not an arbitrary host path |
+| `/spaces/$spaceId` | Active projects of one space ([glossary](GLOSSARY.md)); add/move projects, create a project inside it, rename, delete | Deleting leaves its projects without a space |
+| `/library` (`?add=` opens the import on a link) | Global reference bank (tabs: All, In use, Unused): import (link/paste/upload → preview → all-or-nothing apply → optionally use the result in a project; a link is looked up by DOI and placed against the library so an article is registered once, [ADR-0009](adr/ADR-0009-reference-from-link.md)), export, inspector with BibTeX editing and delete, use in projects ([ADR-0007](adr/ADR-0007-projects-workspaces-library.md)) | Using, editing or deleting a reference regenerates the `pliego.bib` of the projects that use it |
 | `/archive`, `/trash` | Archived and trashed projects; restore, empty trash (unregisters, files stay) | — |
 | `/projects/$projectId` | Editor: explorer, editor and PDF | Save/compile/recover; switching project releases lease |
-| `/config` (`/settings` redirects) | Editor, appearance, build, toolchain, Agents (MCP) | Installation config and Agents (MCP) |
+| `/config` (`/settings` redirects; `?s=` opens a section) | Index of sections (Appearance, Editor, Sidebar, Git, Agents (MCP), About), one section at a time, settings search | Installation config and Agents (MCP) |
 | `/projects/$projectId/settings` | Root, engine, trust, auto build | Trust only by human, validation before executing |
 
 Tabs, PDF, builders, outline, Git and proposals are editor panels/dialogs, not independent routes. Recent and project selector have empty/loading/error states. Deep links contain ID, never absolute path. Save state in backend and UI; browser back/forward does not delete draft.
@@ -20,18 +20,18 @@ flowchart TD
   Projects --> Create[Create / open mounted folder]
   Create --> Recovery{Pending drafts?}
   Recovery -->|Yes| Compare[Review and restore]
-  Recovery -->|No| Workspace[Workspace]
-  Compare --> Workspace
-  Workspace --> Edit[Edit and save]
+  Recovery -->|No| Editor[Editor]
+  Compare --> Editor
+  Editor --> Edit[Edit and save]
   Edit --> Build[Compile manual / auto]
   Build -->|OK| PDF[PDF and SyncTeX]
   Build -->|Error| Logs[Diagnostics and last PDF]
   Logs --> Edit
   PDF --> Edit
-  Workspace --> Git[Local Git]
-  Workspace --> Builders[Equation / Table builder]
+  Editor --> Git[Local Git]
+  Editor --> Builders[Equation / Table builder]
   Builders --> Edit
-  Workspace --> Approve[Review agent patch]
+  Editor --> Approve[Review agent patch]
   Approve --> Edit
 ```
 
@@ -102,12 +102,13 @@ sequenceDiagram
 
 ## 5. Bibliography, equations and tables (FR-11/13/15)
 
-Bib panel: search by key/author/title/year; open entry; create article/book entry with key and field validation; insert citation at current selection. Dirty `.bib` is modified in editor as a transaction; do not rewrite everything or query DOI. If parser does not recognize an entry, keep bytes and offer to open source.
+Bib panel: search by key/author/title/year; open entry; create article/book entry with key and field validation, registered in the library and used in the project ([ADR-0010](adr/ADR-0010-library-first-references.md)); insert citation at current selection. Pliego adds nothing to a project `.bib`; "Pasar a la biblioteca" moves the project's own entries there (review → import → use → remove from the `.bib` buffers and load `pliego.bib`, as undoable unsaved edits). The Project tab does not query DOIs; in the Library tab, "add from the library" takes a link, a DOI or an arXiv id and registers the article in the library on its way to the project ([ADR-0009](adr/ADR-0009-reference-from-link.md)). If parser does not recognize an entry, keep bytes and offer to open source.
 
-The panel has two sections ([ADR-0007](adr/ADR-0007-projects-workspaces-library.md) phase 3): **Proyecto** (the project's own `.bib` entries, with "Añadir a la biblioteca" per entry) and **Biblioteca** (library references the project uses, through the generated `pliego.bib`). A key in both is a conflict. From Biblioteca: cite, remove from the project, "Añadir de la biblioteca" (search → add, or add and cite). It also shows the state of `pliego.bib`: modified → "Pasar ediciones a la biblioteca" or "Restaurar"; missing/stale → regenerate; unavailable → explanation; root `.tex` not loading it → one-click insertion of `\addbibresource{pliego.bib}` / `\bibliography{…,pliego}` as a single undoable edit (save to apply). Completion inside `\cite{…}` also offers library references; picking one uses it in the project.
+The panel has two sections ([ADR-0007](adr/ADR-0007-projects-workspaces-library.md) phase 3) and opens on **Biblioteca** unless the project still has entries of its own: **Proyecto** (the project's own `.bib` entries, with "Añadir a la biblioteca" per entry and "Pasar a la biblioteca" for all) and **Biblioteca** (library references the project uses, through the generated `pliego.bib`). A key in both is a conflict. From Biblioteca: cite, remove from the project, "Añadir de la biblioteca" (search → add, or add and cite). It also shows the state of `pliego.bib`: modified → "Pasar ediciones a la biblioteca" or "Restaurar"; missing/stale → regenerate; unavailable → explanation; root `.tex` not loading it → one-click insertion of `\addbibresource{pliego.bib}` / `\bibliography{…,pliego}` as a single undoable edit (save to apply). Completion inside `\cite{…}` also offers library references; picking one uses it in the project.
 
 ```mermaid
 flowchart LR
+  Link[Link, DOI or bookmarklet] -->|Crossref / DataCite, in the browser| Library
   Library[/library: import, edit, export/] -->|Usar en proyecto| Usage[(project_reference)]
   Panel[Editor panel · Biblioteca] -->|add / cite / completion| Usage
   Usage --> Gen[pliego.bib regenerated]
@@ -146,7 +147,7 @@ CLI: `project list`, `file read`, `file write --if-match`, `build start --wait`,
 |---|---|
 | Backend restarts | New WS epoch, reload states, LSP reinitializes, drafts recoverable |
 | Worker dies | Build interrupted after reconciling; do not delete last PDF, retry on return |
-| Mount missing | Read-only metadata and workspace error; do not silently create a substitute path |
+| Mount missing | Read-only metadata and a projects-root error (`PROJECTS_ROOT_UNAVAILABLE`); do not silently create a substitute path |
 | Disk full | Save fails without deleting original; local draft and quota warning |
 | API refuses a request (403 cross-origin or Host rejected) | Show the error, keep the buffer and drafts; mutations stay blocked until the cause is fixed (for example opening the app through an unsupported address) |
 | CAS conflict | Keep proposal/draft, refetch and resolve diff |

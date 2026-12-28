@@ -29,15 +29,15 @@ function project(id: string, name: string, extra: Record<string, unknown> = {}) 
     settings: { rootTex: 'main.tex', engine: 'pdflatex', autoBuild: false, autoSave: false, debounceMs: 800, timeoutSeconds: 120 },
     archivedAt: null as string | null,
     trashedAt: null as string | null,
-    workspaceId: null as string | null,
+    spaceId: null as string | null,
     ...extra,
   };
 }
-const workspace = (id: string, name: string, projectCount = 0) => ({ id, name, createdAt: NOW, updatedAt: NOW, projectCount });
+const space = (id: string, name: string, projectCount = 0) => ({ id, name, createdAt: NOW, updatedAt: NOW, projectCount });
 
 interface Fixture {
   projects?: ReturnType<typeof project>[];
-  workspaces?: ReturnType<typeof workspace>[];
+  spaces?: ReturnType<typeof space>[];
   /** Latest build diagnostics per project id. */
   diagnostics?: Record<string, unknown[]>;
 }
@@ -45,7 +45,7 @@ interface Fixture {
 function renderAt(path: string, fixture: Fixture = {}) {
   const calls: string[] = [];
   const projects = fixture.projects ?? [];
-  const workspaces = fixture.workspaces ?? [];
+  const spaces = fixture.spaces ?? [];
   vi.stubGlobal(
     'fetch',
     vi.fn(async (input: Request | string) => {
@@ -54,9 +54,9 @@ function renderAt(path: string, fixture: Fixture = {}) {
       calls.push(`${req.method} ${url.pathname}${url.search}`);
       if (url.pathname === '/api/v1/projects' && req.method === 'GET') {
         const status = url.searchParams.get('status') ?? 'all';
-        const ws = url.searchParams.get('workspace');
+        const ws = url.searchParams.get('space');
         const items = projects.filter((p) => {
-          if (ws === 'none' ? !!p.workspaceId : ws && p.workspaceId !== ws) return false;
+          if (ws === 'none' ? !!p.spaceId : ws && p.spaceId !== ws) return false;
           if (status === 'active') return !p.archivedAt && !p.trashedAt;
           if (status === 'archived') return !!p.archivedAt && !p.trashedAt;
           if (status === 'trashed') return !!p.trashedAt;
@@ -64,20 +64,20 @@ function renderAt(path: string, fixture: Fixture = {}) {
         });
         return json({ items, nextCursor: null });
       }
-      if (url.pathname === '/api/v1/workspaces' && req.method === 'GET') return json({ items: workspaces });
-      if (url.pathname === '/api/v1/workspaces' && req.method === 'POST') {
+      if (url.pathname === '/api/v1/spaces' && req.method === 'GET') return json({ items: spaces });
+      if (url.pathname === '/api/v1/spaces' && req.method === 'POST') {
         const body = (await req.json()) as { name: string };
-        return json(workspace('w-new', body.name), 201);
+        return json(space('w-new', body.name), 201);
       }
-      const one = /^\/api\/v1\/workspaces\/([^/]+)$/.exec(url.pathname);
-      if (one) return json(workspaces.find((w) => w.id === one[1]) ?? workspace(one[1]!, '?'));
+      const one = /^\/api\/v1\/spaces\/([^/]+)$/.exec(url.pathname);
+      if (one) return json(spaces.find((w) => w.id === one[1]) ?? space(one[1]!, '?'));
       if (url.pathname === '/api/v1/library/references') return json({ items: [], total: 0, nextCursor: null });
       if (url.pathname === '/api/v1/git/identity') return json({ identity: null });
       const diag = /^\/api\/v1\/projects\/([^/]+)\/diagnostics$/.exec(url.pathname);
       if (diag) return json({ buildId: 'b1', items: fixture.diagnostics?.[diag[1]!] ?? [], stale: false });
       if (/\/artifacts\/latest$/.test(url.pathname)) return json({ code: 'ARTIFACT_NOT_FOUND', title: 'Not found', status: 404 }, 404);
       if (url.pathname === '/api/v1/projects/batch/lifecycle' && req.method === 'POST') return json({ items: [] });
-      if (url.pathname === '/api/v1/projects/batch/workspace' && req.method === 'POST') return json({ items: [] });
+      if (url.pathname === '/api/v1/projects/batch/space' && req.method === 'POST') return json({ items: [] });
       return json({ status: 'ok', version: 'test', ready: true });
     }),
   );
@@ -92,8 +92,8 @@ function renderAt(path: string, fixture: Fixture = {}) {
 }
 
 beforeEach(() => {
-  useShellStore.setState({ sidebarCollapsed: false, sidebarWorkspaces: 5 });
-  useCommandStore.setState({ open: false, newProjectOpen: false, creatingWorkspace: false });
+  useShellStore.setState({ sidebarCollapsed: false, sidebarSpaces: 5 });
+  useCommandStore.setState({ open: false, newProjectOpen: false, creatingSpace: false });
   useActivityStore.setState({ open: false, filter: 'all', dismissed: new Set() });
   useNotificationStore.setState({ items: [] });
   useToastStore.setState({ toasts: [] });
@@ -114,13 +114,54 @@ describe('routing (no authentication)', () => {
     expect(router.state.location.pathname).toBe('/login');
   });
 
-  it('/settings redirects to /config, a settings table with the agents (MCP) row', async () => {
+  it('/settings redirects to /config, which opens on its first section', async () => {
     const { router } = renderAt('/settings');
     expect(await screen.findByRole('heading', { name: 'Configuración', level: 1 })).toBeInTheDocument();
     expect(router.state.location.pathname).toBe('/config');
-    const table = screen.getByRole('table', { name: 'Configuración' });
-    expect(within(table).getByRole('rowheader', { name: 'Agentes (MCP)' })).toBeInTheDocument();
-    expect(within(table).getByRole('rowheader', { name: 'Workspaces visibles en la barra lateral' })).toBeInTheDocument();
+    const nav = screen.getByRole('navigation', { name: 'Secciones' });
+    expect(within(nav).getByRole('button', { name: 'Apariencia' })).toHaveAttribute('aria-current', 'page');
+    expect(screen.getByRole('heading', { name: 'Apariencia', level: 2 })).toBeInTheDocument();
+    expect(screen.getByRole('combobox', { name: 'Idioma de la interfaz' })).toBeInTheDocument();
+  });
+});
+
+describe('config', () => {
+  it('shows one section at a time, kept in ?s=; ↑/↓ walk the index', async () => {
+    const user = userEvent.setup();
+    const { router } = renderAt('/config?s=agents');
+    expect(await screen.findByRole('heading', { name: 'Agentes (MCP)', level: 2 })).toBeInTheDocument();
+    expect(screen.queryByRole('heading', { name: 'Apariencia', level: 2 })).toBeNull();
+    const nav = screen.getByRole('navigation', { name: 'Secciones' });
+    await user.click(within(nav).getByRole('button', { name: 'Barra lateral' }));
+    expect(router.state.location.search).toEqual({ s: 'sidebar' });
+    expect(screen.getByRole('group', { name: 'Espacios visibles' })).toBeInTheDocument();
+    await user.keyboard('{ArrowDown}');
+    expect(router.state.location.search).toEqual({ s: 'git' });
+    expect(within(nav).getByRole('button', { name: 'Git' })).toHaveFocus();
+    expect(await screen.findByRole('button', { name: 'Guardar identidad' })).toBeDisabled();
+  });
+
+  it('an unknown ?s= falls back to the first section', async () => {
+    renderAt('/config?s=table');
+    expect(await screen.findByRole('heading', { name: 'Apariencia', level: 2 })).toBeInTheDocument();
+  });
+
+  it('the search lists matches from every section; Esc clears it and "Ver" opens the section', async () => {
+    const user = userEvent.setup();
+    const { router } = renderAt('/config');
+    const search = await screen.findByRole('searchbox', { name: 'Buscar ajuste' });
+    await user.type(search, 'navegador');
+    expect(screen.getByRole('status')).toHaveTextContent('Resultados para «navegador»');
+    expect(screen.getByRole('region', { name: 'Apariencia' })).toBeInTheDocument();
+    expect(screen.queryByRole('region', { name: 'Git' })).toBeNull();
+    await user.keyboard('{Escape}');
+    expect(search).toHaveValue('');
+    await user.type(search, 'commits');
+    await user.click(screen.getByRole('button', { name: 'Ver Git' }));
+    expect(router.state.location.search).toEqual({ s: 'git' });
+    expect(search).toHaveValue('');
+    await user.type(search, 'zzz');
+    expect(screen.getByRole('status')).toHaveTextContent('Ningún ajuste coincide con «zzz».');
   });
 });
 
@@ -149,41 +190,41 @@ describe('sidebar', () => {
     expect(useShellStore.getState().sidebarCollapsed).toBe(false);
   });
 
-  it('lists up to N workspaces and groups the rest under "N more"', async () => {
+  it('lists up to N spaces and groups the rest under "N more"', async () => {
     const user = userEvent.setup();
-    const workspaces = ['Artículos', 'Borradores', 'Cursos', 'Datos', 'Estancia', 'Figuras', 'Tesis'].map((n, i) => workspace(`w${i}`, n, i));
-    renderAt('/projects', { workspaces });
-    const section = await screen.findByRole('region', { name: 'Workspaces' });
+    const spaces = ['Artículos', 'Borradores', 'Cursos', 'Datos', 'Estancia', 'Figuras', 'Tesis'].map((n, i) => space(`w${i}`, n, i));
+    renderAt('/projects', { spaces });
+    const section = await screen.findByRole('region', { name: 'Espacios' });
     await waitFor(() => expect(within(section).getAllByRole('link')).toHaveLength(5));
     await user.click(within(section).getByRole('button', { name: '2 más' }));
-    const search = await screen.findByRole('textbox', { name: 'Buscar workspaces' });
+    const search = await screen.findByRole('textbox', { name: 'Buscar espacios' });
     await user.type(search, 'tes');
     expect(screen.getByRole('button', { name: /Tesis/ })).toBeInTheDocument();
     expect(screen.queryByRole('button', { name: /Figuras/ })).not.toBeInTheDocument();
   });
 
-  it('an open workspace hidden in the overflow is still listed', async () => {
-    const workspaces = ['A', 'B', 'C', 'D', 'E', 'F', 'G'].map((n, i) => workspace(`w${i}`, n));
-    renderAt('/workspaces/w6', { workspaces });
-    const section = await screen.findByRole('region', { name: 'Workspaces' });
+  it('an open space hidden in the overflow is still listed', async () => {
+    const spaces = ['A', 'B', 'C', 'D', 'E', 'F', 'G'].map((n, i) => space(`w${i}`, n));
+    renderAt('/spaces/w6', { spaces });
+    const section = await screen.findByRole('region', { name: 'Espacios' });
     await waitFor(() => expect(within(section).getByRole('link', { name: 'G' })).toHaveAttribute('aria-current', 'page'));
   });
 
-  it('[+] creates a workspace inline and opens it', async () => {
+  it('[+] creates a space inline and opens it', async () => {
     const user = userEvent.setup();
     const { router, calls } = renderAt('/projects');
-    await user.click(await screen.findByRole('button', { name: 'Nuevo workspace' }));
-    await user.type(screen.getByRole('textbox', { name: 'Nombre del workspace' }), 'Tesis{Enter}');
-    await waitFor(() => expect(router.state.location.pathname).toBe('/workspaces/w-new'));
-    expect(calls).toContain('POST /api/v1/workspaces');
+    await user.click(await screen.findByRole('button', { name: 'Nuevo espacio' }));
+    await user.type(screen.getByRole('textbox', { name: 'Nombre del espacio' }), 'Tesis{Enter}');
+    await waitFor(() => expect(router.state.location.pathname).toBe('/spaces/w-new'));
+    expect(calls).toContain('POST /api/v1/spaces');
   });
 });
 
 describe('root views are tables', () => {
-  it('/projects lists active projects only, with workspace tags, saved views and a paged footer', async () => {
+  it('/projects lists active projects only, with space tags, saved views and a paged footer', async () => {
     const { calls } = renderAt('/projects', {
-      workspaces: [workspace('w1', 'Tesis', 1)],
-      projects: [project('p1', 'capitulo-1', { workspaceId: 'w1' }), project('p2', 'viejo', { archivedAt: NOW })],
+      spaces: [space('w1', 'Tesis', 1)],
+      projects: [project('p1', 'capitulo-1', { spaceId: 'w1' }), project('p2', 'viejo', { archivedAt: NOW })],
     });
     const table = await screen.findByRole('table', { name: 'Proyectos' });
     expect(await within(table).findByRole('link', { name: 'capitulo-1' })).toBeInTheDocument();
@@ -195,15 +236,15 @@ describe('root views are tables', () => {
     expect(calls.some((c) => c.startsWith('GET /api/v1/projects?') && c.includes('status=active'))).toBe(true);
   });
 
-  it('the "No workspace" view hides projects that belong to one', async () => {
+  it('the "No space" view hides projects that belong to one', async () => {
     const user = userEvent.setup();
     renderAt('/projects', {
-      workspaces: [workspace('w1', 'Tesis', 1)],
-      projects: [project('p1', 'en-tesis', { workspaceId: 'w1' }), project('p2', 'suelto')],
+      spaces: [space('w1', 'Tesis', 1)],
+      projects: [project('p1', 'en-tesis', { spaceId: 'w1' }), project('p2', 'suelto')],
     });
     const table = await screen.findByRole('table', { name: 'Proyectos' });
     await within(table).findByRole('link', { name: 'en-tesis' });
-    await user.click(screen.getByRole('tab', { name: 'Sin workspace' }));
+    await user.click(screen.getByRole('tab', { name: 'Sin espacio' }));
     expect(within(table).queryByRole('link', { name: 'en-tesis' })).not.toBeInTheDocument();
     expect(within(table).getByRole('link', { name: 'suelto' })).toBeInTheDocument();
   });
@@ -293,18 +334,18 @@ describe('right-click menus', () => {
     const row = await within(table).findByRole('row', { name: /tesis-doctoral/ });
     fireEvent.contextMenu(row);
     const menu = await screen.findByRole('menu');
-    for (const name of ['Abrir', 'Ajustes del proyecto', 'Mover a workspace', 'Archivar', 'Mover a la papelera']) expect(within(menu).getByRole('menuitem', { name })).toBeInTheDocument();
+    for (const name of ['Abrir', 'Ajustes del proyecto', 'Mover a espacio', 'Archivar', 'Mover a la papelera']) expect(within(menu).getByRole('menuitem', { name })).toBeInTheDocument();
     fireEvent.click(within(menu).getByRole('menuitem', { name: 'Archivar' }));
     await waitFor(() => expect(calls).toContain('POST /api/v1/projects/batch/lifecycle'));
   });
 
-  it('a workspace row can be renamed from its right-click menu', async () => {
+  it('a space row can be renamed from its right-click menu', async () => {
     const user = userEvent.setup();
-    renderAt('/projects', { workspaces: [workspace('w1', 'Tesis', 2)] });
-    const section = await screen.findByRole('region', { name: 'Workspaces' });
+    renderAt('/projects', { spaces: [space('w1', 'Tesis', 2)] });
+    const section = await screen.findByRole('region', { name: 'Espacios' });
     fireEvent.contextMenu(await within(section).findByRole('link', { name: 'Tesis' }));
     await user.click(await screen.findByRole('menuitem', { name: 'Renombrar' }));
-    expect(await screen.findByRole('textbox', { name: 'Nombre del workspace' })).toHaveValue('Tesis');
+    expect(await screen.findByRole('textbox', { name: 'Nombre del espacio' })).toHaveValue('Tesis');
   });
 });
 

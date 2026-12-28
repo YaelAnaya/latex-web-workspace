@@ -32,7 +32,7 @@ def test_doctor_is_public_and_hides_paths(client: TestClient, tmp_path, settings
     assert r.status_code == 200
     checks = {c["name"]: c for c in r.json()["checks"]}
     assert checks["database"]["status"] == "ok"
-    assert checks["workspace"]["status"] == "ok"
+    assert checks["projects_root"]["status"] == "ok"
     assert checks["state_dir"]["status"] == "ok"
     assert checks["worker"]["status"] == "unknown"
     assert str(tmp_path) not in r.text
@@ -75,7 +75,7 @@ def test_doctor_reports_missing_workspace(client, settings) -> None:
     settings.projects_root.rmdir()
     r = client.get("/api/v1/doctor").json()
     assert r["status"] == "error"
-    assert {c["name"]: c["status"] for c in r["checks"]}["workspace"] == "error"
+    assert {c["name"]: c["status"] for c in r["checks"]}["projects_root"] == "error"
 
 
 def test_unknown_route_and_method_are_problems(client: TestClient) -> None:

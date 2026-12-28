@@ -1,0 +1,42 @@
+/*
+ * Scroll fades for the /config panes: only the edge that still has content behind it fades
+ * (mask moved by a scroll-driven animation). The mask is on the scroller, so scrollbars hide.
+ */
+
+@property --fade-start {
+  syntax: "<length>";
+  inherits: false;
+  initial-value: 0px;
+}
+
+@property --fade-end {
+  syntax: "<length>";
+  inherits: false;
+  initial-value: 0px;
+}
+
+@keyframes config-fade-start {
+  from { --fade-start: 0px; }
+  to { --fade-start: 2.5rem; }
+}
+
+@keyframes config-fade-end {
+  from { --fade-end: 2.5rem; }
+  to { --fade-end: 0px; }
+}
+
+.config-scroll-fade {
+  mask-image: linear-gradient(to bottom, transparent, black var(--fade-start), black calc(100% - var(--fade-end)), transparent);
+}
+
+@supports (animation-timeline: scroll()) {
+  .config-scroll-fade {
+    animation:
+      config-fade-start 1ms linear both,
+      config-fade-end 1ms linear both;
+    animation-range:
+      0 3rem,
+      calc(100% - 3rem) 100%;
+    animation-timeline: scroll(self y);
+  }
+}

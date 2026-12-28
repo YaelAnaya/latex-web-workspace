@@ -112,7 +112,7 @@ export function PdfPage({ doc, pageNumber, scale, width, height, searchQuery, bo
   return (
     <div
       role="group"
-      aria-label={t('workspace.pdf.pageLabel', { page: pageNumber })}
+      aria-label={t('editor.pdf.pageLabel', { page: pageNumber })}
       data-page-number={pageNumber}
       onClick={onClick}
       className="relative mx-auto bg-pdf-page outline-1 outline-border"

@@ -20,8 +20,8 @@ export function DiffDialog({ projectId, target, onClose }: { projectId: string; 
         {target && (
           <>
             <DialogHeader>
-              <DialogTitle className="font-mono text-[13px] break-all">{t('workspace.git.diff.title', { path: target.path })}</DialogTitle>
-              <DialogDescription className="text-[12px]">{t(target.staged ? 'workspace.git.diff.staged' : 'workspace.git.diff.unstaged')}</DialogDescription>
+              <DialogTitle className="font-mono text-[13px] break-all">{t('editor.git.diff.title', { path: target.path })}</DialogTitle>
+              <DialogDescription className="text-[12px]">{t(target.staged ? 'editor.git.diff.staged' : 'editor.git.diff.unstaged')}</DialogDescription>
             </DialogHeader>
             <DiffBody projectId={projectId} target={target} />
           </>
@@ -34,7 +34,7 @@ export function DiffDialog({ projectId, target, onClose }: { projectId: string; 
 function DiffBody({ projectId, target }: { projectId: string; target: DiffTarget }) {
   const { t } = useTranslation();
   const diff = useGitDiff(projectId, target.path, target.staged);
-  if (diff.isError) return <ErrorState title={t('workspace.git.diff.loadError')} error={diff.error} onRetry={() => void diff.refetch()} />;
+  if (diff.isError) return <ErrorState title={t('editor.git.diff.loadError')} error={diff.error} onRetry={() => void diff.refetch()} />;
   if (!diff.data) return <LoadingState />;
   return <DiffContent diff={diff.data} />;
 }
@@ -50,22 +50,22 @@ export function DiffContent({ diff }: { diff: DiffContentInput }) {
   const stats = diffStats(files);
   return (
     <div className="flex min-h-0 flex-col gap-2">
-      {diff.untracked && <p className="text-[12px] text-muted-foreground">{t('workspace.git.diff.untracked')}</p>}
+      {diff.untracked && <p className="text-[12px] text-muted-foreground">{t('editor.git.diff.untracked')}</p>}
       {diff.truncated && (
         <p role="status" className="rounded-md border border-border px-2 py-1 text-[12px] text-warning">
-          {t('workspace.git.diff.truncated')}
+          {t('editor.git.diff.truncated')}
         </p>
       )}
       {binary ? (
-        <p className="rounded-md border border-border p-3 text-[13px] text-muted-foreground">{t('workspace.git.diff.binary')}</p>
+        <p className="rounded-md border border-border p-3 text-[13px] text-muted-foreground">{t('editor.git.diff.binary')}</p>
       ) : !hasHunks ? (
-        <p className="rounded-md border border-border p-3 text-[13px] text-muted-foreground">{t('workspace.git.diff.empty')}</p>
+        <p className="rounded-md border border-border p-3 text-[13px] text-muted-foreground">{t('editor.git.diff.empty')}</p>
       ) : (
         <>
-          <p className="text-[12px] text-muted-foreground tabular-nums">{t('workspace.git.diff.stats', { additions: stats.additions, deletions: stats.deletions })}</p>
+          <p className="text-[12px] text-muted-foreground tabular-nums">{t('editor.git.diff.stats', { additions: stats.additions, deletions: stats.deletions })}</p>
           <div
             role="region"
-            aria-label={t('workspace.git.diff.content', { path: diff.path })}
+            aria-label={t('editor.git.diff.content', { path: diff.path })}
             tabIndex={0}
             className="min-h-0 overflow-auto rounded-md border border-border font-mono text-[12px] leading-5 outline-none focus-visible:ring-3 focus-visible:ring-ring/50"
           >

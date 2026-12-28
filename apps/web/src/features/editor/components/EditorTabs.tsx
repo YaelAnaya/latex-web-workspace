@@ -59,7 +59,7 @@ export function EditorTabs({
     <div
       ref={listRef}
       role="tablist"
-      aria-label={t('workspace.editor.tabsLabel')}
+      aria-label={t('editor.document.tabsLabel')}
       className="flex h-10 shrink-0 items-stretch overflow-x-auto border-b border-border bg-surface no-scrollbar"
     >
       {tabs.map((tab, index) => {
@@ -88,15 +88,15 @@ export function EditorTabs({
             >
               <span className="truncate">{tab.name}</span>
               {recoveryPending.includes(tab.path) && (
-                <span data-recovery-pending className="flex shrink-0 items-center text-warning" title={t('workspace.editor.recoveryPending')}>
+                <span data-recovery-pending className="flex shrink-0 items-center text-warning" title={t('editor.document.recoveryPending')}>
                   <HistoryIcon aria-hidden className="size-3.5" />
-                  <span className="sr-only">({t('workspace.editor.recoveryPending')})</span>
+                  <span className="sr-only">({t('editor.document.recoveryPending')})</span>
                 </span>
               )}
               {tab.dirty && (
                 <>
                   <span aria-hidden className="size-2 shrink-0 rounded-full bg-foreground/70" />
-                  <span className="sr-only">({t('workspace.editor.dirty')})</span>
+                  <span className="sr-only">({t('editor.document.dirty')})</span>
                 </>
               )}
             </button>
@@ -105,8 +105,8 @@ export function EditorTabs({
               tabIndex={-1}
               // Mouse affordance only: a tablist may own only tabs (aria-required-children); keyboard users close with Delete.
               aria-hidden
-              aria-label={t('workspace.editor.closeTab', { name: tab.name })}
-              title={t('workspace.editor.closeTab', { name: tab.name })}
+              aria-label={t('editor.document.closeTab', { name: tab.name })}
+              title={t('editor.document.closeTab', { name: tab.name })}
               onClick={() => onRequestClose(tab.path)}
               className={cn(
                 'mr-1 grid size-6 place-items-center rounded-sm text-muted-foreground hover:bg-muted hover:text-foreground',

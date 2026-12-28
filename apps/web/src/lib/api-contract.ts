@@ -17,8 +17,8 @@ export type Project = Schemas['Project'];
 export type ProjectSettings = Schemas['ProjectSettings'];
 export type ProjectSettingsPatch = Schemas['ProjectSettingsPatch'];
 export type ProjectList = Schemas['ProjectList'];
-export type Workspace = Schemas['Workspace'];
-export type WorkspaceList = Schemas['WorkspaceList'];
+export type Space = Schemas['Space'];
+export type SpaceList = Schemas['SpaceList'];
 
 export const PROJECT_STATUSES = { ALL: 'all', ACTIVE: 'active', ARCHIVED: 'archived', TRASHED: 'trashed' } as const;
 export type ProjectStatus = (typeof PROJECT_STATUSES)[keyof typeof PROJECT_STATUSES];
@@ -129,9 +129,9 @@ export type DraftList = Schemas['DraftList'];
 export type DraftWriteRequest = Schemas['DraftWriteRequest'];
 export type Lease = Schemas['Lease'];
 export type LeaseStatus = Schemas['LeaseStatus'];
-export type WorkspaceSessionState = Schemas['SessionState'];
-export type WorkspaceSessionTab = Schemas['SessionTab'];
-export type WorkspaceSessionUpdate = Schemas['SessionUpdateRequest'];
+export type ProjectSessionState = Schemas['SessionState'];
+export type ProjectSessionTab = Schemas['SessionTab'];
+export type ProjectSessionUpdate = Schemas['SessionUpdateRequest'];
 
 /* ---------- git (generated) ---------- */
 export type GitStatus = Schemas['GitStatus'];
@@ -150,6 +150,9 @@ export type Reference = Schemas['Reference'];
 export type ReferenceList = Schemas['ReferenceList'];
 export type ReferenceDetail = Schemas['ReferenceDetail'];
 export type ReferenceBatchResult = Schemas['ReferenceBatchResult'];
+export type ResearchProvider = Schemas['ResearchProvider'];
+export type ResearchProviderUpdate = Schemas['ResearchProviderUpdate'];
+export type ReferenceProposal = Schemas['ReferenceProposal'];
 export type ImportPreview = Schemas['ImportPreview'];
 export type ImportItem = Schemas['ImportItem'];
 export type ImportWarning = Schemas['ImportWarning'];

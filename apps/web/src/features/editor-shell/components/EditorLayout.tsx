@@ -57,14 +57,14 @@ export function EditorLayout({ rail, sidebar, editor, pdf, panel, compact, sideb
       {rail}
       {compact ? (
         sidebarOpen && (
-          <aside id="workspace-sidebar" style={{ width: sidebarWidth }} className="absolute top-0 bottom-0 left-11 z-20 flex min-h-0 flex-col border-r border-border bg-surface">
+          <aside id="editor-sidebar" style={{ width: sidebarWidth }} className="absolute top-0 bottom-0 left-11 z-20 flex min-h-0 flex-col border-r border-border bg-surface">
             {sidebar}
           </aside>
         )
       ) : (
         <>
           <aside
-            id="workspace-sidebar"
+            id="editor-sidebar"
             inert={!sidebarOpen}
             aria-hidden={!sidebarOpen || undefined}
             style={{ width: sidebarOpen ? sidebarWidth : 0 }}
@@ -78,7 +78,7 @@ export function EditorLayout({ rail, sidebar, editor, pdf, panel, compact, sideb
           {sidebarOpen && (
             <Resizer
               orientation="vertical"
-              label={t('workspace.resize.sidebar')}
+              label={t('editor.resize.sidebar')}
               value={sidebarWidth}
               min={LAYOUT.SIDEBAR.MIN}
               max={LAYOUT.SIDEBAR.MAX}
@@ -99,7 +99,7 @@ export function EditorLayout({ rail, sidebar, editor, pdf, panel, compact, sideb
           {split && (
             <Resizer
               orientation="vertical"
-              label={t('workspace.resize.editorPdf')}
+              label={t('editor.resize.editorPdf')}
               value={Math.round(share * splitWidth)}
               min={LAYOUT.PANE_MIN}
               max={Math.max(LAYOUT.PANE_MIN, splitWidth - LAYOUT.PANE_MIN)}
@@ -117,7 +117,7 @@ export function EditorLayout({ rail, sidebar, editor, pdf, panel, compact, sideb
         {panelVisible && (
           <Resizer
             orientation="horizontal"
-            label={t('workspace.resize.panel')}
+            label={t('editor.resize.panel')}
             value={panelHeight}
             min={LAYOUT.PANEL.MIN}
             max={LAYOUT.PANEL.MAX}

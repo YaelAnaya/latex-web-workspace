@@ -300,7 +300,7 @@ def test_thesis_fixture_build_wait_and_pdf_download(
 def test_broken_fixture_build_fails_with_exit_6_and_diagnostics(
     live_cli: Cli, live_api: LiveApi, real_worker: Any
 ) -> None:
-    root = live_api.workspace / "broken"
+    root = live_api.projects_root / "broken"
     root.mkdir()
     shutil.copy(FIXTURES / "broken" / "main.tex", root / "main.tex")
     created = live_cli.json("project", "create", "--path", "broken", "--register")

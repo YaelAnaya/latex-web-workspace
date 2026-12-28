@@ -54,7 +54,7 @@ export interface ExplorerProps {
   onCloseTabs?: (paths: string[]) => void;
   /** Saves the given dirty buffers; resolves the paths that could NOT be saved (conflict, error, …). */
   onSaveBuffers?: (paths: string[]) => Promise<string[]>;
-  /** Read-only workspace (lease held elsewhere): no mutations. */
+  /** Read-only editor (lease held elsewhere): no mutations. */
   readOnly?: boolean;
   /** Editor lease generation (every tree mutation is a lease-guarded write). */
   getLeaseGeneration?: () => string | null;
@@ -235,8 +235,8 @@ export function Explorer({ projectId, onOpenFile, notify, onCloseTabs, onSaveBuf
 
   return (
     <div className="flex h-full min-h-0 flex-col">
-      <PanelHeader title={t('workspace.explorer.title')}>
-        <IconButton label={t('workspace.explorer.newFile')} size="icon-xs" disabled={readOnly} onClick={() => setDialog({ kind: 'newFile', dir: targetDir() })}>
+      <PanelHeader title={t('editor.explorer.title')}>
+        <IconButton label={t('editor.explorer.newFile')} size="icon-xs" disabled={readOnly} onClick={() => setDialog({ kind: 'newFile', dir: targetDir() })}>
           <FilePlusIcon />
         </IconButton>
         <IconButton label={t('docs.explorer.newFolder')} size="icon-xs" disabled={readOnly} onClick={() => setDialog({ kind: 'newFolder', dir: targetDir() })}>
@@ -264,24 +264,24 @@ export function Explorer({ projectId, onOpenFile, notify, onCloseTabs, onSaveBuf
       </PanelHeader>
       <div className="min-h-0 flex-1 overflow-auto">
         {root.isError ? (
-          <InlineError title={t('workspace.explorer.loadFailedTitle')} error={root.error} onRetry={() => void root.refetch()} retrying={root.isFetching} />
+          <InlineError title={t('editor.explorer.loadFailedTitle')} error={root.error} onRetry={() => void root.refetch()} retrying={root.isFetching} />
         ) : loading ? (
           <PanelSkeleton variant="tree" label={t('common.loading')} />
         ) : !tree || tree.length === 0 ? (
           <EmptyState
             size="panel"
             illustration="files"
-            title={t('workspace.explorer.empty')}
+            title={t('editor.explorer.empty')}
             description={t('docs.explorer.emptyDescription')}
             actions={
               <Button size="sm" disabled={readOnly} onClick={() => setDialog({ kind: 'newFile', dir: targetDir() })}>
                 <FilePlusIcon data-icon="inline-start" strokeWidth={1.5} />
-                {t('workspace.explorer.newFile')}
+                {t('editor.explorer.newFile')}
               </Button>
             }
           />
         ) : (
-          <ul ref={treeRef} role="tree" aria-label={t('workspace.explorer.title')} className="p-1.5">
+          <ul ref={treeRef} role="tree" aria-label={t('editor.explorer.title')} className="p-1.5">
             <EntryList
               entries={tree}
               level={1}
@@ -469,7 +469,7 @@ function EntryRow({ entry, level, posinset, setsize, ctx }: { entry: FileEntry; 
         {dirtyInside && (
           <>
             <span aria-hidden className="size-2 shrink-0 rounded-full bg-foreground/70" />
-            <span className="sr-only">({t('workspace.editor.dirty')})</span>
+            <span className="sr-only">({t('editor.document.dirty')})</span>
           </>
         )}
         <DropdownMenu>
@@ -489,7 +489,7 @@ function EntryRow({ entry, level, posinset, setsize, ctx }: { entry: FileEntry; 
             {dir && (
               <>
                 <DropdownMenuItem disabled={ctx.readOnly} onSelect={() => ctx.onAction('newFile', entry)}>
-                  {t('workspace.explorer.newFile')}
+                  {t('editor.explorer.newFile')}
                 </DropdownMenuItem>
                 <DropdownMenuItem disabled={ctx.readOnly} onSelect={() => ctx.onAction('newFolder', entry)}>
                   {t('docs.explorer.newFolder')}
@@ -617,7 +617,7 @@ function NameForm({
   const dirtyAffected = state.kind === 'rename' ? dirtyPaths.filter((p) => within(p, state.entry.path)) : [];
   const valid = isValidRelativePath(path) && (state.kind !== 'rename' || path !== state.entry.path) && (dirtyAffected.length === 0 || canSave);
   const title =
-    state.kind === 'rename' ? t('docs.explorer.renameTitle', { name: state.entry.name }) : state.kind === 'newFile' ? t('workspace.explorer.newFile') : t('docs.explorer.newFolder');
+    state.kind === 'rename' ? t('docs.explorer.renameTitle', { name: state.entry.name }) : state.kind === 'newFile' ? t('editor.explorer.newFile') : t('docs.explorer.newFolder');
   return (
     <form
       className="grid gap-4"
@@ -652,7 +652,7 @@ function NameForm({
             {dirtyAffected.map((p) => (
               <li key={p} className="flex items-center gap-2 px-2 py-1">
                 <span className="truncate">{p}</span>
-                <span className="ml-auto shrink-0 font-sans text-warning">{t('workspace.editor.dirty')}</span>
+                <span className="ml-auto shrink-0 font-sans text-warning">{t('editor.document.dirty')}</span>
               </li>
             ))}
           </ul>
@@ -708,7 +708,7 @@ function DeleteDialog({
               {affected.map((p) => (
                 <li key={p} className="flex items-center gap-2 px-2 py-1">
                   <span className="truncate">{p}</span>
-                  {dirtyAffected.includes(p) && <span className="ml-auto shrink-0 font-sans text-warning">{t('workspace.editor.dirty')}</span>}
+                  {dirtyAffected.includes(p) && <span className="ml-auto shrink-0 font-sans text-warning">{t('editor.document.dirty')}</span>}
                 </li>
               ))}
             </ul>

@@ -54,13 +54,13 @@ export function EditorTopBar({ project, compact, sidebarOpen, onToggleSidebar, c
         <TooltipTrigger asChild>
           <Link
             to="/projects"
-            aria-label={t('workspace.toolbar.backToProjects')}
+            aria-label={t('editor.toolbar.backToProjects')}
             className="grid size-8 shrink-0 place-items-center text-foreground outline-offset-2 transition-transform duration-150 ease-out hover:bg-muted active:scale-[0.96]"
           >
             <PliegoMark className="size-7" />
           </Link>
         </TooltipTrigger>
-        <TooltipContent side="bottom">{t('workspace.toolbar.backToProjects')}</TooltipContent>
+        <TooltipContent side="bottom">{t('editor.toolbar.backToProjects')}</TooltipContent>
       </Tooltip>
 
       <nav aria-label={t('shell.breadcrumb')} className="flex min-w-0 items-center gap-1 text-[13px]">
@@ -108,10 +108,10 @@ export function EditorTopBar({ project, compact, sidebarOpen, onToggleSidebar, c
       {compiler}
 
       {compact && pdfVisible && (
-        <div role="group" aria-label={t('workspace.toolbar.compactView')} className="flex border border-border p-0.5">
+        <div role="group" aria-label={t('editor.toolbar.compactView')} className="flex border border-border p-0.5">
           {[COMPACT_VIEWS.EDITOR, COMPACT_VIEWS.PDF].map((view) => (
             <Button key={view} size="xs" variant={compactView === view ? 'secondary' : 'ghost'} aria-pressed={compactView === view} onClick={() => setCompactView(view)}>
-              {view === COMPACT_VIEWS.EDITOR ? t('workspace.toolbar.showEditor') : t('workspace.toolbar.showPdf')}
+              {view === COMPACT_VIEWS.EDITOR ? t('editor.toolbar.showEditor') : t('editor.toolbar.showPdf')}
             </Button>
           ))}
         </div>

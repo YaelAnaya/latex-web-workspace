@@ -21,13 +21,13 @@ def settings(settings):
 
 
 @pytest.fixture
-def thesis(client, workspace: Path) -> dict:
-    return register_thesis(client, workspace)
+def thesis(client, projects_root: Path) -> dict:
+    return register_thesis(client, projects_root)
 
 
 @pytest.fixture
-def root(workspace: Path, thesis) -> Path:
-    return workspace / "thesis"
+def root(projects_root: Path, thesis) -> Path:
+    return projects_root / "thesis"
 
 
 @pytest.fixture
@@ -522,15 +522,15 @@ def test_takeover_does_not_overwrite_the_previous_tabs_draft(client, browser, th
     assert client.put(url, json=other, headers=browser).status_code == 200
 
 
-def test_draft_survives_backend_restart_and_is_recoverable(settings, workspace) -> None:
+def test_draft_survives_backend_restart_and_is_recoverable(settings, projects_root) -> None:
     """FR-12: persist a draft, restart browser *and* backend, compare with disk, restore."""
     from fastapi.testclient import TestClient
 
     from latex_api.main import create_app
 
     with TestClient(create_app(settings)) as first:
-        pid = register_thesis(first, workspace)["id"]
-        disk = sha((workspace / "thesis" / "main.tex").read_bytes())
+        pid = register_thesis(first, projects_root)["id"]
+        disk = sha((projects_root / "thesis" / "main.tex").read_bytes())
         h1 = WEB
         gen_a = acquire(first, pid, h1).json()["generation"]
         body = draft_body(text="unsaved ✓\n", generation=gen_a, version=7, baseHash=disk)
@@ -561,7 +561,7 @@ def test_draft_survives_backend_restart_and_is_recoverable(settings, workspace) 
             supersede={"generation": gen_a, "version": 7},
         )
         assert second.put(purl(pid, "drafts"), json=restored, headers=h2).status_code == 200
-        assert sha((workspace / "thesis" / "main.tex").read_bytes()) == disk
+        assert sha((projects_root / "thesis" / "main.tex").read_bytes()) == disk
         assert _pending_draft(second, pid)["generation"] == gen_b
 
 

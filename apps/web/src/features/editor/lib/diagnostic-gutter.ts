@@ -112,7 +112,7 @@ const iconKind = (s: ProblemSeverity) => (s === 'hint' ? 'info' : s);
 function iconLabel(line: number, problems: readonly LineProblem[]): string {
   const t = i18next.t.bind(i18next);
   const lead = problems[0]!;
-  return t('workspace.diagnostics.iconLabel', {
+  return t('editor.diagnostics.iconLabel', {
     line,
     count: problems.length,
     severity: t(`build.problems.severity.${lead.severity}`),
@@ -218,7 +218,7 @@ function syncIcons(view: EditorView) {
 
 /* ---------- commands ---------- */
 
-/** Card notifications for the React layer (one editor view per workspace). */
+/** Card notifications for the React layer (one editor view per open project). */
 export const diagnosticCardEvents = new EventTarget();
 export const CARD_EVENTS = { CHANGE: 'change', APPLY_FIX: 'apply-fix' } as const;
 const emit = (type: string) => diagnosticCardEvents.dispatchEvent(new Event(type));

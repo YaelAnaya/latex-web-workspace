@@ -5,7 +5,7 @@ import { usePagination } from '@/components/app/use-pagination';
 import type { SortState } from '@/features/shell/ViewHeader';
 import type { Project } from '@/lib/api-contract';
 
-export type ProjectViewMode = 'active' | 'workspace' | 'archived' | 'trashed';
+export type ProjectViewMode = 'active' | 'space' | 'archived' | 'trashed';
 export type ProjectSortKey = 'lastOpened' | 'name' | 'path' | 'archivedAt' | 'trashedAt';
 /** Saved views of a project table (Ledger tabs). */
 export type ProjectTab = 'all' | 'recent' | 'unfiled';
@@ -15,7 +15,7 @@ const RECENT_MS = 7 * 24 * 60 * 60 * 1000;
 const TAB_TEST: Record<ProjectTab, (p: Project, now: number) => boolean> = {
   all: () => true,
   recent: (p, now) => now - Date.parse(p.lastOpenedAt) <= RECENT_MS,
-  unfiled: (p) => !p.workspaceId,
+  unfiled: (p) => !p.spaceId,
 };
 
 function sortValue(p: Project, key: ProjectSortKey): string {

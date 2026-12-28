@@ -48,7 +48,7 @@ export function BuildLogPanel({ projectId, build, notify }: { projectId: string;
         {active && <Spinner aria-hidden className="size-3" />}
         <span className="text-foreground">{t(`build.phase.${phaseOf(build)}`)}</span>
         <span className="truncate font-mono">
-          {t(`workspace.status.engine.${build.engine}`)} · {build.rootTex} · {t(`build.log.trigger.${build.trigger}`)}
+          {t(`editor.status.engine.${build.engine}`)} · {build.rootTex} · {t(`build.log.trigger.${build.trigger}`)}
         </span>
         <div className="ml-auto flex items-center gap-0.5">
           <Toggle size="sm" pressed={follow} onPressedChange={setFollow} className="h-6 text-[12px]">

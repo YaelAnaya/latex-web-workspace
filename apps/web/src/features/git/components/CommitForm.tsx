@@ -70,11 +70,11 @@ export function CommitForm({ projectId, status }: { projectId: string; status: G
 
   const statusChanged = isGitErrorCode(commit.error, GIT_ERROR.STATUS_CHANGED);
   const failure = commit.isError && !statusChanged && !isGitErrorCode(commit.error, GIT_ERROR.IDENTITY_REQUIRED) ? errorMessage(commit.error) : null;
-  const identityError = commit.isError && isGitErrorCode(commit.error, GIT_ERROR.IDENTITY_REQUIRED) ? t('workspace.git.commit.identityRequired') : null;
+  const identityError = commit.isError && isGitErrorCode(commit.error, GIT_ERROR.IDENTITY_REQUIRED) ? t('editor.git.commit.identityRequired') : null;
 
   let hint: string | null = null;
-  if (blocked) hint = t('workspace.git.commit.blocked');
-  else if (nothingStaged && status.repository) hint = t('workspace.git.commit.nothingStaged');
+  if (blocked) hint = t('editor.git.commit.blocked');
+  else if (nothingStaged && status.repository) hint = t('editor.git.commit.nothingStaged');
 
   return (
     <form
@@ -85,13 +85,13 @@ export function CommitForm({ projectId, status }: { projectId: string; status: G
       }}
     >
       <label htmlFor="git-commit-message" className="sr-only">
-        {t('workspace.git.commit.label')}
+        {t('editor.git.commit.label')}
       </label>
       <textarea
         id="git-commit-message"
         value={message}
         rows={3}
-        placeholder={t('workspace.git.commit.placeholder')}
+        placeholder={t('editor.git.commit.placeholder')}
         aria-invalid={validation.error === MESSAGE_ERROR.TOO_LONG ? true : undefined}
         aria-describedby="git-commit-feedback"
         onChange={(event) => {
@@ -107,14 +107,14 @@ export function CommitForm({ projectId, status }: { projectId: string; status: G
         className="min-h-16 w-full resize-y rounded-lg border border-input bg-transparent px-2.5 py-1.5 text-[13px] outline-none placeholder:text-muted-foreground focus-visible:border-ring focus-visible:ring-3 focus-visible:ring-ring/50 aria-invalid:border-destructive dark:bg-input/30"
       />
       <div id="git-commit-feedback" className="grid gap-1 text-[12px]">
-        {validation.error === MESSAGE_ERROR.TOO_LONG && <p className="text-error">{t('workspace.git.commit.tooLong', { max: COMMIT_MESSAGE_MAX })}</p>}
-        {validation.subjectTooLong && <p className="text-warning">{t('workspace.git.commit.subjectLong', { count: validation.subjectLength })}</p>}
+        {validation.error === MESSAGE_ERROR.TOO_LONG && <p className="text-error">{t('editor.git.commit.tooLong', { max: COMMIT_MESSAGE_MAX })}</p>}
+        {validation.subjectTooLong && <p className="text-warning">{t('editor.git.commit.subjectLong', { count: validation.subjectLength })}</p>}
         {hint && <p className="text-muted-foreground">{hint}</p>}
         {needsReview && (
           <div role="alert" className="grid gap-1.5 rounded-md border border-border p-2 text-warning">
-            <p>{t('workspace.git.commit.statusChanged')}</p>
+            <p>{t('editor.git.commit.statusChanged')}</p>
             <Button type="button" size="xs" variant="outline" className="justify-self-start text-foreground" onClick={() => setNeedsReview(false)}>
-              {t('workspace.git.commit.statusChangedAck')}
+              {t('editor.git.commit.statusChangedAck')}
             </Button>
           </div>
         )}
@@ -126,17 +126,17 @@ export function CommitForm({ projectId, status }: { projectId: string; status: G
         {lastCommit && (
           <p role="status" className="flex items-center gap-1 text-success">
             <CheckIcon aria-hidden className="size-3.5" />
-            {t('workspace.git.commit.success', { hash: lastCommit })}
+            {t('editor.git.commit.success', { hash: lastCommit })}
           </p>
         )}
       </div>
       <div className="flex items-center justify-between gap-2">
         <span className={cn('text-[12px] tabular-nums text-muted-foreground', validation.error === MESSAGE_ERROR.TOO_LONG && 'text-error')}>
-          {t('workspace.git.commit.counter', { count: validation.message.length, max: COMMIT_MESSAGE_MAX })}
+          {t('editor.git.commit.counter', { count: validation.message.length, max: COMMIT_MESSAGE_MAX })}
         </span>
         <Button type="submit" size="sm" disabled={!canSubmit}>
           {commit.isPending && <Spinner data-icon="inline-start" />}
-          {commit.isPending ? t('workspace.git.commit.committing') : t('workspace.git.commit.button')}
+          {commit.isPending ? t('editor.git.commit.committing') : t('editor.git.commit.button')}
         </Button>
       </div>
       <IdentityDialog

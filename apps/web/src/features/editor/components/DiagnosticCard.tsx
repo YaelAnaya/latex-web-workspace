@@ -150,7 +150,7 @@ export function DiagnosticCard({ projectId, rootTex }: { projectId: string; root
       line={line}
       animate={card.animate}
       focus={card.focus}
-      label={t('workspace.diagnostics.card', { line })}
+      label={t('editor.diagnostics.card', { line })}
       onKeyDown={(e) => {
         if (e.key === 'Escape') {
           e.preventDefault();
@@ -178,11 +178,11 @@ export function DiagnosticCard({ projectId, rootTex }: { projectId: string; root
         <span className="flex-1" />
         {problems.length > 1 && (
           <span className="flex shrink-0 items-center tabular-nums">
-            <button type="button" aria-label={t('workspace.diagnostics.previous')} disabled={index === 0} onClick={() => setCardIndex(view, index - 1)} className={NAV}>
+            <button type="button" aria-label={t('editor.diagnostics.previous')} disabled={index === 0} onClick={() => setCardIndex(view, index - 1)} className={NAV}>
               <ChevronLeftIcon aria-hidden strokeWidth={STROKE} className="size-3.5" />
             </button>
-            <span aria-live="polite">{t('workspace.diagnostics.pager', { index: index + 1, count: problems.length })}</span>
-            <button type="button" aria-label={t('workspace.diagnostics.next')} disabled={index === problems.length - 1} onClick={() => setCardIndex(view, index + 1)} className={NAV}>
+            <span aria-live="polite">{t('editor.diagnostics.pager', { index: index + 1, count: problems.length })}</span>
+            <button type="button" aria-label={t('editor.diagnostics.next')} disabled={index === problems.length - 1} onClick={() => setCardIndex(view, index + 1)} className={NAV}>
               <ChevronRightIcon aria-hidden strokeWidth={STROKE} className="size-3.5" />
             </button>
           </span>
@@ -208,22 +208,22 @@ export function DiagnosticCard({ projectId, rootTex }: { projectId: string; root
                   )}
                 >
                   <span className="truncate">
-                    {fix.kind === 'loadPackage' ? t('workspace.diagnostics.loadPackage', { package: fix.package }) : t('workspace.diagnostics.wrapMath', { text: fix.text })}
+                    {fix.kind === 'loadPackage' ? t('editor.diagnostics.loadPackage', { package: fix.package }) : t('editor.diagnostics.wrapMath', { text: fix.text })}
                   </span>
                   {fix.kind === 'loadPackage' && fix.edit.path !== activePath && (
-                    <span className="shrink-0 text-[11px] opacity-80">{t('workspace.diagnostics.inFile', { file: nameOf(fix.edit.path) })}</span>
+                    <span className="shrink-0 text-[11px] opacity-80">{t('editor.diagnostics.inFile', { file: nameOf(fix.edit.path) })}</span>
                   )}
                 </button>
               ))}
             </div>
             <p className="flex items-center gap-1 text-[11.5px] text-muted-foreground">
               <kbd className="border border-border bg-background px-1 font-sans text-[11px] leading-4">{SHORTCUT_LABELS.quickFix()}</kbd>
-              {t('workspace.diagnostics.applySuggested')} ·<kbd className="border border-border bg-background px-1 font-sans text-[11px] leading-4">{SHORTCUT_LABELS.nextProblem()}</kbd>
-              {t('workspace.diagnostics.nextProblem')}
+              {t('editor.diagnostics.applySuggested')} ·<kbd className="border border-border bg-background px-1 font-sans text-[11px] leading-4">{SHORTCUT_LABELS.nextProblem()}</kbd>
+              {t('editor.diagnostics.nextProblem')}
             </p>
           </div>
         )}
-        {raw && <RawLog key={`${line}:${index}`} raw={raw} label={t('workspace.diagnostics.log', { tool: source })} />}
+        {raw && <RawLog key={`${line}:${index}`} raw={raw} label={t('editor.diagnostics.log', { tool: source })} />}
       </div>
     </CardFrame>
   );

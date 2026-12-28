@@ -8,6 +8,137 @@ Personal, non-commercial project. The only supported target is Chrome on macOS (
 
 ## [Unreleased]
 
+### Added (research skills for Claude Code)
+
+- **[`integrations/claude-code`](integrations/claude-code/README.md)**: six global skills to research
+  from any directory through the institution's databases, with Claude in Chrome and a manual login
+  ([ADR-0012](docs/adr/ADR-0012-global-research-skills.md)). Installer with conflict detection,
+  editable configuration (UABC by default), and BibTeX for Library → Import when no MCP server is
+  connected.
+
+### Added (academic research for agents)
+
+- **`pliego-research-mcp`**, a separate stdio MCP server ([ADR-0011](docs/adr/ADR-0011-academic-research-mcp.md)):
+  searches IEEE Xplore, Scopus and Springer Nature through their official APIs with your keys,
+  merges the answers into one record per article, verifies citations and builds BibTeX. Metadata
+  only. Every provider is off until you set it up in **Settings → Research** (key and permission).
+- **Library → Proposals.** References an agent suggests wait there; only you can add them to the
+  library or dismiss them. API: `/library/proposals`; migration `0007_reference_proposals`.
+
+### Added (automatic saving and editing keys)
+
+- **Automatic saving works.** The project setting existed but did nothing. It now saves one second
+  after typing pauses, and when the window loses focus. On by default in new projects; existing
+  ones keep their setting. Switch it per project from the ⋯ panel or the project settings. Files with a conflict, mixed line endings or a pending
+  recovery draft wait for the user; failed saves are retried. Building and closing a tab save
+  first instead of asking.
+- **Editing keys.** ⌘⌫ deletes the whole line (it deleted back to the start of the line), ⌥↩ / ⇧⌥↩
+  open a line below or above, and in LaTeX files ⌘⇧B, ⌘⇧I and ⌘⇧M toggle bold, italic and inline
+  math. ⌘⇧M no longer opens CodeMirror's own problem list (the Problems tab has it).
+- **Keyboard shortcuts** dialog in the ⋯ panel, and a "Line" submenu in the editor's context menu.
+
+### Changed (equation and table builders)
+
+- **Three steps instead of one long form.** Table: size → content → style. Equation: template →
+  formula → placement. The dialog keeps its size and its buttons in place; warnings use one
+  reserved line in the footer.
+- **Tables:** pick the size on a grid or paste cells from a spreadsheet; align, insert and delete
+  from the header of each row and column; Enter on the last row adds one. Deleting text no longer
+  asks: it can be undone from the footer. Preview beside the style options, code on demand.
+- **Equations:** start from a template, switch between the visual field and its LaTeX, and see each
+  placement drawn with the formula. The placement is proposed from the cursor position.
+- **⌘↵** inserts from any step, or goes to what is missing.
+
+### Changed (import dialog)
+
+- **One field for everything.** Library → Import is now a single field for links, DOIs, arXiv
+  ids and BibTeX (pasted, typed, dropped or uploaded). Every link or entry becomes a row at once
+  and says what the import would do: new, already in the library (an info icon with the details),
+  or a taken key to skip or replace. No separate review step: "Import ⌘↵" writes them in one
+  all-or-nothing request.
+- **After importing**, the field turns into a project search: type, ↑↓ and ↵ to use what was
+  imported in one or more projects (↵ again stops using it). Changes morph with view transitions.
+
+### Changed (references are written to the library, ADR-0010)
+
+- **"New entry" goes to the library.** An article or a book typed by hand is registered in the
+  library and used in the project; Pliego no longer writes to a project's own `.bib` files. It is
+  also reachable from "Add from library" as "Write the entry by hand".
+- **The reference panel opens on the Library tab**, unless the project still has entries in
+  `.bib` files of its own.
+- **"Move to the library"** (Project tab): imports the project's own entries after the usual
+  review, uses them in the project and takes them out of the `.bib` buffers, and makes the root
+  file load `pliego.bib`. The file edits are undoable and left unsaved. Entries that would not
+  mean the same in the library stay where they are: skipped conflicts, entries that use `@string`
+  abbreviations or `crossref`, and repeated keys.
+
+### Added (references from a link, ADR-0009)
+
+- **Library → Import → "From a link".** Paste a URL, a DOI or an arXiv id and Pliego puts the
+  citation in the import box, ready for the usual review. Works for any link that contains the
+  DOI, arXiv, Nature and ScienceDirect. The key is readable (`he2016deep`) and the entry is
+  cleaned for LaTeX (`--` in pages, month macro, escaped `&`).
+- **"Add to Pliego" bookmark** for IEEE Xplore, Scopus and other sites whose links carry no DOI
+  and that only show the article to a signed-in browser: click it on the article page and the
+  library opens with the citation (`/library?add=`).
+- The lookup runs in the browser against Crossref and DataCite; the proxy's CSP allows those two
+  hosts. The API still makes no outbound request. This replaces "No DOI or web lookup" in FR-21.
+- **One record per article.** A citation from a link is checked against the library first: an
+  article the library already has (same DOI) is named instead of added, and a new one never takes
+  the key of a different article (`he2016deep` → `he2016deepb`).
+- **Editor → References → Library → "Add from library"** takes a link, a DOI or an arXiv id: the
+  article is registered in the library, used in the project and cited, in one step.
+- **After an import**, "Use in a project" sends what was imported to a project without leaving
+  the dialog.
+
+### Changed (vocabulary: spaces; English as the source language, ADR-0008)
+
+- **Workspaces are now spaces.** The word "workspace" named the group of projects, the mounted
+  directory, the editor screen and the product; it is retired and each meaning has its own term
+  ([docs/GLOSSARY.md](docs/GLOSSARY.md)). In the UI: *Spaces* / *Espacios*. The "new space" dialog
+  no longer says a project can be in several (it is in one).
+- **Breaking API changes**: `/workspaces` → `/spaces`, `workspaceId` → `spaceId`,
+  `POST /projects/batch/workspace` → `/projects/batch/space`, `GET /projects?workspace=` → `?space=`,
+  `WORKSPACE_*` → `SPACE_*`, `WORKSPACE_UNAVAILABLE` → `PROJECTS_ROOT_UNAVAILABLE`,
+  `PROJECT_ROOT_UNAVAILABLE` → `PROJECT_FOLDER_UNAVAILABLE`, doctor check `workspace` →
+  `projects_root`, `project.changed` change `workspaces` → `spaces`. Web route `/workspaces/$id` →
+  `/spaces/$id`. Python client: `set_projects_space`, `list_projects(space=…)`.
+- **Migration `0006_spaces`** renames the tables (`space`, `space_project`) and the audit actions,
+  keeping every row; the downgrade restores the old names.
+- **English is the source language and the default.** The English catalog defines the keys and
+  their type; Spanish is typed against it and stays selectable. A stored language is kept.
+- Web code: the editor's translation keys moved from `workspace.*` to `editor.*`; `EditorWorkspace`
+  is `ProjectEditor`, the session hook is `useProjectSession`.
+- Not renamed yet: deployment names (`WORKSPACE_DIR`, `--workspace-dir`, the backup archive, the
+  `/workspace` mount), kept for compatibility.
+
+### Changed (web: settings by section)
+
+- **Settings is an index of sections, one at a time** instead of a table: Appearance, Editor,
+  Sidebar, Git, Agents (MCP) and About. The open section is kept in `?s=` (links and reloads land
+  on it); ↑/↓ walk the index and switching is instant.
+- **Search** (`/` focuses it, Esc clears it) lists every matching setting grouped by section,
+  accent-insensitively, with a count per section in the index.
+- **Git identity and Agents (MCP) edit in place**: name and email with their validation and a Save
+  that only enables after a change; the agents panel is the section itself, no dialog.
+- Scroll fades on the index and the section only on the edge that still has content behind it.
+  The header shows the title alone.
+
+### Changed (web: outline as a table of contents)
+
+- **The Esquema panel is now the document's table of contents** (FR-10): only headings, numbered
+  like LaTeX (starred ones unnumbered), one line each with an ellipsis. Macro definitions, lists,
+  items and equations no longer appear as entries (`define \note`, `Item`, `Enumerate`…).
+- **Figures and tables** by caption ("Tabla 2 · Condiciones experimentales") behind a switch, under
+  their section; the one the cursor is in is marked, like the current section.
+- **Folding** per section (chevron or ←/→) and all at once; folding and the switch animate their
+  height, so what is below slides instead of jumping. Search filters titles and captions,
+  accent-insensitively.
+- **Tooltips** show cut titles and captions in full and what a section holds ("1 figura · 1 tabla");
+  icon buttons say what they do.
+- Built locally from the buffer instead of TexLab symbols: it follows unsaved edits and also works
+  without TexLab and in untrusted projects.
+
 ### Added (web: problems in the editor gutter)
 
 - **Problem icons right after the line numbers** replace the lint marker column: one icon per line

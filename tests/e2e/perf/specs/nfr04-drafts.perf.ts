@@ -13,7 +13,7 @@
  */
 import type { Page } from '@playwright/test';
 import { fixtureProject } from '../../support/api';
-import { expect, openFile, openWorkspace, setPreferences, test, withEditorView } from '../../support/fixtures';
+import { expect, openFile, openEditor, setPreferences, test, withEditorView } from '../../support/fixtures';
 import { API_ORIGIN } from '../../support/stack';
 import { record, summarize } from '../report';
 import { sleep } from '../support';
@@ -50,7 +50,7 @@ async function sample(browser: import('@playwright/test').Browser, scenario: str
   const page = await context.newPage();
   await setPreferences(page);
   try {
-    await openWorkspace(page, project.id);
+    await openEditor(page, project.id);
     await openFile(page, 'main.tex');
     await expect.poll(() => withEditorView(page, (view) => view.state.readOnly as boolean)).toBe(false);
     // New empty line 2; wait until that edit is a server draft (the pipeline is live).

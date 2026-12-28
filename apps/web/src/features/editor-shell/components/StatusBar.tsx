@@ -46,10 +46,10 @@ export function StatusBar({ projectId, texlab, onTexlabRetry, dirtyPaths, notice
   const nf = useMemo(() => new Intl.NumberFormat(i18n.language), [i18n.language]);
 
   return (
-    <footer aria-label={t('workspace.status.label')} className="flex h-7 shrink-0 items-stretch border-t border-border bg-surface text-[12px] text-muted-foreground">
+    <footer aria-label={t('editor.status.label')} className="flex h-7 shrink-0 items-stretch border-t border-border bg-surface text-[12px] text-muted-foreground">
       {words !== null && (
-        <Item className="pl-3" title={t('workspace.status.wordsHint')}>
-          <span className="tabular-nums">{t('workspace.status.words', { count: words, formatted: nf.format(words) })}</span>
+        <Item className="pl-3" title={t('editor.status.wordsHint')}>
+          <span className="tabular-nums">{t('editor.status.words', { count: words, formatted: nf.format(words) })}</span>
         </Item>
       )}
       <button
@@ -74,27 +74,27 @@ export function StatusBar({ projectId, texlab, onTexlabRetry, dirtyPaths, notice
       </Item>
       <Item>
         <CircleDotIcon aria-hidden className={texlab === TEXLAB.READY ? 'size-3 text-success' : texlab === TEXLAB.UNAVAILABLE ? 'size-3 text-warning' : 'size-3'} />
-        <span role="status">{t(`workspace.status.texlab.${texlab}`)}</span>
+        <span role="status">{t(`editor.status.texlab.${texlab}`)}</span>
         {texlab === TEXLAB.UNAVAILABLE && onTexlabRetry && (
           <button type="button" onClick={onTexlabRetry} className="ml-1 px-1 underline-offset-2 hover:underline focus-visible:outline-2 focus-visible:outline-solid focus-visible:outline-ring">
-            {t('workspace.status.texlab.retry')}
+            {t('editor.status.texlab.retry')}
           </button>
         )}
       </Item>
       {connection !== CONNECTION.ONLINE && (
         <Item>
           {connection === CONNECTION.OFFLINE ? <WifiOffIcon aria-hidden className="size-3.5 text-warning" /> : <RefreshCwIcon aria-hidden className="size-3.5" />}
-          <span role="status">{t(`workspace.status.connection.${connection}`)}</span>
+          <span role="status">{t(`editor.status.connection.${connection}`)}</span>
         </Item>
       )}
       <span role="status" aria-live="polite" className="ml-2 flex min-w-0 items-center truncate text-foreground">
         {notice}
       </span>
       <div className="ml-auto flex items-stretch pr-1">
-        {active && cursor && <Item className="tabular-nums">{t('workspace.status.position', { line: cursor.line, col: cursor.col })}</Item>}
+        {active && cursor && <Item className="tabular-nums">{t('editor.status.position', { line: cursor.line, col: cursor.col })}</Item>}
         {active && (
           <Item>
-            {active.bom ? t('workspace.status.encodingBom') : t('workspace.status.encoding')} · {active.eol}
+            {active.bom ? t('editor.status.encodingBom') : t('editor.status.encoding')} · {active.eol}
           </Item>
         )}
         <span aria-hidden className="mx-1 my-1.5 w-px bg-border" />

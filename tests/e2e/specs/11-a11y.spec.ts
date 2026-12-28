@@ -1,12 +1,12 @@
 /**
  * Accessibility (NFR-07): keyboard-operable core flows, visible focus, WCAG 2.1 A/AA with no
- * serious/critical axe violations on the main screens (project list, settings, workspace incl. a
+ * serious/critical axe violations on the main screens (project list, settings, editor incl. a
  * populated PDF pane and an open dialog), and a working "Skip to content" link.
  */
 import AxeBuilder from '@axe-core/playwright';
 import type { Page } from '@playwright/test';
 import { api, fixtureProject, listBuilds, waitForBuild } from '../support/api';
-import { editorContent, expect, mod, openFile, openWorkspace, selectActivity, test } from '../support/fixtures';
+import { editorContent, expect, mod, openFile, openEditor, selectActivity, test } from '../support/fixtures';
 
 const TAGS = ['wcag2a', 'wcag2aa', 'wcag21a', 'wcag21aa'];
 
@@ -30,15 +30,15 @@ async function expectNoSeriousViolations(page: Page, label: string): Promise<voi
 }
 
 test.describe('a11y', () => {
-  test('settings table and the agents (MCP) dialog have no serious or critical axe violations', async ({ page }) => {
+  test('settings sections, the agents (MCP) section included, have no serious or critical axe violations', async ({ page }) => {
     await fixtureProject('thesis');
     await page.goto('/settings'); // redirects to /config
-    const table = page.getByRole('table', { name: 'Settings' });
-    await expect(table.getByRole('rowheader', { name: 'Agents (MCP)' })).toBeVisible();
+    const sections = page.getByRole('navigation', { name: 'Sections' });
+    await expect(sections.getByRole('button', { name: 'Appearance' })).toHaveAttribute('aria-current', 'page');
     await expectNoSeriousViolations(page, '/config');
-    await table.getByRole('row', { name: /Agents \(MCP\)/ }).getByRole('button', { name: 'Configure' }).click();
-    await expect(page.getByRole('dialog', { name: 'Agents (MCP)' }).getByTestId('mcp-command')).toBeVisible();
-    await expectNoSeriousViolations(page, '/config agents dialog');
+    await sections.getByRole('button', { name: 'Agents (MCP)' }).click();
+    await expect(page.getByTestId('mcp-command')).toBeVisible();
+    await expectNoSeriousViolations(page, '/config agents section');
   });
 
   test('project list has no serious or critical axe violations', async ({ page }) => {
@@ -48,19 +48,19 @@ test.describe('a11y', () => {
     await expectNoSeriousViolations(page, '/projects');
   });
 
-  test('workspace (file open, PDF built) and an open dialog have no serious or critical axe violations', async ({ page }) => {
+  test('editor (file open, PDF built) and an open dialog have no serious or critical axe violations', async ({ page }) => {
     const { project } = await fixtureProject('thesis', { trusted: true });
-    await openWorkspace(page, project.id);
+    await openEditor(page, project.id);
     await openFile(page, 'main.tex');
     await page.getByRole('toolbar').getByRole('button', { name: 'Build', exact: true }).click();
     await expect(page.locator('section[aria-label="PDF"] canvas').first()).toBeVisible({ timeout: 120_000 });
     await expect(page.getByRole('group', { name: 'Compiler options' })).toContainText('Built');
-    await expectNoSeriousViolations(page, 'workspace');
+    await expectNoSeriousViolations(page, 'editor');
 
     // Other side panels.
     for (const name of ['Outline', 'Bibliography', 'Source control'] as const) {
       await selectActivity(page, name);
-      await expectNoSeriousViolations(page, `workspace / ${name}`);
+      await expectNoSeriousViolations(page, `editor / ${name}`);
     }
 
     // An open dialog (commit identity prompt).
@@ -75,7 +75,7 @@ test.describe('a11y', () => {
 
   test('keyboard only: reach the editor, build with the shortcut, visible focus on toolbar controls, skip link', async ({ page }) => {
     const { project } = await fixtureProject('thesis', { trusted: true });
-    await openWorkspace(page, project.id);
+    await openEditor(page, project.id);
     // Skip to content: first Tab stop on a freshly loaded page; activating it moves focus into <main>.
     await page.keyboard.press('Tab');
     const skip = page.getByRole('link', { name: 'Skip to content' });
@@ -88,7 +88,7 @@ test.describe('a11y', () => {
     await expect.poll(() => page.evaluate(() => !!document.getElementById('main')?.contains(document.activeElement))).toBe(true);
 
     // Focus indicators on every toolbar control reached with Tab.
-    await openWorkspace(page, project.id);
+    await openEditor(page, project.id);
     await expect(page.locator('header[role="toolbar"]')).toBeVisible();
     await page.keyboard.press('Tab'); // skip link
     const seen: { label: string; ok: boolean; detail: string }[] = [];

@@ -194,7 +194,7 @@ test.describe('local access model', () => {
     const foreign = await apiStatus('POST', '/projects', body, { Origin: 'http://evil.example' });
     expect(foreign.status).toBe(403);
     expect(fs.existsSync(path.join(workspaceDir(), 'evil'))).toBe(false);
-    // Unique folder: one stack (one workspace) serves every browser project of the run, so a fixed
+    // Unique folder: one stack (one projects root) serves every browser project of the run, so a fixed
     // name would already exist (409) for the second browser.
     const control = uniqueName('control-local');
     const local = await apiStatus('POST', '/projects', { ...body, rootRelativePath: control, displayName: control });

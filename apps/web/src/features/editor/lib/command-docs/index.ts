@@ -19,9 +19,9 @@ export function lookupCommand(name: string): CommandDoc | null {
   return doc;
 }
 
-/** Picks the UI language's text; Spanish is the app default. */
+/** Picks the UI language's text; English is the source language and the fallback. */
 export function localize(text: Localized, language: string): string {
-  return language.startsWith('en') ? text.en : text.es;
+  return language.startsWith('es') ? text.es : text.en;
 }
 
 export interface CommandHit {

@@ -23,7 +23,7 @@ import {
   expectDirty,
   mod,
   openFile,
-  openWorkspace,
+  openEditor,
   placeCursor,
   saveActive,
   setPreferences,
@@ -83,7 +83,7 @@ test.describe('save without collateral changes (FR-01, FR-02)', () => {
     const before = hashTree(dir);
     const original = read(dir, 'main.tex');
 
-    await openWorkspace(page, project.id);
+    await openEditor(page, project.id);
     await openFile(page, 'main.tex');
     await typeAtEndOfLine(page, '\\date{}', '\n% edited by e2e');
     await expectDirty(page, 'main.tex');
@@ -110,7 +110,7 @@ test.describe('save without collateral changes (FR-01, FR-02)', () => {
     const project = await registerProject(name, { settings: { autoBuild: false } });
     const before = hashTree(dir);
 
-    await openWorkspace(page, project.id);
+    await openEditor(page, project.id);
     await openFile(page, 'notes.tex');
     await expect.poll(() => editorText(page)).toContain('Straße 😀');
     await expect(statusBar(page)).toContainText(/UTF-8 with BOM · crlf/i);
@@ -139,7 +139,7 @@ test.describe('save without collateral changes (FR-01, FR-02)', () => {
 test.describe('external modification (FR-01)', () => {
   test('a clean tab is reloaded automatically and the user is told', async ({ page }) => {
     const { project, dir } = await fixtureProject('thesis');
-    await openWorkspace(page, project.id);
+    await openEditor(page, project.id);
     await openFile(page, 'refs.bib');
     await expect.poll(() => editorText(page)).toContain('knuth1984');
 
@@ -155,7 +155,7 @@ test.describe('external modification (FR-01)', () => {
 
   test('a dirty tab shows the conflict banner; Compare then "Reload from disk" takes the disk version', async ({ page }) => {
     const { project, dir } = await fixtureProject('thesis');
-    await openWorkspace(page, project.id);
+    await openEditor(page, project.id);
     await openFile(page, 'refs.bib');
     await typeAtEndOfLine(page, '@book{knuth1984,', ' % mine');
     await expectDirty(page, 'refs.bib');
@@ -193,7 +193,7 @@ test.describe('external modification (FR-01)', () => {
 
   test('"Keep mine" keeps the buffer and a later save overwrites the external change deliberately', async ({ page }) => {
     const { project, dir } = await fixtureProject('thesis');
-    await openWorkspace(page, project.id);
+    await openEditor(page, project.id);
     await openFile(page, 'refs.bib');
     await typeAtEndOfLine(page, '@book{knuth1984,', ' % mine');
     const mine = await editorText(page);
@@ -216,7 +216,7 @@ test.describe('external modification (FR-01)', () => {
 test.describe('explorer file operations (FR-01)', () => {
   test('create, rename and delete a file through the explorer, verified on disk', async ({ page }) => {
     const { project, dir } = await fixtureProject('thesis');
-    await openWorkspace(page, project.id);
+    await openEditor(page, project.id);
 
     // Create
     await page.getByRole('button', { name: 'New file', exact: true }).click();
@@ -269,7 +269,7 @@ test.describe('explorer file operations (FR-01)', () => {
 
   test('deleting a file with unsaved changes is blocked until the buffer is resolved', async ({ page }) => {
     const { project, dir } = await fixtureProject('thesis');
-    await openWorkspace(page, project.id);
+    await openEditor(page, project.id);
     await openFile(page, 'chapters/intro.tex');
     await typeAtEndOfLine(page, '\\subsection{Motivación}', ' % wip');
     await expectDirty(page, 'chapters/intro.tex');
@@ -297,7 +297,7 @@ test.describe('explorer file operations (FR-01)', () => {
   test('renaming a file with unsaved changes requires resolving the buffer: Cancel keeps everything, "Save and rename" saves first', async ({ page }) => {
     const { project, dir } = await fixtureProject('thesis');
     const original = read(dir, 'chapters/method.tex');
-    await openWorkspace(page, project.id);
+    await openEditor(page, project.id);
     await openFile(page, 'chapters/method.tex');
     const firstLine = original.split('\n')[0]!;
     await typeAtEndOfLine(page, firstLine, ' % wip');
@@ -334,7 +334,7 @@ test.describe('explorer file operations (FR-01)', () => {
   test('renaming a file with a clean open tab renames directly and the tab follows', async ({ page }) => {
     const { project, dir } = await fixtureProject('thesis');
     const original = read(dir, 'chapters/method.tex');
-    await openWorkspace(page, project.id);
+    await openEditor(page, project.id);
     await openFile(page, 'chapters/method.tex');
     await expectClean(page, 'chapters/method.tex');
 
@@ -354,7 +354,7 @@ test.describe('explorer file operations (FR-01)', () => {
 test.describe('editor behaviour (FR-02)', () => {
   test('a selection on the active line stays visible (the line highlight is translucent)', async ({ page }) => {
     const { project } = await fixtureProject('thesis');
-    await openWorkspace(page, project.id);
+    await openEditor(page, project.id);
     await openFile(page, 'main.tex');
     await placeCursor(page, '\\author{Fixture Author}', 0);
     await page.keyboard.press('Shift+End');
@@ -374,7 +374,7 @@ test.describe('editor behaviour (FR-02)', () => {
 
   test('search & replace replaces every match and a single undo restores the original text', async ({ page }) => {
     const { project } = await fixtureProject('thesis');
-    await openWorkspace(page, project.id);
+    await openEditor(page, project.id);
     await openFile(page, 'main.tex');
     const original = await editorText(page);
     expect(original.match(/\\section\{/g)?.length).toBeGreaterThanOrEqual(2);
@@ -402,7 +402,7 @@ test.describe('editor behaviour (FR-02)', () => {
 
   test('tabs keep their cursor position and scroll when switching back and forth', async ({ page }) => {
     const { project } = await fixtureProject('thesis');
-    await openWorkspace(page, project.id);
+    await openEditor(page, project.id);
 
     await openFile(page, 'chapters/intro.tex');
     await placeCursor(page, 'Párrafo de relleno número 9', 10);
@@ -450,7 +450,7 @@ test.describe('recovery of unsaved drafts (FR-12)', () => {
   test('reloading after an unsaved edit offers recovery; Restore brings the text back as unsaved, disk untouched', async ({ page }) => {
     const { project, dir } = await fixtureProject('thesis');
     const before = hashTree(dir);
-    await openWorkspace(page, project.id);
+    await openEditor(page, project.id);
     const typed = await typeUnsaved(page, project.id, 'main.tex');
     expect(hashTree(dir)).toEqual(before);
 
@@ -481,7 +481,7 @@ test.describe('recovery of unsaved drafts (FR-12)', () => {
   test('"Later" keeps the recovery option available (banner + Review), and Restore still works afterwards', async ({ page }) => {
     const { project, dir } = await fixtureProject('thesis');
     const before = hashTree(dir);
-    await openWorkspace(page, project.id);
+    await openEditor(page, project.id);
     const typed = await typeUnsaved(page, project.id, 'refs.bib');
 
     await page.reload();
@@ -513,14 +513,14 @@ test.describe('recovery of unsaved drafts (FR-12)', () => {
 
   test('a draft whose file changed on disk is flagged and compared before restoring', async ({ page }) => {
     const { project, dir } = await fixtureProject('thesis');
-    await openWorkspace(page, project.id);
+    await openEditor(page, project.id);
     await typeUnsaved(page, project.id, 'refs.bib');
     // Leave without saving, and the file changes meanwhile.
     await page.goto('/projects');
     const external = read(dir, 'refs.bib').replace('doe2020', 'doe2020changed');
     fs.writeFileSync(path.join(dir, 'refs.bib'), external);
 
-    // Not openWorkspace(): the modal recovery dialog may already hide the explorer tree (aria-hidden).
+    // Not openEditor(): the modal recovery dialog may already hide the explorer tree (aria-hidden).
     await page.goto(`/projects/${project.id}`);
     const dialog = page.getByRole('dialog', { name: 'Unsaved changes from your previous session' });
     await expect(dialog).toBeVisible({ timeout: 30_000 });
@@ -579,7 +579,7 @@ test.describe('recovery of unsaved drafts (FR-12)', () => {
 
     // Session 1: unsaved edit persisted as a draft, then the browser crashes.
     const first = await freshBrowser(browser);
-    await openWorkspace(first.page, project.id);
+    await openEditor(first.page, project.id);
     const typed = await typeUnsaved(first.page, project.id, 'main.tex');
     const [original] = await listDrafts(first.page, project.id, 'main.tex');
     await crash(first.context);
@@ -635,7 +635,7 @@ test.describe('recovery of unsaved drafts (FR-12)', () => {
     const { project, dir } = await fixtureProject('thesis');
     const before = hashTree(dir);
     const first = await freshBrowser(browser);
-    await openWorkspace(first.page, project.id);
+    await openEditor(first.page, project.id);
     const typed = await typeUnsaved(first.page, project.id, 'refs.bib');
     await crash(first.context);
 
@@ -659,5 +659,65 @@ test.describe('recovery of unsaved drafts (FR-12)', () => {
     } finally {
       await context.close();
     }
+  });
+});
+
+test.describe('automatic saving and editing keys', () => {
+  test('off: nothing is written; on (from the ⋯ panel): typing is saved by itself, and building does not ask', async ({ page }) => {
+    const { project, dir } = await fixtureProject('thesis', { trusted: true });
+    await openEditor(page, project.id);
+    await openFile(page, 'main.tex');
+    await typeAtEndOfLine(page, '\\date{}', '\n% first');
+    await expectDirty(page, 'main.tex');
+    await page.waitForTimeout(2000);
+    expect(read(dir, 'main.tex')).not.toContain('% first');
+
+    // Turning it on saves what was pending.
+    await page.getByRole('button', { name: 'More actions', exact: true }).click();
+    await page.getByRole('switch', { name: 'Save automatically' }).click();
+    await expect.poll(() => read(dir, 'main.tex')).toContain('% first');
+    await expectClean(page, 'main.tex');
+    await page.keyboard.press('Escape');
+
+    await typeAtEndOfLine(page, '% first', ' second');
+    await expect.poll(() => read(dir, 'main.tex')).toContain('% first second');
+    await expectClean(page, 'main.tex');
+
+    await typeAtEndOfLine(page, '% first second', ' third');
+    await page.keyboard.press('ControlOrMeta+Enter');
+    await expect.poll(() => read(dir, 'main.tex')).toContain('% first second third');
+    await expect(page.getByRole('alertdialog')).toHaveCount(0);
+  });
+
+  test('⌘⌫ deletes the line, ⌘⇧B toggles bold, and the shortcuts dialog lists them', async ({ page }) => {
+    test.skip(process.platform !== 'darwin', 'macOS keys');
+    const { project, dir } = await fixtureProject('thesis');
+    const original = read(dir, 'main.tex');
+    await openEditor(page, project.id);
+    await openFile(page, 'main.tex');
+    await placeCursor(page, '\\date{}');
+    await page.keyboard.press('Meta+Backspace');
+    await saveActive(page);
+    await expectClean(page, 'main.tex');
+    expect(read(dir, 'main.tex')).toBe(original.replace('\\date{}\n', ''));
+
+    await page.keyboard.press('Meta+z');
+    await placeCursor(page, '\\date{}');
+    await page.keyboard.press('Alt+Enter');
+    await page.keyboard.press('Meta+Shift+b');
+    await page.keyboard.type('hola');
+    await saveActive(page);
+    await expectClean(page, 'main.tex');
+    expect(read(dir, 'main.tex')).toBe(original.replace('\\date{}\n', '\\date{}\n\\textbf{hola}\n'));
+    await page.keyboard.press('Meta+Shift+b');
+    await saveActive(page);
+    await expectClean(page, 'main.tex');
+    expect(read(dir, 'main.tex')).toBe(original.replace('\\date{}\n', '\\date{}\nhola\n'));
+
+    await page.getByRole('button', { name: 'More actions', exact: true }).click();
+    await page.getByRole('button', { name: 'Keyboard shortcuts' }).click();
+    const dialog = page.getByRole('dialog', { name: 'Keyboard shortcuts' });
+    await expect(dialog.getByText('Delete line', { exact: true })).toBeVisible();
+    await expect(dialog.getByText('⌘⌫', { exact: true })).toBeVisible();
   });
 });

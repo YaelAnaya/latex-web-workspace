@@ -375,7 +375,7 @@ async def test_resource_list_is_paginated(live_api: LiveApi, thesis) -> None:
 async def test_resource_of_another_project_is_refused(
     live_api: LiveApi, thesis, human: LatexwsClient
 ) -> None:
-    other_root = live_api.workspace / "other"
+    other_root = live_api.projects_root / "other"
     other_root.mkdir()
     (other_root / "main.tex").write_text("\\documentclass{article}\n")
     other = human.register_project("other")
@@ -395,8 +395,8 @@ async def test_resource_of_another_project_is_refused(
 async def test_tools_cannot_target_another_project(
     live_api: LiveApi, thesis, human: LatexwsClient
 ) -> None:
-    (live_api.workspace / "other").mkdir()
-    (live_api.workspace / "other" / "main.tex").write_text("x\n")
+    (live_api.projects_root / "other").mkdir()
+    (live_api.projects_root / "other" / "main.tex").write_text("x\n")
     other = human.register_project("other")
     async with connect(live_api, thesis["id"], **FULL) as client:
         for name, args in (

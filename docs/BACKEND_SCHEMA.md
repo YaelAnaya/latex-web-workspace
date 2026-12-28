@@ -1,6 +1,6 @@
 # Backend Schema · v0.2.0
 
-Versioned REST contract and WebSocket events, Pydantic models, reference DDL [schema.sql](schema.sql) (head, after migration `0005_library`; `0002_local_access` is described in [ADR-0006](adr/ADR-0006-local-no-auth.md), workspaces in [ADR-0007](adr/ADR-0007-projects-workspaces-library.md)). Alembic migrations and SQLAlchemy 2 repositories to be implemented. Do not expose the DB to CLI/MCP/worker.
+Versioned REST contract and WebSocket events, Pydantic models, reference DDL [schema.sql](schema.sql) (head, after migration `0007_reference_proposals`; `0002_local_access` is described in [ADR-0006](adr/ADR-0006-local-no-auth.md), spaces in [ADR-0007](adr/ADR-0007-projects-workspaces-library.md)). Alembic migrations and SQLAlchemy 2 repositories to be implemented. Do not expose the DB to CLI/MCP/worker.
 
 ## 1. Data model
 
@@ -16,8 +16,8 @@ erDiagram
   ARTIFACT ||--o| LAST_GOOD_ARTIFACT : selected
   PROJECT ||--o| EDITOR_LEASE : locks
   PROJECT ||--o{ PATCH_PROPOSAL : contains
-  WORKSPACE ||--o{ WORKSPACE_PROJECT : groups
-  PROJECT ||--o| WORKSPACE_PROJECT : "belongs to at most one"
+  SPACE ||--o{ SPACE_PROJECT : groups
+  PROJECT ||--o| SPACE_PROJECT : "belongs to at most one"
   PROJECT ||--o| PROJECT_LIFECYCLE : "archived / trashed"
   REFERENCE ||--o{ PROJECT_REFERENCE : "used by"
   PROJECT ||--o{ PROJECT_REFERENCE : uses
@@ -36,9 +36,9 @@ erDiagram
 | last_good_artifact | pointer to the last valid artifact of the same project |
 | editor_lease | generation and expiration, known dirty paths; keyed by generation, no principal |
 | patch_proposal | one file, hash, diff, digest, status, approval and expiry; proposer: `client_id TEXT NOT NULL` (client key), `client_kind` (web/cli/mcp), `client_label`; approver: `approved_by_kind`, `approved_by_label`; `UNIQUE(project_id, client_id, idempotency_key)` |
-| workspace | UUID, name (1..80 characters after trimming, unique ignoring case), timestamps. A named group of projects; deleting it leaves its projects registered with no workspace |
-| workspace_project | `(workspace_id, project_id)` link with `added_at`; `UNIQUE(project_id)` (a project is in at most one workspace); both foreign keys cascade |
-| project_lifecycle | optional `archived_at` / `trashed_at` per project; no row means active. Archive and trash keep the workspace membership |
+| space | UUID, name (1..80 characters after trimming, unique ignoring case), timestamps. A named group of projects; deleting it leaves its projects registered with no space |
+| space_project | `(space_id, project_id)` link with `added_at`; `UNIQUE(project_id)` (a project is in at most one space); both foreign keys cascade |
+| project_lifecycle | optional `archived_at` / `trashed_at` per project; no row means active. Archive and trash keep the space membership |
 | reference | One entry of the global reference library: UUID, `citekey` (1..200 chars), `citekey_folded` (NFC + casefold, UNIQUE: keys are unique ignoring case), `entry_type` (lowercase), `fields` (JSON `[[name, rawValue], …]` in source order, raw values with delimiters, `#` and macros kept; ≤ 100 fields, each ≤ 20 000 chars), `doi` (normalised: lowercase, no `https://(dx.)doi.org/` or `doi:` prefix; indexed), derived plain `author`/`title`/`year` for search, timestamps |
 | project_reference | `(project_id, reference_id)` explicit usage with `added_at`; both foreign keys cascade |
 | project_library_file | ownership record of the generated `pliego.bib`: `path` (default `pliego.bib`), `generated_hash` (SHA-256 of Pliego's last successful write), `generated_at`; cascades with the project |
@@ -52,6 +52,12 @@ Migration `0004_single_workspace` (down revision `0003_workspaces`): collapses m
 
 Migration `0005_library` (down revision `0004_single_workspace`): creates `reference` (+ `idx_reference_doi`), `project_reference` (+ `idx_project_reference_reference`) and `project_library_file` ([ADR-0007](adr/ADR-0007-projects-workspaces-library.md) §3). Downgrade drops them (the library is lost). Connections register the deterministic SQL function `lws_fold(text)` (NFC + casefold) used by library search.
 
+Migration `0006_spaces` (down revision `0005_library`): the group of projects is a **space** ([ADR-0008](adr/ADR-0008-vocabulary.md)). Re-creates `workspace` → `space` and `workspace_project` → `space_project` (`workspace_id` → `space_id`) with their indexes, copies every row and rewrites `audit_event.action` `workspace.*` → `space.*`. Lossless both ways.
+
+Migration `0007_reference_proposals` (down revision `0006_spaces`): creates `reference_proposal` with a partial unique index on `identity` (normalised DOI, else folded title) while pending, and an index on status ([ADR-0011](adr/ADR-0011-academic-research-mcp.md)). Downgrade drops it. Routes: `GET|POST /library/proposals` (open to agents, which list only their own) and `POST /library/proposals/{proposalId}/accept|reject` (human only).
+
+Provider keys are not in the database: `state_dir/research.json` (0600). Routes: `GET /research/providers` (no keys), `PUT /research/providers/{provider}` (human only), `GET /research/credentials` (keys of enabled providers; 403 `LOCAL_CLIENT_REQUIRED` for the web UI).
+
 ## 2. API conventions
 
 Prefix `/api/v1`, JSON camelCase; UUID strings; relative paths UTF-8 with `/` in body/query (do not interpolate arbitrary paths into URLs); errors `application/problem+json` with `type,title,status,detail,code,requestId,retryable`; no stack traces. Cursor-based lists with `limit` 1..200. No authentication; access is limited by the local access guard ([ADR-0006](adr/ADR-0006-local-no-auth.md)): exact `Host` allowlist (400 `HOST_NOT_ALLOWED`), `Origin` and `Sec-Fetch-Site` checks (403 `CROSS_ORIGIN_FORBIDDEN`), no CORS. Mutations (POST/PUT/PATCH/DELETE) must send `Content-Type: application/json`, even without a body, else 415 `UNSUPPORTED_MEDIA_TYPE`; only `POST P/files` for assets may use `multipart/form-data`, and then requires an allowed Origin or neither Origin nor Sec-Fetch-Site. Clients declare themselves with `X-Latexws-Client: web|cli|mcp` (default `web` with an allowed Origin, else `cli`; invalid gives 422 `CLIENT_INVALID`), optional `X-Latexws-Client-Label` (1..100 printable chars) and `X-Latexws-Client-Id` (UUID, one per process; MCP generates it); these are self-declared, for audit/events/UX, not a security control. Strong byte ETag (`"<sha256>"`); `If-Match` required for overwrite, `If-None-Match: *` for create, 428 if missing; 412 hash mismatch, 409 dirty/lease/snapshot conflict, 403 forbidden (`CROSS_ORIGIN_FORBIDDEN`, `HUMAN_REQUIRED`, `BROWSER_REQUIRED`, `SELF_APPROVAL_FORBIDDEN`, `PROPOSAL_CLIENT_MISMATCH`), 415 media type, 422 input (including `CLIENT_INVALID`), 429 limit, 503 service offline. PATCH proposal `baseHash` in body. There is no 401 anywhere. `Idempotency-Key` for POST build/proposal; repeating the payload returns the same object, a different one returns 409. No shell/raw filesystem endpoints.
@@ -63,14 +69,14 @@ In tables, `P` = `/api/v1/projects/{projectId}`; `A` = `/api/v1`. Permission voc
 | GET A/health | version and basic readiness | local |
 | GET A/doctor | services and versions (no secrets) | local (public) |
 | GET A/projects-root/directories | relative parent, cursor → folders of the projects root | human (not mcp) |
-| GET/POST A/projects | list: `status` (all\|active\|archived\|trashed), `workspace` (workspace id, or `none` for projects in no workspace; unknown id → 404 `WORKSPACE_NOT_FOUND`), cursor, limit. Create: `rootRelativePath`, optional `displayName`, `template`, `workspaceId` (joins that workspace in the same unit of work; unknown → 404 `WORKSPACE_NOT_FOUND`, nothing created) → project | list: local; create: human (not mcp) |
-| POST A/projects/batch/workspace | `{projectIds: string[1..500 unique], workspaceId: string\|null}` → `{items: Project[]}` in request order; moves every project into the workspace (replacing its current one) or clears it with `null`; all or nothing (404 `PROJECT_NOT_FOUND` / `WORKSPACE_NOT_FOUND`, 422 on bad size, duplicates or missing `workspaceId`) | human (not mcp) |
+| GET/POST A/projects | list: `status` (all\|active\|archived\|trashed), `space` (space id, or `none` for projects in no space; unknown id → 404 `SPACE_NOT_FOUND`), cursor, limit. Create: `rootRelativePath`, optional `displayName`, `template`, `spaceId` (joins that space in the same unit of work; unknown → 404 `SPACE_NOT_FOUND`, nothing created) → project | list: local; create: human (not mcp) |
+| POST A/projects/batch/space | `{projectIds: string[1..500 unique], spaceId: string\|null}` → `{items: Project[]}` in request order; moves every project into the space (replacing its current one) or clears it with `null`; all or nothing (404 `PROJECT_NOT_FOUND` / `SPACE_NOT_FOUND`, 422 on bad size, duplicates or missing `spaceId`) | human (not mcp) |
 | POST A/projects/batch/lifecycle | `{projectIds: string[1..500 unique], change: "archive"\|"trash", value: boolean}` → `{items: Project[]}`; same semantics as `PUT P/archive` / `PUT P/trash`, all or nothing (404 `PROJECT_NOT_FOUND`) | human (not mcp) |
 | PUT P/archive, PUT P/trash | `{archived}` / `{trashed}` → project | human (not mcp) |
-| GET/POST A/workspaces | list (sorted by name, `projectCount` = active members) / `{name}` (1..80; 409 `WORKSPACE_EXISTS`, 422 `WORKSPACE_NAME_INVALID`) | list: local; create: human (not mcp) |
-| GET/PATCH/DELETE A/workspaces/{workspaceId} | workspace / rename / delete the group only (projects stay, with no workspace) | read: local; write: human (not mcp) |
-| PUT A/workspaces/{workspaceId}/projects/{projectId} | moves the project into the workspace, replacing any previous one; idempotent → workspace | human (not mcp) |
-| DELETE A/workspaces/{workspaceId}/projects/{projectId} | clears the project's workspace only if it is this one; idempotent → workspace | human (not mcp) |
+| GET/POST A/spaces | list (sorted by name, `projectCount` = active members) / `{name}` (1..80; 409 `SPACE_EXISTS`, 422 `SPACE_NAME_INVALID`) | list: local; create: human (not mcp) |
+| GET/PATCH/DELETE A/spaces/{spaceId} | space / rename / delete the group only (projects stay, with no space) | read: local; write: human (not mcp) |
+| PUT A/spaces/{spaceId}/projects/{projectId} | moves the project into the space, replacing any previous one; idempotent → space | human (not mcp) |
+| DELETE A/spaces/{spaceId}/projects/{projectId} | clears the project's space only if it is this one; idempotent → space | human (not mcp) |
 | GET P | metadata, revision state | local |
 | PATCH P/settings | root, engine, auto, timeout | human (not mcp) |
 | PUT P/trust | trusted boolean | human (not mcp) |
@@ -106,7 +112,7 @@ In tables, `P` = `/api/v1/projects/{projectId}`; `A` = `/api/v1`. Permission voc
 | GET P/references | same query and shape as `GET A/library/references` filtered to the project | local |
 | PUT/DELETE P/references/{referenceId} | use / stop using (idempotent) → Reference; regenerates `pliego.bib` | human (not mcp) |
 | GET P/library-file | `{path, state: absent\|synced\|modified\|missing\|unavailable, stale, referenceCount, loaded, rootTex}`; `loaded` = the root `.tex` has `\addbibresource{pliego.bib}` or a `\bibliography{…}` listing `pliego` (commented lines ignored); `stale` = Pliego's file but older than the library | local |
-| POST P/library-file/restore | overwrite with the generated version → library-file status; 409 `PROJECT_TRASHED`, 503 `PROJECT_ROOT_UNAVAILABLE` | human (not mcp) |
+| POST P/library-file/restore | overwrite with the generated version → library-file status; 409 `PROJECT_TRASHED`, 503 `PROJECT_FOLDER_UNAVAILABLE` | human (not mcp) |
 | POST P/library-file/adopt-edits | parse the on-disk file: each entry updates the library reference with its citekey (or creates it) and is used by the project; used references missing from the file stop being used; then regenerate → `{created[], updated[], unchanged, removed[], file}`; 404 `LIBRARY_FILE_NOT_FOUND`, 422 `LIBRARY_FILE_UNREADABLE` / `REFERENCE_INVALID`, 409 `PROJECT_TRASHED` | human (not mcp) |
 | GET P/git/status, /git/diff, /git/log | path/staged filters | local + trust |
 | POST P/git/init, /git/stage, /git/unstage, /git/commit | base state and typed args | human (not mcp) + trust |
@@ -123,7 +129,7 @@ Removed with ADR-0006: `/auth/*` (bootstrap, browser codes, session) and `/token
 
 **Generated `pliego.bib`.** Written at the project root after every change of the project's usage or of a reference it uses: a two-line `%` header ("Generated by Pliego … Do not edit") then the used references sorted by citekey (`@type{key,\n  name = value,\n}`, raw values verbatim). Created on first usage; when usage drops to zero a file Pliego owns becomes header-only (never deleted). Before writing, the on-disk SHA-256 must equal `generated_hash` (or the file be absent, or already equal the new content); otherwise it is left alone (`modified`) until restore/adopt-edits. Writes hold the project lock, use the atomic symlink-safe write and publish `file.created`/`document.changed` (origin of the caller) like any other write; trashed projects and unavailable roots are skipped (`unavailable`). Untrusted projects are written like document saves (trust gates TeX, LSP and Git only). Library writes are audited as `library.reference.create|update|delete`, `library.import`, `library.usage.add|remove` (with the project), `library.file.restore` and `library.file.adopt_edits`; usage changes also publish `project.changed` with `change: "library"`.
 
-Text file create uses PUT with `If-None-Match`; POST files restricted to new directories/assets, no overwrite. `GET /projects` returns all registered projects to any client (each carries `workspaceId`, nullable: the one workspace it belongs to); the MCP adapter itself is bound to one project with `--project`. `build` validates configured root and engine, not free paths or shell arguments. The bibliography parser for the active buffer may run in the frontend; the API indexes saved disk content.
+Text file create uses PUT with `If-None-Match`; POST files restricted to new directories/assets, no overwrite. `GET /projects` returns all registered projects to any client (each carries `spaceId`, nullable: the one space it belongs to); the MCP adapter itself is bound to one project with `--project`. `build` validates configured root and engine, not free paths or shell arguments. The bibliography parser for the active buffer may run in the frontend; the API indexes saved disk content.
 
 ## 3. Reference DTO
 
@@ -151,7 +157,7 @@ Inverse requires validating current hash and dirty state of the target before ju
 {"schemaVersion":1,"epoch":"boot-uuid","seq":42,"projectId":"project-uuid","type":"document.changed","data":{"path":"main.tex","diskHash":"sha256","origin":"mcp"}}
 ```
 
-Types: `document.changed`, `file.created`, `file.deleted`, `file.renamed`, `build.status`, `build.log_available`, `artifact.ready`, `diagnostics.updated`, `lsp.status`, `proposal.changed`, `lease.changed`, `git.changed`, `project.changed` (`change`: created, registered, settings, trust, unregistered, lifecycle, workspaces, library). Stream sequence per project. Ring replay max 1000 per project; `resume` epoch/lastSeq → replay or `resync_required`; GET state to recover. Allowed `Origin` required on the WebSocket handshake (no cookies, no tokens); the event stream is not available to clients without an Origin (CLI/MCP poll REST). Event `origin`: `ui` for web, `cli`, `mcp` by declared client kind. Messages limited and heartbeat. Events are not authority for metadata; refetch/invalidate.
+Types: `document.changed`, `file.created`, `file.deleted`, `file.renamed`, `build.status`, `build.log_available`, `artifact.ready`, `diagnostics.updated`, `lsp.status`, `proposal.changed`, `lease.changed`, `git.changed`, `project.changed` (`change`: created, registered, settings, trust, unregistered, lifecycle, spaces, library). Stream sequence per project. Ring replay max 1000 per project; `resume` epoch/lastSeq → replay or `resync_required`; GET state to recover. Allowed `Origin` required on the WebSocket handshake (no cookies, no tokens); the event stream is not available to clients without an Origin (CLI/MCP poll REST). Event `origin`: `ui` for web, `cli`, `mcp` by declared client kind. Messages limited and heartbeat. Events are not authority for metadata; refetch/invalidate.
 
 LSP WS envelope `requestId`, `method`, `path`, `version`, `params`; server `requestId`, `result/error`, `version`. Allowlist `open`, `change`, `close`, `save`, `complete`, `resolve`, `hover`, `definition`, `references`, `symbols`, `cancel`; map to LSP internally. `resolve` (`completionItem/resolve`) fills `documentation`/`detail` of one completion item, for example citation details: request `{requestId, method:"resolve", path, version, params:{item:{label, data}}}`, where `data` is the opaque string the server put on an item of an earlier `complete` result. The result is one completion item (same DTO as `complete` items, `data` echoed), sanitized like hover (HTML stripped, links and images flattened, size capped). `complete` items carry `data` (`"<requestId>:<n>"`, an index into a bounded per-session LRU cache of the raw TexLab items, 2048 entries; TexLab's own `data` is never sent to the client). Unknown, expired or other-document `data` gives `error.code = "RESOLVE_UNAVAILABLE"`; an older document `version` gives `stale: true`. The status message lists `resolve` in `methods` only when TexLab advertises `completionProvider.resolveProvider`. Do not send arbitrary JSON-RPC or execution. JSON Schema tests, TS codegen and OpenAPI review in CI.
 

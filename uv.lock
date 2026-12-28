@@ -11,6 +11,7 @@ members = [
     "latexws-mcp",
     "latexws-worker",
     "latexws-workspace",
+    "pliego-research",
 ]
 
 [[package]]
@@ -725,6 +726,35 @@ sdist = { url = "https://files.pythonhosted.org/packages/5a/82/42f767fc1c1143d6f
 wheels = [
     { url = "https://files.pythonhosted.org/packages/f1/d9/7fb5aa316bc299258e68c73ba3bddbc499654a07f151cba08f6153988714/pathspec-1.1.1-py3-none-any.whl", hash = "sha256:a00ce642f577bf7f473932318056212bc4f8bfdf53128c78bbd5af0b9b20b189", size = 57328, upload-time = "2026-04-27T01:46:07.06Z" },
 ]
+
+[[package]]
+name = "pliego-research"
+version = "0.2.0"
+source = { editable = "apps/research" }
+dependencies = [
+    { name = "httpx" },
+    { name = "latexws-client" },
+    { name = "latexws-contracts" },
+    { name = "latexws-mcp" },
+    { name = "mcp" },
+]
+
+[package.dev-dependencies]
+dev = [
+    { name = "latexws-api" },
+]
+
+[package.metadata]
+requires-dist = [
+    { name = "httpx", specifier = ">=0.28" },
+    { name = "latexws-client", editable = "packages/python-client" },
+    { name = "latexws-contracts", editable = "packages/contracts" },
+    { name = "latexws-mcp", editable = "apps/mcp" },
+    { name = "mcp", specifier = "==2.3.0" },
+]
+
+[package.metadata.requires-dev]
+dev = [{ name = "latexws-api", editable = "apps/api" }]
 
 [[package]]
 name = "pluggy"

@@ -34,10 +34,10 @@ project_settings = Table(
     Column("timeout_seconds", Integer, nullable=False),
 )
 
-# --- workspaces and project lifecycle (0003, single membership since 0004) ------------
+# --- spaces and project lifecycle (0003, single membership since 0004) ------------
 
-workspace = Table(
-    "workspace",
+space = Table(
+    "space",
     metadata,
     Column("id", Text, primary_key=True),
     Column("name", Text, nullable=False),
@@ -45,11 +45,11 @@ workspace = Table(
     Column("updated_at", Text, nullable=False),
 )
 
-# A project is in at most one workspace: ``project_id`` is UNIQUE (idx_workspace_project_project).
-workspace_project = Table(
-    "workspace_project",
+# A project is in at most one space: ``project_id`` is UNIQUE (idx_space_project_project).
+space_project = Table(
+    "space_project",
     metadata,
-    Column("workspace_id", Text, primary_key=True),
+    Column("space_id", Text, primary_key=True),
     Column("project_id", Text, primary_key=True),
     Column("added_at", Text, nullable=False),
 )
@@ -95,6 +95,32 @@ project_library_file = Table(
     Column("path", Text, nullable=False),
     Column("generated_hash", Text),
     Column("generated_at", Text),
+)
+
+# --- reference proposals (0007) ----------------------------------------------------------
+
+reference_proposal = Table(
+    "reference_proposal",
+    metadata,
+    Column("id", Text, primary_key=True),
+    Column("identity", Text, nullable=False),
+    Column("bibtex", Text, nullable=False),
+    Column("citekey", Text, nullable=False),
+    Column("entry_type", Text, nullable=False),
+    Column("fields", Text, nullable=False),  # JSON [[name, rawValue], …]
+    Column("doi", Text),
+    Column("title", Text),
+    Column("author", Text),
+    Column("year", Text),
+    Column("sources", Text, nullable=False),  # JSON [name, …]
+    Column("source_url", Text),
+    Column("note", Text),
+    Column("client_key", Text, nullable=False),
+    Column("client_label", Text),
+    Column("status", Text, nullable=False),
+    Column("created_at", Text, nullable=False),
+    Column("decided_at", Text),
+    Column("reference_id", Text),
 )
 
 app_setting = Table(

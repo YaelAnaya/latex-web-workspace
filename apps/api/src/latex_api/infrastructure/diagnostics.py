@@ -1,4 +1,4 @@
-"""Doctor probes: database, directories, workspace mount, worker heartbeat, toolchain.
+"""Doctor probes: database, directories, projects root, worker heartbeat, toolchain.
 
 ``GET /doctor`` is public (ADR-0006): details are short statuses, never secrets or host paths.
 """
@@ -64,7 +64,7 @@ class DoctorProbe:
         checks: list[Check] = [self._database()]
         checks += [self._writable(name, path) for name, path in self._dirs.items()]
         checks.append(self._readable("results_dir", self._results))
-        checks.append(self._workspace_check())
+        checks.append(self._projects_root_check())
         heartbeat = self._read_heartbeat()
         checks.append(self._worker_check(heartbeat))
         checks.append(self._toolchain_check(heartbeat))
@@ -107,21 +107,21 @@ class DoctorProbe:
             return (name, "error", "directory not readable")
         return (name, "ok", "readable")
 
-    def _workspace_check(self) -> Check:
+    def _projects_root_check(self) -> Check:
         p = self._projects_root
         try:
             st = os.lstat(p)
         except FileNotFoundError:
-            return ("workspace", "error", "workspace mount missing")
+            return ("projects_root", "error", "projects root missing")
         except OSError:
-            return ("workspace", "error", "workspace mount not accessible")
+            return ("projects_root", "error", "projects root not accessible")
         if not stat.S_ISDIR(os.stat(p).st_mode):
-            return ("workspace", "error", "workspace is not a directory")
+            return ("projects_root", "error", "projects root is not a directory")
         if not os.access(p, os.R_OK | os.W_OK | os.X_OK):
-            return ("workspace", "error", "workspace not readable/writable")
+            return ("projects_root", "error", "projects root not readable/writable")
         if stat.S_ISLNK(st.st_mode):
-            return ("workspace", "ok", "present (configured path is a symlink)")
-        return ("workspace", "ok", "present and writable")
+            return ("projects_root", "ok", "present (configured path is a symlink)")
+        return ("projects_root", "ok", "present and writable")
 
     def _read_heartbeat(self) -> dict[str, Any] | None:
         path = self._results / "_worker" / "heartbeat.json"

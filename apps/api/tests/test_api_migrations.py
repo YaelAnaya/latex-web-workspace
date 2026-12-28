@@ -14,7 +14,8 @@ from latex_api.infrastructure.db.engine import create_sqlite_engine
 from latex_api.infrastructure.db.tables import metadata
 
 SCHEMA_SQL = REPO_ROOT / "docs" / "schema.sql"
-HEAD = "0005_library"
+HEAD = "0007_reference_proposals"
+V4 = "0004_single_workspace"
 
 
 def _normalize(sql: str) -> str:
@@ -42,7 +43,7 @@ def test_upgrade_reproduces_reference_ddl(engine, tmp_path: Path) -> None:
     reference.executescript(SCHEMA_SQL.read_text())
     migrated = sqlite3.connect(tmp_path / "db.sqlite")
     expected = _master(reference)
-    assert len(expected) == 25  # 18 tables + 7 indexes (autoindexes excluded)
+    assert len(expected) == 28  # 19 tables + 9 indexes (autoindexes excluded)
     assert _master(migrated) == expected
     assert migrate.current_revision(engine) == migrate.head_revision() == HEAD
 
@@ -386,8 +387,8 @@ def test_0004_collapses_multi_memberships_and_enforces_uniqueness(engine) -> Non
     migrate.upgrade(engine, "0003_workspaces")
     with engine.begin() as conn:
         _seed_v3_memberships(conn)
-    migrate.upgrade(engine)
-    assert migrate.current_revision(engine) == HEAD
+    migrate.upgrade(engine, V4)
+    assert migrate.current_revision(engine) == V4
     with engine.connect() as conn:
         rows = [
             tuple(r)
@@ -411,13 +412,13 @@ def test_0004_downgrade_relaxes_the_index_and_keeps_rows(engine) -> None:
     migrate.upgrade(engine, "0003_workspaces")
     with engine.begin() as conn:
         _seed_v3_memberships(conn)
-    migrate.upgrade(engine)
+    migrate.upgrade(engine, V4)
     migrate.downgrade(engine, "0003_workspaces")
     with engine.begin() as conn:
         assert conn.exec_driver_sql("SELECT count(*) FROM workspace_project").scalar() == 3
         conn.exec_driver_sql("INSERT INTO workspace_project VALUES ('w-b', 'p3', 'now')")
-    migrate.upgrade(engine)  # collapses again
-    assert migrate.current_revision(engine) == HEAD
+    migrate.upgrade(engine, V4)  # collapses again
+    assert migrate.current_revision(engine) == V4
 
 
 # -- 0005: reference library -----------------------------------------------------------------------
@@ -476,5 +477,81 @@ def test_0005_downgrade_drops_the_library(engine) -> None:
         )
         assert not names & {"reference", "project_reference", "project_library_file"}
         assert conn.exec_driver_sql("SELECT count(*) FROM project").scalar() == 1
+    migrate.upgrade(engine)
+    assert migrate.current_revision(engine) == HEAD
+
+
+# -- 0006: workspaces renamed to spaces ------------------------------------------------------------
+
+
+def _seed_v5_workspaces(conn) -> None:  # noqa: ANN001 - SQLAlchemy connection
+    def sql(statement: str, *params: object) -> None:
+        conn.exec_driver_sql(statement, params)
+
+    for pid in ("p1", "p2"):
+        sql("INSERT INTO project VALUES (?, ?, ?, ?, 0, ?, ?)", pid, pid, pid, pid, T, T)
+    sql("INSERT INTO workspace VALUES ('w1', 'Tesis', ?, ?)", T, T)
+    sql("INSERT INTO workspace VALUES ('w2', 'Cursos', ?, ?)", T, T)
+    sql("INSERT INTO workspace_project VALUES ('w1', 'p1', ?)", T)
+    for action in ("workspace.create", "workspace.add_project", "project.create"):
+        sql(
+            "INSERT INTO audit_event(client_kind, action, outcome, request_id, metadata_json, "
+            "created_at) VALUES ('web', ?, 'ok', 'r', '{}', ?)",
+            action,
+            T,
+        )
+
+
+def _audit_actions(conn) -> list[str]:  # noqa: ANN001 - SQLAlchemy connection
+    return [r[0] for r in conn.exec_driver_sql("SELECT action FROM audit_event ORDER BY id")]
+
+
+def test_0006_renames_workspaces_to_spaces_and_keeps_every_row(engine) -> None:
+    migrate.upgrade(engine, "0005_library")
+    with engine.begin() as conn:
+        _seed_v5_workspaces(conn)
+    migrate.upgrade(engine)
+    assert migrate.current_revision(engine) == HEAD
+    with engine.connect() as conn:
+        assert [
+            tuple(r) for r in conn.exec_driver_sql("SELECT id, name FROM space ORDER BY id")
+        ] == [
+            ("w1", "Tesis"),
+            ("w2", "Cursos"),
+        ]
+        members = conn.exec_driver_sql("SELECT space_id, project_id, added_at FROM space_project")
+        assert [tuple(r) for r in members] == [("w1", "p1", T)]
+        assert _audit_actions(conn) == ["space.create", "space.add_project", "project.create"]
+        tables = {r[0] for r in conn.exec_driver_sql("SELECT name FROM sqlite_master")}
+        assert not {"workspace", "workspace_project"} & tables
+        assert conn.exec_driver_sql("PRAGMA foreign_key_check").all() == []
+    # the rules of 0003/0004 survive the rename: unique name, one space per project, cascades
+    with engine.connect() as conn, pytest.raises(Exception, match="UNIQUE"):
+        with conn.begin():
+            conn.exec_driver_sql("INSERT INTO space VALUES ('w3', 'tesis', 'now', 'now')")
+    with engine.connect() as conn, pytest.raises(Exception, match="UNIQUE"):
+        with conn.begin():
+            conn.exec_driver_sql("INSERT INTO space_project VALUES ('w2', 'p1', 'now')")
+    with engine.begin() as conn:
+        conn.exec_driver_sql("DELETE FROM space WHERE id = 'w1'")
+        assert conn.exec_driver_sql("SELECT count(*) FROM space_project").scalar() == 0
+        assert conn.exec_driver_sql("SELECT count(*) FROM project").scalar() == 2
+
+
+def test_0006_downgrade_restores_the_old_names_and_rows(engine) -> None:
+    migrate.upgrade(engine, "0005_library")
+    with engine.begin() as conn:
+        _seed_v5_workspaces(conn)
+    migrate.upgrade(engine)
+    migrate.downgrade(engine, "0005_library")
+    with engine.connect() as conn:
+        assert conn.exec_driver_sql("SELECT count(*) FROM workspace").scalar() == 2
+        rows = conn.exec_driver_sql("SELECT workspace_id, project_id FROM workspace_project")
+        assert [tuple(r) for r in rows] == [("w1", "p1")]
+        assert _audit_actions(conn) == [
+            "workspace.create",
+            "workspace.add_project",
+            "project.create",
+        ]
     migrate.upgrade(engine)
     assert migrate.current_revision(engine) == HEAD

@@ -54,7 +54,7 @@
           "health"
         ],
         "summary": "Get Doctor",
-        "description": "Diagnostics: database, directories, workspace mount, worker and toolchain (no secrets).",
+        "description": "Diagnostics: database, directories, projects root, worker and toolchain (no secrets).",
         "operationId": "getDoctor",
         "responses": {
           "200": {
@@ -190,7 +190,7 @@
           "projects"
         ],
         "summary": "List Projects",
-        "description": "Registered projects. ``status=active`` excludes archived and trashed projects.\n\n``workspace=<id>`` lists one workspace's members (404 ``WORKSPACE_NOT_FOUND`` if unknown);\n``workspace=none`` lists the projects that are in no workspace.",
+        "description": "Registered projects. ``status=active`` excludes archived and trashed projects.\n\n``space=<id>`` lists one space's members (404 ``SPACE_NOT_FOUND`` if unknown);\n``space=none`` lists the projects that are in no space.",
         "operationId": "listProjects",
         "parameters": [
           {
@@ -239,7 +239,7 @@
             }
           },
           {
-            "name": "workspace",
+            "name": "space",
             "in": "query",
             "required": false,
             "schema": {
@@ -252,10 +252,10 @@
                   "type": "null"
                 }
               ],
-              "description": "Only members of this workspace (id), or `none` for projects that are in no workspace. Omit for all projects.",
-              "title": "Workspace"
+              "description": "Only members of this space (id), or `none` for projects that are in no space. Omit for all projects.",
+              "title": "Space"
             },
-            "description": "Only members of this workspace (id), or `none` for projects that are in no workspace. Omit for all projects."
+            "description": "Only members of this space (id), or `none` for projects that are in no space. Omit for all projects."
           }
         ],
         "responses": {
@@ -382,19 +382,19 @@
         }
       }
     },
-    "/api/v1/projects/batch/workspace": {
+    "/api/v1/projects/batch/space": {
       "post": {
         "tags": [
           "projects"
         ],
-        "summary": "Set Projects Workspace",
-        "description": "Move every listed project into a workspace (replacing its current one), or clear their\nworkspace with ``workspaceId: null``. One unit of work: an unknown project\n(404 ``PROJECT_NOT_FOUND``) or workspace (404 ``WORKSPACE_NOT_FOUND``) changes nothing.",
-        "operationId": "setProjectsWorkspace",
+        "summary": "Set Projects Space",
+        "description": "Move every listed project into a space (replacing its current one), or clear their\nspace with ``spaceId: null``. One unit of work: an unknown project\n(404 ``PROJECT_NOT_FOUND``) or space (404 ``SPACE_NOT_FOUND``) changes nothing.",
+        "operationId": "setProjectsSpace",
         "requestBody": {
           "content": {
             "application/json": {
               "schema": {
-                "$ref": "#/components/schemas/ProjectBatchWorkspaceRequest"
+                "$ref": "#/components/schemas/ProjectBatchSpaceRequest"
               }
             }
           },
@@ -5372,21 +5372,21 @@
         }
       }
     },
-    "/api/v1/workspaces": {
+    "/api/v1/spaces": {
       "get": {
         "tags": [
-          "workspaces"
+          "spaces"
         ],
-        "summary": "List Workspaces",
-        "description": "Every workspace, sorted by name (case-insensitive).",
-        "operationId": "listWorkspaces",
+        "summary": "List Spaces",
+        "description": "Every space, sorted by name (case-insensitive).",
+        "operationId": "listSpaces",
         "responses": {
           "200": {
             "description": "Successful Response",
             "content": {
               "application/json": {
                 "schema": {
-                  "$ref": "#/components/schemas/WorkspaceList"
+                  "$ref": "#/components/schemas/SpaceList"
                 }
               }
             }
@@ -5405,15 +5405,15 @@
       },
       "post": {
         "tags": [
-          "workspaces"
+          "spaces"
         ],
-        "summary": "Create Workspace",
-        "operationId": "createWorkspace",
+        "summary": "Create Space",
+        "operationId": "createSpace",
         "requestBody": {
           "content": {
             "application/json": {
               "schema": {
-                "$ref": "#/components/schemas/WorkspaceCreateRequest"
+                "$ref": "#/components/schemas/SpaceCreateRequest"
               }
             }
           },
@@ -5425,7 +5425,7 @@
             "content": {
               "application/json": {
                 "schema": {
-                  "$ref": "#/components/schemas/Workspace"
+                  "$ref": "#/components/schemas/Space"
                 }
               }
             }
@@ -5473,22 +5473,22 @@
         }
       }
     },
-    "/api/v1/workspaces/{workspaceId}": {
+    "/api/v1/spaces/{spaceId}": {
       "get": {
         "tags": [
-          "workspaces"
+          "spaces"
         ],
-        "summary": "Get Workspace",
-        "operationId": "getWorkspace",
+        "summary": "Get Space",
+        "operationId": "getSpace",
         "parameters": [
           {
-            "name": "workspaceId",
+            "name": "spaceId",
             "in": "path",
             "required": true,
             "schema": {
               "type": "string",
               "format": "uuid",
-              "title": "Workspaceid"
+              "title": "Spaceid"
             }
           }
         ],
@@ -5498,7 +5498,7 @@
             "content": {
               "application/json": {
                 "schema": {
-                  "$ref": "#/components/schemas/Workspace"
+                  "$ref": "#/components/schemas/Space"
                 }
               }
             }
@@ -5537,19 +5537,19 @@
       },
       "patch": {
         "tags": [
-          "workspaces"
+          "spaces"
         ],
-        "summary": "Rename Workspace",
-        "operationId": "renameWorkspace",
+        "summary": "Rename Space",
+        "operationId": "renameSpace",
         "parameters": [
           {
-            "name": "workspaceId",
+            "name": "spaceId",
             "in": "path",
             "required": true,
             "schema": {
               "type": "string",
               "format": "uuid",
-              "title": "Workspaceid"
+              "title": "Spaceid"
             }
           }
         ],
@@ -5558,7 +5558,7 @@
           "content": {
             "application/json": {
               "schema": {
-                "$ref": "#/components/schemas/WorkspaceUpdateRequest"
+                "$ref": "#/components/schemas/SpaceUpdateRequest"
               }
             }
           }
@@ -5569,7 +5569,7 @@
             "content": {
               "application/json": {
                 "schema": {
-                  "$ref": "#/components/schemas/Workspace"
+                  "$ref": "#/components/schemas/Space"
                 }
               }
             }
@@ -5628,20 +5628,20 @@
       },
       "delete": {
         "tags": [
-          "workspaces"
+          "spaces"
         ],
-        "summary": "Delete Workspace",
+        "summary": "Delete Space",
         "description": "Delete the group only; its projects stay registered and on disk.",
-        "operationId": "deleteWorkspace",
+        "operationId": "deleteSpace",
         "parameters": [
           {
-            "name": "workspaceId",
+            "name": "spaceId",
             "in": "path",
             "required": true,
             "schema": {
               "type": "string",
               "format": "uuid",
-              "title": "Workspaceid"
+              "title": "Spaceid"
             }
           }
         ],
@@ -5692,23 +5692,23 @@
         }
       }
     },
-    "/api/v1/workspaces/{workspaceId}/projects/{projectId}": {
+    "/api/v1/spaces/{spaceId}/projects/{projectId}": {
       "put": {
         "tags": [
-          "workspaces"
+          "spaces"
         ],
         "summary": "Add Project",
-        "description": "Moves the project into this workspace (replacing its current one). Idempotent.",
-        "operationId": "addProjectToWorkspace",
+        "description": "Moves the project into this space (replacing its current one). Idempotent.",
+        "operationId": "addProjectToSpace",
         "parameters": [
           {
-            "name": "workspaceId",
+            "name": "spaceId",
             "in": "path",
             "required": true,
             "schema": {
               "type": "string",
               "format": "uuid",
-              "title": "Workspaceid"
+              "title": "Spaceid"
             }
           },
           {
@@ -5728,7 +5728,7 @@
             "content": {
               "application/json": {
                 "schema": {
-                  "$ref": "#/components/schemas/Workspace"
+                  "$ref": "#/components/schemas/Space"
                 }
               }
             }
@@ -5777,20 +5777,20 @@
       },
       "delete": {
         "tags": [
-          "workspaces"
+          "spaces"
         ],
         "summary": "Remove Project",
-        "description": "Clears the project's workspace only if it is this one. Idempotent: otherwise a no-op.",
-        "operationId": "removeProjectFromWorkspace",
+        "description": "Clears the project's space only if it is this one. Idempotent: otherwise a no-op.",
+        "operationId": "removeProjectFromSpace",
         "parameters": [
           {
-            "name": "workspaceId",
+            "name": "spaceId",
             "in": "path",
             "required": true,
             "schema": {
               "type": "string",
               "format": "uuid",
-              "title": "Workspaceid"
+              "title": "Spaceid"
             }
           },
           {
@@ -5810,7 +5810,7 @@
             "content": {
               "application/json": {
                 "schema": {
-                  "$ref": "#/components/schemas/Workspace"
+                  "$ref": "#/components/schemas/Space"
                 }
               }
             }
@@ -7114,6 +7114,493 @@
           },
           "415": {
             "description": "Content-Type must be application/json",
+            "content": {
+              "application/problem+json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ProblemDetails"
+                }
+              }
+            }
+          }
+        }
+      }
+    },
+    "/api/v1/library/proposals": {
+      "get": {
+        "tags": [
+          "library"
+        ],
+        "summary": "List Reference Proposals",
+        "description": "References suggested by agents. An agent sees only its own.",
+        "operationId": "listReferenceProposals",
+        "parameters": [
+          {
+            "name": "status",
+            "in": "query",
+            "required": false,
+            "schema": {
+              "anyOf": [
+                {
+                  "enum": [
+                    "pending",
+                    "accepted",
+                    "rejected"
+                  ],
+                  "type": "string"
+                },
+                {
+                  "type": "null"
+                }
+              ],
+              "description": "All when omitted",
+              "title": "Status"
+            },
+            "description": "All when omitted"
+          }
+        ],
+        "responses": {
+          "200": {
+            "description": "Successful Response",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ReferenceProposalList"
+                }
+              }
+            }
+          },
+          "422": {
+            "description": "Invalid input",
+            "content": {
+              "application/problem+json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ProblemDetails"
+                }
+              }
+            }
+          },
+          "403": {
+            "description": "Cross-origin request refused",
+            "content": {
+              "application/problem+json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ProblemDetails"
+                }
+              }
+            }
+          }
+        }
+      },
+      "post": {
+        "tags": [
+          "library"
+        ],
+        "summary": "Propose References",
+        "description": "Suggest references. The library does not change until a person accepts each one.",
+        "operationId": "proposeReferences",
+        "requestBody": {
+          "required": true,
+          "content": {
+            "application/json": {
+              "schema": {
+                "$ref": "#/components/schemas/ReferenceProposalsRequest"
+              }
+            }
+          }
+        },
+        "responses": {
+          "201": {
+            "description": "Successful Response",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ReferenceProposalResults"
+                }
+              }
+            }
+          },
+          "413": {
+            "description": "Payload too large",
+            "content": {
+              "application/problem+json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ProblemDetails"
+                }
+              }
+            }
+          },
+          "422": {
+            "description": "Invalid input",
+            "content": {
+              "application/problem+json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ProblemDetails"
+                }
+              }
+            }
+          },
+          "429": {
+            "description": "Too many requests",
+            "content": {
+              "application/problem+json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ProblemDetails"
+                }
+              }
+            }
+          },
+          "403": {
+            "description": "Cross-origin request refused",
+            "content": {
+              "application/problem+json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ProblemDetails"
+                }
+              }
+            }
+          },
+          "415": {
+            "description": "Content-Type must be application/json",
+            "content": {
+              "application/problem+json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ProblemDetails"
+                }
+              }
+            }
+          }
+        }
+      }
+    },
+    "/api/v1/library/proposals/{proposalId}/accept": {
+      "post": {
+        "tags": [
+          "library"
+        ],
+        "summary": "Accept Reference Proposal",
+        "description": "Human only: create the reference in the library, under a free key.",
+        "operationId": "acceptReferenceProposal",
+        "parameters": [
+          {
+            "name": "proposalId",
+            "in": "path",
+            "required": true,
+            "schema": {
+              "type": "string",
+              "format": "uuid",
+              "title": "Proposalid"
+            }
+          }
+        ],
+        "responses": {
+          "200": {
+            "description": "Successful Response",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ReferenceProposal"
+                }
+              }
+            }
+          },
+          "403": {
+            "description": "Forbidden",
+            "content": {
+              "application/problem+json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ProblemDetails"
+                }
+              }
+            }
+          },
+          "404": {
+            "description": "Not found",
+            "content": {
+              "application/problem+json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ProblemDetails"
+                }
+              }
+            }
+          },
+          "409": {
+            "description": "Conflict",
+            "content": {
+              "application/problem+json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ProblemDetails"
+                }
+              }
+            }
+          },
+          "422": {
+            "description": "Invalid input",
+            "content": {
+              "application/problem+json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ProblemDetails"
+                }
+              }
+            }
+          },
+          "415": {
+            "description": "Content-Type must be application/json",
+            "content": {
+              "application/problem+json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ProblemDetails"
+                }
+              }
+            }
+          }
+        }
+      }
+    },
+    "/api/v1/library/proposals/{proposalId}/reject": {
+      "post": {
+        "tags": [
+          "library"
+        ],
+        "summary": "Reject Reference Proposal",
+        "description": "Human only: dismiss it. The same article is not suggested again.",
+        "operationId": "rejectReferenceProposal",
+        "parameters": [
+          {
+            "name": "proposalId",
+            "in": "path",
+            "required": true,
+            "schema": {
+              "type": "string",
+              "format": "uuid",
+              "title": "Proposalid"
+            }
+          }
+        ],
+        "responses": {
+          "200": {
+            "description": "Successful Response",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ReferenceProposal"
+                }
+              }
+            }
+          },
+          "403": {
+            "description": "Forbidden",
+            "content": {
+              "application/problem+json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ProblemDetails"
+                }
+              }
+            }
+          },
+          "404": {
+            "description": "Not found",
+            "content": {
+              "application/problem+json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ProblemDetails"
+                }
+              }
+            }
+          },
+          "409": {
+            "description": "Conflict",
+            "content": {
+              "application/problem+json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ProblemDetails"
+                }
+              }
+            }
+          },
+          "422": {
+            "description": "Invalid input",
+            "content": {
+              "application/problem+json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ProblemDetails"
+                }
+              }
+            }
+          },
+          "415": {
+            "description": "Content-Type must be application/json",
+            "content": {
+              "application/problem+json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ProblemDetails"
+                }
+              }
+            }
+          }
+        }
+      }
+    },
+    "/api/v1/research/providers": {
+      "get": {
+        "tags": [
+          "research"
+        ],
+        "summary": "List Research Providers",
+        "description": "Which providers are enabled and have a key. Never the keys.",
+        "operationId": "listResearchProviders",
+        "responses": {
+          "200": {
+            "description": "Successful Response",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ResearchProviderList"
+                }
+              }
+            }
+          },
+          "503": {
+            "description": "Service unavailable",
+            "content": {
+              "application/problem+json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ProblemDetails"
+                }
+              }
+            }
+          },
+          "403": {
+            "description": "Cross-origin request refused",
+            "content": {
+              "application/problem+json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ProblemDetails"
+                }
+              }
+            }
+          }
+        }
+      }
+    },
+    "/api/v1/research/providers/{provider}": {
+      "put": {
+        "tags": [
+          "research"
+        ],
+        "summary": "Update Research Provider",
+        "description": "Human only. Enabling needs a key (422 ``RESEARCH_KEY_REQUIRED``).",
+        "operationId": "updateResearchProvider",
+        "parameters": [
+          {
+            "name": "provider",
+            "in": "path",
+            "required": true,
+            "schema": {
+              "enum": [
+                "ieee",
+                "scopus",
+                "springer"
+              ],
+              "type": "string",
+              "title": "Provider"
+            }
+          }
+        ],
+        "requestBody": {
+          "required": true,
+          "content": {
+            "application/json": {
+              "schema": {
+                "$ref": "#/components/schemas/ResearchProviderUpdate"
+              }
+            }
+          }
+        },
+        "responses": {
+          "200": {
+            "description": "Successful Response",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ResearchProvider"
+                }
+              }
+            }
+          },
+          "403": {
+            "description": "Forbidden",
+            "content": {
+              "application/problem+json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ProblemDetails"
+                }
+              }
+            }
+          },
+          "422": {
+            "description": "Invalid input",
+            "content": {
+              "application/problem+json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ProblemDetails"
+                }
+              }
+            }
+          },
+          "503": {
+            "description": "Service unavailable",
+            "content": {
+              "application/problem+json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ProblemDetails"
+                }
+              }
+            }
+          },
+          "415": {
+            "description": "Content-Type must be application/json",
+            "content": {
+              "application/problem+json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ProblemDetails"
+                }
+              }
+            }
+          }
+        }
+      }
+    },
+    "/api/v1/research/credentials": {
+      "get": {
+        "tags": [
+          "research"
+        ],
+        "summary": "Get Research Credentials",
+        "description": "For ``pliego-research-mcp`` on this machine; refused to the web UI. The keys of a provider\nthat is off are not included.",
+        "operationId": "getResearchCredentials",
+        "responses": {
+          "200": {
+            "description": "Successful Response",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ResearchCredentials"
+                }
+              }
+            }
+          },
+          "403": {
+            "description": "Forbidden",
+            "content": {
+              "application/problem+json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ProblemDetails"
+                }
+              }
+            }
+          },
+          "503": {
+            "description": "Service unavailable",
             "content": {
               "application/problem+json": {
                 "schema": {
@@ -9790,7 +10277,7 @@
             "title": "Trashedat",
             "description": "In the trash (reversible); deleting only unregisters"
           },
-          "workspaceId": {
+          "spaceId": {
             "anyOf": [
               {
                 "type": "string"
@@ -9799,8 +10286,8 @@
                 "type": "null"
               }
             ],
-            "title": "Workspaceid",
-            "description": "The workspace it belongs to (at most one); null for none"
+            "title": "Spaceid",
+            "description": "The space it belongs to (at most one); null for none"
           }
         },
         "type": "object",
@@ -9883,7 +10370,7 @@
         ],
         "title": "ProjectBatchResult"
       },
-      "ProjectBatchWorkspaceRequest": {
+      "ProjectBatchSpaceRequest": {
         "properties": {
           "projectIds": {
             "items": {
@@ -9895,7 +10382,7 @@
             "title": "Projectids",
             "description": "Unique project ids (1 to 500)"
           },
-          "workspaceId": {
+          "spaceId": {
             "anyOf": [
               {
                 "type": "string"
@@ -9904,17 +10391,17 @@
                 "type": "null"
               }
             ],
-            "title": "Workspaceid",
-            "description": "Workspace to move every listed project into (replacing its current one); null clears their workspace. Required: send null explicitly."
+            "title": "Spaceid",
+            "description": "Space to move every listed project into (replacing its current one); null clears their space. Required: send null explicitly."
           }
         },
         "additionalProperties": false,
         "type": "object",
         "required": [
           "projectIds",
-          "workspaceId"
+          "spaceId"
         ],
-        "title": "ProjectBatchWorkspaceRequest"
+        "title": "ProjectBatchSpaceRequest"
       },
       "ProjectCreateRequest": {
         "properties": {
@@ -9950,7 +10437,7 @@
             "title": "Template",
             "description": "Create from template in a new or empty directory; omit to register"
           },
-          "workspaceId": {
+          "spaceId": {
             "anyOf": [
               {
                 "type": "string"
@@ -9959,8 +10446,8 @@
                 "type": "null"
               }
             ],
-            "title": "Workspaceid",
-            "description": "Put the new project in this workspace, in the same unit of work as its creation (an unknown workspace means the project is not created: 404 WORKSPACE_NOT_FOUND)"
+            "title": "Spaceid",
+            "description": "Put the new project in this space, in the same unit of work as its creation (an unknown space means the project is not created: 404 SPACE_NOT_FOUND)"
           }
         },
         "additionalProperties": false,
@@ -11034,6 +11521,494 @@
         ],
         "title": "ReferenceList"
       },
+      "ReferenceProposal": {
+        "properties": {
+          "id": {
+            "type": "string",
+            "title": "Id"
+          },
+          "citekey": {
+            "type": "string",
+            "title": "Citekey"
+          },
+          "entryType": {
+            "type": "string",
+            "title": "Entrytype"
+          },
+          "doi": {
+            "anyOf": [
+              {
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Doi"
+          },
+          "title": {
+            "anyOf": [
+              {
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Title"
+          },
+          "author": {
+            "anyOf": [
+              {
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Author"
+          },
+          "year": {
+            "anyOf": [
+              {
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Year"
+          },
+          "bibtex": {
+            "type": "string",
+            "title": "Bibtex"
+          },
+          "sources": {
+            "items": {
+              "type": "string"
+            },
+            "type": "array",
+            "title": "Sources"
+          },
+          "sourceUrl": {
+            "anyOf": [
+              {
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Sourceurl"
+          },
+          "note": {
+            "anyOf": [
+              {
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Note"
+          },
+          "clientLabel": {
+            "anyOf": [
+              {
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Clientlabel"
+          },
+          "status": {
+            "type": "string",
+            "enum": [
+              "pending",
+              "accepted",
+              "rejected"
+            ],
+            "title": "Status"
+          },
+          "createdAt": {
+            "type": "string",
+            "format": "date-time",
+            "title": "Createdat"
+          },
+          "decidedAt": {
+            "anyOf": [
+              {
+                "type": "string",
+                "format": "date-time"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Decidedat"
+          },
+          "referenceId": {
+            "anyOf": [
+              {
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Referenceid",
+            "description": "The library reference an accepted proposal created"
+          }
+        },
+        "type": "object",
+        "required": [
+          "id",
+          "citekey",
+          "entryType",
+          "bibtex",
+          "sources",
+          "status",
+          "createdAt"
+        ],
+        "title": "ReferenceProposal"
+      },
+      "ReferenceProposalInput": {
+        "properties": {
+          "bibtex": {
+            "type": "string",
+            "maxLength": 20000,
+            "minLength": 1,
+            "title": "Bibtex",
+            "description": "Exactly one BibTeX entry"
+          },
+          "sources": {
+            "items": {
+              "type": "string"
+            },
+            "type": "array",
+            "maxItems": 5,
+            "minItems": 1,
+            "title": "Sources",
+            "description": "Where the metadata comes from, e.g. `scopus`"
+          },
+          "sourceUrl": {
+            "anyOf": [
+              {
+                "type": "string",
+                "maxLength": 2000,
+                "pattern": "^https://"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Sourceurl",
+            "description": "The article's page"
+          },
+          "note": {
+            "anyOf": [
+              {
+                "type": "string",
+                "maxLength": 500
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Note",
+            "description": "Why the agent suggests it"
+          }
+        },
+        "additionalProperties": false,
+        "type": "object",
+        "required": [
+          "bibtex",
+          "sources"
+        ],
+        "title": "ReferenceProposalInput"
+      },
+      "ReferenceProposalList": {
+        "properties": {
+          "items": {
+            "items": {
+              "$ref": "#/components/schemas/ReferenceProposal"
+            },
+            "type": "array",
+            "title": "Items",
+            "description": "Newest first"
+          }
+        },
+        "type": "object",
+        "required": [
+          "items"
+        ],
+        "title": "ReferenceProposalList"
+      },
+      "ReferenceProposalResult": {
+        "properties": {
+          "outcome": {
+            "type": "string",
+            "enum": [
+              "proposed",
+              "already_pending",
+              "in_library",
+              "rejected_before"
+            ],
+            "title": "Outcome",
+            "description": "`proposed`: waiting for a person; `already_pending`: the article is waiting already; `in_library`: it is registered (`referenceId`); `rejected_before`: a person said no"
+          },
+          "citekey": {
+            "type": "string",
+            "title": "Citekey"
+          },
+          "doi": {
+            "anyOf": [
+              {
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Doi"
+          },
+          "title": {
+            "anyOf": [
+              {
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Title"
+          },
+          "proposalId": {
+            "anyOf": [
+              {
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Proposalid"
+          },
+          "referenceId": {
+            "anyOf": [
+              {
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Referenceid"
+          }
+        },
+        "type": "object",
+        "required": [
+          "outcome",
+          "citekey"
+        ],
+        "title": "ReferenceProposalResult"
+      },
+      "ReferenceProposalResults": {
+        "properties": {
+          "items": {
+            "items": {
+              "$ref": "#/components/schemas/ReferenceProposalResult"
+            },
+            "type": "array",
+            "title": "Items",
+            "description": "In request order"
+          }
+        },
+        "type": "object",
+        "required": [
+          "items"
+        ],
+        "title": "ReferenceProposalResults"
+      },
+      "ReferenceProposalsRequest": {
+        "properties": {
+          "items": {
+            "items": {
+              "$ref": "#/components/schemas/ReferenceProposalInput"
+            },
+            "type": "array",
+            "maxItems": 25,
+            "minItems": 1,
+            "title": "Items"
+          }
+        },
+        "additionalProperties": false,
+        "type": "object",
+        "required": [
+          "items"
+        ],
+        "title": "ReferenceProposalsRequest"
+      },
+      "ResearchCredential": {
+        "properties": {
+          "provider": {
+            "type": "string",
+            "enum": [
+              "ieee",
+              "scopus",
+              "springer"
+            ],
+            "title": "Provider"
+          },
+          "enabled": {
+            "type": "boolean",
+            "title": "Enabled"
+          },
+          "hasKey": {
+            "type": "boolean",
+            "title": "Haskey"
+          },
+          "apiKey": {
+            "anyOf": [
+              {
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Apikey",
+            "description": "Only when enabled"
+          },
+          "institutionToken": {
+            "anyOf": [
+              {
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Institutiontoken"
+          }
+        },
+        "type": "object",
+        "required": [
+          "provider",
+          "enabled",
+          "hasKey"
+        ],
+        "title": "ResearchCredential"
+      },
+      "ResearchCredentials": {
+        "properties": {
+          "items": {
+            "items": {
+              "$ref": "#/components/schemas/ResearchCredential"
+            },
+            "type": "array",
+            "title": "Items"
+          }
+        },
+        "type": "object",
+        "required": [
+          "items"
+        ],
+        "title": "ResearchCredentials"
+      },
+      "ResearchProvider": {
+        "properties": {
+          "provider": {
+            "type": "string",
+            "enum": [
+              "ieee",
+              "scopus",
+              "springer"
+            ],
+            "title": "Provider"
+          },
+          "enabled": {
+            "type": "boolean",
+            "title": "Enabled",
+            "description": "A person stated that they may use this provider with an AI assistant"
+          },
+          "hasKey": {
+            "type": "boolean",
+            "title": "Haskey"
+          },
+          "hasInstitutionToken": {
+            "type": "boolean",
+            "title": "Hasinstitutiontoken",
+            "description": "Scopus only"
+          }
+        },
+        "type": "object",
+        "required": [
+          "provider",
+          "enabled",
+          "hasKey",
+          "hasInstitutionToken"
+        ],
+        "title": "ResearchProvider"
+      },
+      "ResearchProviderList": {
+        "properties": {
+          "items": {
+            "items": {
+              "$ref": "#/components/schemas/ResearchProvider"
+            },
+            "type": "array",
+            "title": "Items"
+          }
+        },
+        "type": "object",
+        "required": [
+          "items"
+        ],
+        "title": "ResearchProviderList"
+      },
+      "ResearchProviderUpdate": {
+        "properties": {
+          "enabled": {
+            "type": "boolean",
+            "title": "Enabled"
+          },
+          "apiKey": {
+            "anyOf": [
+              {
+                "type": "string",
+                "maxLength": 200
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Apikey",
+            "description": "Omitted: unchanged; `null`: removed"
+          },
+          "institutionToken": {
+            "anyOf": [
+              {
+                "type": "string",
+                "maxLength": 200
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Institutiontoken",
+            "description": "Scopus only. Omitted: unchanged; `null`: removed"
+          }
+        },
+        "additionalProperties": false,
+        "type": "object",
+        "required": [
+          "enabled"
+        ],
+        "title": "ResearchProviderUpdate"
+      },
       "SessionState": {
         "properties": {
           "activePath": {
@@ -11150,6 +12125,91 @@
         "type": "object",
         "title": "SessionUpdateRequest",
         "description": "Replaces the whole session. Tab order is the array order."
+      },
+      "Space": {
+        "properties": {
+          "id": {
+            "type": "string",
+            "title": "Id"
+          },
+          "name": {
+            "type": "string",
+            "title": "Name"
+          },
+          "createdAt": {
+            "type": "string",
+            "format": "date-time",
+            "title": "Createdat"
+          },
+          "updatedAt": {
+            "type": "string",
+            "format": "date-time",
+            "title": "Updatedat"
+          },
+          "projectCount": {
+            "type": "integer",
+            "minimum": 0.0,
+            "title": "Projectcount",
+            "description": "Active member projects (not archived, not trashed)"
+          }
+        },
+        "type": "object",
+        "required": [
+          "id",
+          "name",
+          "createdAt",
+          "updatedAt",
+          "projectCount"
+        ],
+        "title": "Space"
+      },
+      "SpaceCreateRequest": {
+        "properties": {
+          "name": {
+            "type": "string",
+            "maxLength": 80,
+            "minLength": 1,
+            "title": "Name"
+          }
+        },
+        "additionalProperties": false,
+        "type": "object",
+        "required": [
+          "name"
+        ],
+        "title": "SpaceCreateRequest"
+      },
+      "SpaceList": {
+        "properties": {
+          "items": {
+            "items": {
+              "$ref": "#/components/schemas/Space"
+            },
+            "type": "array",
+            "title": "Items"
+          }
+        },
+        "type": "object",
+        "required": [
+          "items"
+        ],
+        "title": "SpaceList"
+      },
+      "SpaceUpdateRequest": {
+        "properties": {
+          "name": {
+            "type": "string",
+            "maxLength": 80,
+            "minLength": 1,
+            "title": "Name"
+          }
+        },
+        "additionalProperties": false,
+        "type": "object",
+        "required": [
+          "name"
+        ],
+        "title": "SpaceUpdateRequest"
       },
       "SyncBox": {
         "properties": {
@@ -11311,91 +12371,6 @@
           "state"
         ],
         "title": "WorkerStatus"
-      },
-      "Workspace": {
-        "properties": {
-          "id": {
-            "type": "string",
-            "title": "Id"
-          },
-          "name": {
-            "type": "string",
-            "title": "Name"
-          },
-          "createdAt": {
-            "type": "string",
-            "format": "date-time",
-            "title": "Createdat"
-          },
-          "updatedAt": {
-            "type": "string",
-            "format": "date-time",
-            "title": "Updatedat"
-          },
-          "projectCount": {
-            "type": "integer",
-            "minimum": 0.0,
-            "title": "Projectcount",
-            "description": "Active member projects (not archived, not trashed)"
-          }
-        },
-        "type": "object",
-        "required": [
-          "id",
-          "name",
-          "createdAt",
-          "updatedAt",
-          "projectCount"
-        ],
-        "title": "Workspace"
-      },
-      "WorkspaceCreateRequest": {
-        "properties": {
-          "name": {
-            "type": "string",
-            "maxLength": 80,
-            "minLength": 1,
-            "title": "Name"
-          }
-        },
-        "additionalProperties": false,
-        "type": "object",
-        "required": [
-          "name"
-        ],
-        "title": "WorkspaceCreateRequest"
-      },
-      "WorkspaceList": {
-        "properties": {
-          "items": {
-            "items": {
-              "$ref": "#/components/schemas/Workspace"
-            },
-            "type": "array",
-            "title": "Items"
-          }
-        },
-        "type": "object",
-        "required": [
-          "items"
-        ],
-        "title": "WorkspaceList"
-      },
-      "WorkspaceUpdateRequest": {
-        "properties": {
-          "name": {
-            "type": "string",
-            "maxLength": 80,
-            "minLength": 1,
-            "title": "Name"
-          }
-        },
-        "additionalProperties": false,
-        "type": "object",
-        "required": [
-          "name"
-        ],
-        "title": "WorkspaceUpdateRequest"
       },
       "FieldError": {
         "description": "One input validation failure. Never echoes the submitted value.",

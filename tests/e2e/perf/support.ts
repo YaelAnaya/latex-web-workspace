@@ -6,7 +6,7 @@ import { expect, statusBar } from '../support/fixtures';
 
 export const sleep = (ms: number) => new Promise((r) => setTimeout(r, ms));
 
-/** Writes a generated fixture into a unique workspace folder and registers it. */
+/** Writes a generated fixture into a unique folder of the projects root and registers it. */
 export async function generatedProject(
   prefix: string,
   generate: (dir: string) => unknown,

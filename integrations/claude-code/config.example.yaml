@@ -1,0 +1,31 @@
+# Configuración de las skills de investigación académica.
+# No guardes aquí usuarios, contraseñas, cookies, tokens ni claves de API.
+
+institution:
+  name: Universidad Autónoma de Baja California
+  abbreviation: UABC
+  catalog_url: https://bibliotecas.uabc.mx/bases-de-datos/
+  authentication: manual
+  access_method: institutional_portal
+
+browser:
+  provider: claude-in-chrome
+  require_manual_authentication: true
+  # Plataformas en las que tú haces la búsqueda y la exportación, por ejemplo [IEEE Xplore].
+  manual_export: []
+
+research:
+  root: ~/Documents/AcademicResearch
+  output_language: es
+  search_language: en
+  default_start_year: 2018
+  default_max_candidates: 30
+  batch_size: 5
+
+# Investigaciones que viven fuera de `root`. Ejemplo:
+#   microedge: ~/dev/microedge-research
+projects: {}
+
+integration:
+  preferred_provider: pliego
+  fallback_format: bibtex

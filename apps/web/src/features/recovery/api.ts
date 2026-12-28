@@ -1,7 +1,7 @@
 import { clientHeaders, type ApiClient } from '@latexws/api-client';
 import { queryOptions, useQuery } from '@tanstack/react-query';
 import { api, projectPath } from '@/lib/api';
-import type { Draft, DraftWriteRequest, Lease, LeaseStatus, WorkspaceSessionState, WorkspaceSessionUpdate } from '@/lib/api-contract';
+import type { Draft, DraftWriteRequest, Lease, LeaseStatus, ProjectSessionState, ProjectSessionUpdate } from '@/lib/api-contract';
 import { queryKeys } from '@/lib/query-keys';
 
 export type { Draft } from '@/lib/api-contract';
@@ -98,12 +98,12 @@ export function createLeaseApi(projectId: string, client: ApiClient = api): Leas
   };
 }
 
-/* ---------- workspace session (tabs, cursors, layout) ---------- */
+/* ---------- project session (tabs, cursors, layout) ---------- */
 
 export function sessionQueryOptions(projectId: string, client: ApiClient = api) {
   return queryOptions({
     queryKey: queryKeys.project(projectId).session(),
-    queryFn: async ({ signal }): Promise<WorkspaceSessionState> => {
+    queryFn: async ({ signal }): Promise<ProjectSessionState> => {
       const { data } = await client.typed.GET('/api/v1/projects/{projectId}/session', { params: { path: { projectId } }, signal });
       return data!;
     },
@@ -113,7 +113,7 @@ export function sessionQueryOptions(projectId: string, client: ApiClient = api) 
   });
 }
 
-export async function putSession(projectId: string, body: WorkspaceSessionUpdate, client: ApiClient = api): Promise<WorkspaceSessionState> {
+export async function putSession(projectId: string, body: ProjectSessionUpdate, client: ApiClient = api): Promise<ProjectSessionState> {
   const { data } = await client.typed.PUT('/api/v1/projects/{projectId}/session', { params: { path: { projectId } }, body });
   return data!;
 }

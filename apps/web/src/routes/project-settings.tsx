@@ -132,7 +132,7 @@ function BuildSettingsForm({ project }: { project: Project }) {
                 <SelectGroup>
                   {Object.values(ENGINES).map((engine) => (
                     <SelectItem key={engine} value={engine}>
-                      {t(`workspace.status.engine.${engine}`)}
+                      {t(`editor.status.engine.${engine}`)}
                     </SelectItem>
                   ))}
                 </SelectGroup>

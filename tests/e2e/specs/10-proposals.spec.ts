@@ -14,7 +14,7 @@ import fs from 'node:fs';
 import path from 'node:path';
 import type { Page } from '@playwright/test';
 import { api, fixtureProject, getDocument, MCP_HEADERS, type Project } from '../support/api';
-import { editorTab, editorText, expect, expectClean, expectDirty, openFile, openWorkspace, placeCursor, selectActivity, test } from '../support/fixtures';
+import { editorTab, editorText, expect, expectClean, expectDirty, openFile, openEditor, placeCursor, selectActivity, test } from '../support/fixtures';
 
 interface Proposal {
   id: string;
@@ -71,7 +71,7 @@ async function reviewInDialog(page: Page, file: string) {
 test.describe('agent proposals', () => {
   test('propose as the MCP client → live badge → review diff → approve in the UI → apply updates the clean tab without reload (FR-18)', async ({ page }) => {
     const { project, dir } = await fixtureProject('thesis', { trusted: true });
-    await openWorkspace(page, project.id);
+    await openEditor(page, project.id);
     await openFile(page, 'main.tex');
     await expectClean(page, 'main.tex');
     await expect.poll(() => editorText(page)).toContain(OLD_LINE);
@@ -156,7 +156,7 @@ test.describe('agent proposals', () => {
 
   test('a tab with unsaved changes is never overwritten: apply is refused (DIRTY_DOCUMENT) and the buffer stays untouched (FR-18)', async ({ page }) => {
     const { project, dir } = await fixtureProject('thesis', { trusted: true });
-    await openWorkspace(page, project.id);
+    await openEditor(page, project.id);
     await openFile(page, 'main.tex');
     await expect.poll(() => editorText(page)).toContain(OLD_LINE);
 

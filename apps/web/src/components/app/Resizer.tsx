@@ -102,7 +102,7 @@ export function Resizer({ orientation, label, value, min, max, sign = 1, step = 
       aria-valuemin={min}
       aria-valuemax={max}
       data-dragging={raw !== null || undefined}
-      title={t('workspace.resize.hint')}
+      title={t('editor.resize.hint')}
       onKeyDown={onKeyDown}
       onDoubleClick={() => defaultValue !== undefined && onChange(clamp(defaultValue, min, max))}
       onPointerDown={(e) => {
@@ -151,7 +151,7 @@ export function Resizer({ orientation, label, value, min, max, sign = 1, step = 
             collapsing && 'bg-warning text-background',
           )}
         >
-          {collapsing ? t('workspace.resize.releaseToHide') : `${Math.round(value)} px`}
+          {collapsing ? t('editor.resize.releaseToHide') : `${Math.round(value)} px`}
         </span>
       )}
     </div>

@@ -14,18 +14,11 @@ import type { Reference, ReferenceDetail } from '@/lib/api-contract';
 import { formatDateTime, formatRelativeTime } from '@/lib/format';
 import { cn } from '@/lib/utils';
 import { useReference, useReplaceReference, useSetUsage } from '../api';
-import { referenceBibtex } from '../lib/reference';
+import { authorList, referenceBibtex } from '../lib/reference';
 import { errorCode, LIBRARY_ERRORS, useLibraryErrorMessage } from '../use-library-error';
 
 const STROKE = 1.5;
 
-/** BibTeX `A and B and C` as a list in the UI language ("A, B y C"). */
-function authorList(author: string, language: string): string {
-  const names = author.split(/\s+and\s+/i).map((n) => n.trim()).filter(Boolean);
-  const others = names.at(-1)?.toLowerCase() === 'others';
-  const list = new Intl.ListFormat(language, { style: 'long', type: 'conjunction' }).format(others ? names.slice(0, -1) : names);
-  return others ? `${list} et al.` : list;
-}
 const SECTION = 'border-b border-border px-4 py-3';
 const LABEL = 'mb-1.5 text-[12px] text-muted-foreground';
 

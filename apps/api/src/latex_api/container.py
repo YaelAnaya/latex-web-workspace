@@ -25,7 +25,9 @@ from .application.project_locks import ProjectLocks
 from .application.projects_service import ProjectService
 from .application.proposals_service import ProposalService
 from .application.recovery_service import RecoveryService
-from .application.workspaces_service import WorkspaceService
+from .application.reference_proposals_service import ReferenceProposalService
+from .application.research_service import ResearchService
+from .application.spaces_service import SpaceService
 from .config import Settings
 from .infrastructure.artifacts import LocalArtifactStore
 from .infrastructure.bibliography.parser import parse_bibtex
@@ -42,6 +44,7 @@ from .infrastructure.fs.watcher import WatcherSupervisor
 from .infrastructure.git.cli import GitCli
 from .infrastructure.lsp.paths import LspProjectPaths
 from .infrastructure.lsp.supervisor import TexLabSupervisor
+from .infrastructure.research_config import FileResearchConfigStore
 from .infrastructure.security.rate_limit import ConnectionLimiter
 from .infrastructure.spool import FileSpoolGateway
 from .infrastructure.spool_results import ResultLimits
@@ -70,9 +73,11 @@ class Container:
     proposals: ProposalService = field(init=False)
     activity: ActivityService = field(init=False)
     git: GitService = field(init=False)
-    workspaces: WorkspaceService = field(init=False)
+    spaces: SpaceService = field(init=False)
     library: LibraryService = field(init=False)
     library_file: LibraryFileService = field(init=False)
+    reference_proposals: ReferenceProposalService = field(init=False)
+    research: ResearchService = field(init=False)
 
 
 def build_container(settings: Settings) -> Container:
@@ -100,7 +105,7 @@ def build_container(settings: Settings) -> Container:
     )
     health = HealthService(ready_probe=probe.database_ready, doctor_probe=probe.run)
     container = Container(settings, engine, bus, projects, health)
-    container.workspaces = WorkspaceService(uow_factory=uow, clock=clock, guard=guard, events=bus)
+    container.spaces = SpaceService(uow_factory=uow, clock=clock, guard=guard, events=bus)
     container.ws_connections = ConnectionLimiter(
         {"events": settings.ws_max_event_connections, "lsp": settings.ws_max_lsp_connections}
     )
@@ -176,6 +181,12 @@ def _wire_files(
         files=container.library_file,
         parse=parse_bibtex,
         serialize=serialize_entries,
+    )
+    container.reference_proposals = ReferenceProposalService(
+        uow_factory=uow, clock=clock, guard=guard, library=container.library
+    )
+    container.research = ResearchService(
+        uow_factory=uow, guard=guard, store=FileResearchConfigStore(s.state_dir / "research.json")
     )
 
 

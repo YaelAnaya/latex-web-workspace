@@ -17,6 +17,7 @@ import {
   rectangularSelection,
 } from '@codemirror/view';
 import { diagnosticGutter } from './diagnostic-gutter';
+import { editingKeymap } from './editing-keymap';
 import { editorHighlighting, editorTheme } from './editor-theme';
 import { LANGUAGE_IDS, languageExtension, type LanguageId } from './languages';
 import { lspExtensions, type LspBindingOptions } from './lsp-adapter';
@@ -122,6 +123,7 @@ export function createEditorExtensions(options: EditorExtensionOptions): Extensi
       // Find/replace share CodeMirror's panel; Mod-h is an alias (Cmd-H hides apps on macOS,
       // so Mod-Alt-f from searchKeymap remains the validated alternative there).
       { key: 'Mod-h', run: openSearchPanel, preventDefault: true },
+      ...editingKeymap(options.languageId),
       ...closeBracketsKeymap,
       ...searchKeymap,
       ...historyKeymap,

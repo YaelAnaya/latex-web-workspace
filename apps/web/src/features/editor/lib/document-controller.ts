@@ -15,7 +15,8 @@ import type { EditorSession } from './editor-session';
  *   disk revision as base; the next save overwrites deliberately) / Compare;
  * - a save in flight for that path defers the decision until it settles (our
  *   own save's event then matches the new base hash and is ignored).
- * Nothing is ever written to disk without an explicit save.
+ * Nothing is written to disk without a save: the user's, or the `AutoSaver`'s when the project has
+ * automatic saving on. Both go through `save` and stop at a conflict.
  */
 
 export const EXTERNAL_DECISIONS = { IGNORE: 'ignore', DEFER: 'defer', RELOAD: 'reload', CONFLICT: 'conflict' } as const;
@@ -102,6 +103,12 @@ export const SAVE_OUTCOMES = {
 } as const;
 export type SaveOutcome = (typeof SAVE_OUTCOMES)[keyof typeof SAVE_OUTCOMES];
 
+export interface SaveOptions {
+  confirmedMixedEol?: boolean;
+  quiet?: boolean;
+  quietErrors?: boolean;
+}
+
 export const OPEN_OUTCOMES = { OPENED: 'opened', ACTIVATED: 'activated', UNSUPPORTED: 'unsupported', FAILED: 'failed' } as const;
 export type OpenOutcome = (typeof OPEN_OUTCOMES)[keyof typeof OPEN_OUTCOMES];
 
@@ -114,6 +121,7 @@ export class DocumentController {
   private readonly deps: DocumentControllerDeps;
   private readonly conflicts = new Map<string, DocumentConflict>();
   private readonly saving = new Set<string>();
+  private readonly inFlight = new Map<string, Promise<SaveOutcome>>();
   private readonly deferred = new Map<string, PendingEvent>();
   /** Paths deleted on disk whose buffer the user kept: next save re-creates. */
   private readonly recreate = new Set<string>();
@@ -185,8 +193,24 @@ export class DocumentController {
 
   /* ---------- save ---------- */
 
-  async save(path: string, options: { confirmedMixedEol?: boolean; quiet?: boolean } = {}): Promise<SaveOutcome> {
+  /** `quiet` drops the confirmations; `quietErrors` also drops the failures (a background retry). */
+  async save(path: string, options: SaveOptions = {}): Promise<SaveOutcome> {
+    // One save per path at a time: wait, then save whatever was typed meanwhile.
+    while (this.inFlight.has(path)) await this.inFlight.get(path);
+    const run = this.saveNow(path, options);
+    this.inFlight.set(path, run);
+    try {
+      return await run;
+    } finally {
+      this.inFlight.delete(path);
+    }
+  }
+
+  private async saveNow(path: string, options: SaveOptions): Promise<SaveOutcome> {
     const { session } = this.deps;
+    const notifyError = (notice: Notice) => {
+      if (!options.quietErrors) this.deps.notify(notice);
+    };
     if (session.isReadOnly()) {
       this.deps.notify({ kind: NOTICES.READ_ONLY, path });
       return SAVE_OUTCOMES.READ_ONLY;
@@ -196,7 +220,6 @@ export class DocumentController {
       return SAVE_OUTCOMES.CLEAN;
     }
     if (this.conflicts.has(path)) return SAVE_OUTCOMES.CONFLICT; // resolve first (banner)
-    if (this.saving.has(path)) return SAVE_OUTCOMES.FAILED;
     const request = session.buildSaveRequest(path);
     if (!request) return SAVE_OUTCOMES.FAILED;
     if (request.requiresConfirmation && !options.confirmedMixedEol) return SAVE_OUTCOMES.NEEDS_CONFIRMATION;
@@ -233,25 +256,25 @@ export class DocumentController {
           });
           return SAVE_OUTCOMES.CONFLICT;
         case SAVE_ERRORS.LEASE:
-          this.deps.notify({ kind: NOTICES.LEASE, path, error });
+          notifyError({ kind: NOTICES.LEASE, path, error });
           this.deps.onLeaseError?.();
           return SAVE_OUTCOMES.FAILED;
         case SAVE_ERRORS.EOL:
           return SAVE_OUTCOMES.NEEDS_CONFIRMATION;
         case SAVE_ERRORS.ENCODING:
-          this.deps.notify({ kind: NOTICES.UNSUPPORTED_ENCODING, path, error });
+          notifyError({ kind: NOTICES.UNSUPPORTED_ENCODING, path, error });
           return SAVE_OUTCOMES.FAILED;
         case SAVE_ERRORS.TOO_LARGE:
-          this.deps.notify({ kind: NOTICES.TOO_LARGE, path, error });
+          notifyError({ kind: NOTICES.TOO_LARGE, path, error });
           return SAVE_OUTCOMES.FAILED;
         case SAVE_ERRORS.OFFLINE:
-          this.deps.notify({ kind: NOTICES.OFFLINE, path, error });
+          notifyError({ kind: NOTICES.OFFLINE, path, error });
           return SAVE_OUTCOMES.FAILED;
         case SAVE_ERRORS.DIRTY:
-          this.deps.notify({ kind: NOTICES.DIRTY_ELSEWHERE, path, error });
+          notifyError({ kind: NOTICES.DIRTY_ELSEWHERE, path, error });
           return SAVE_OUTCOMES.FAILED;
         default:
-          this.deps.notify({ kind: NOTICES.ERROR, path, error });
+          notifyError({ kind: NOTICES.ERROR, path, error });
           return SAVE_OUTCOMES.FAILED;
       }
     } finally {
