@@ -40,7 +40,8 @@ def reference_dto(r: Reference) -> dto.Reference:
         author=d.author,
         title=d.title,
         year=d.year,
-        project_count=r.project_count,
+        project_count=len(r.projects),
+        projects=[dto.ProjectSummary(id=p.id, display_name=p.display_name) for p in r.projects],
         file=None
         if r.file is None
         else dto.ReferenceFile(
@@ -168,17 +169,11 @@ def set_references_usage(
 @router.get(
     "/library/references/{referenceId}",
     operation_id="getReference",
-    response_model=dto.ReferenceDetail,
+    response_model=dto.Reference,
     responses=problem_responses(404),
 )
-def get_reference(reference_id: ReferenceId, request: Request, ctx: Ctx) -> dto.ReferenceDetail:
-    detail = get_container(request).library.get(ctx, str(reference_id))
-    return dto.ReferenceDetail(
-        **reference_dto(detail.reference).model_dump(),
-        projects=[
-            dto.ProjectSummary(id=p.id, display_name=p.display_name) for p in detail.projects
-        ],
-    )
+def get_reference(reference_id: ReferenceId, request: Request, ctx: Ctx) -> dto.Reference:
+    return reference_dto(get_container(request).library.get(ctx, str(reference_id)))
 
 
 @router.put(

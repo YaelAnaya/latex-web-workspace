@@ -148,7 +148,6 @@ export type GitIdentity = Schemas['GitIdentity'];
 /* ---------- reference library, ADR-0007 §3 (generated) ---------- */
 export type Reference = Schemas['Reference'];
 export type ReferenceList = Schemas['ReferenceList'];
-export type ReferenceDetail = Schemas['ReferenceDetail'];
 export type ReferenceBatchResult = Schemas['ReferenceBatchResult'];
 export type ResearchProvider = Schemas['ResearchProvider'];
 export type ResearchProviderUpdate = Schemas['ResearchProviderUpdate'];

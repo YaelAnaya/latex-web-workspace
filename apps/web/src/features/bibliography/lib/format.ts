@@ -1,6 +1,6 @@
 /** Display helpers for a bibliography-style entry line: `Authors (year). Title. Venue.` */
 
-function surname(name: string): string {
+export function surname(name: string): string {
   if (name.includes(',')) return name.split(',')[0]!.trim();
   const parts = name.split(/\s+/);
   return parts[parts.length - 1] ?? name;

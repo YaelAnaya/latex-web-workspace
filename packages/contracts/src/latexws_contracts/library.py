@@ -47,6 +47,11 @@ class ReferenceFile(CamelModel):
     )
 
 
+class ProjectSummary(CamelModel):
+    id: str
+    display_name: str
+
+
 class Reference(CamelModel):
     id: str
     citekey: str = Field(max_length=CITEKEY_MAX)
@@ -59,6 +64,7 @@ class Reference(CamelModel):
     title: str | None = None
     year: str | None = None
     project_count: int = Field(ge=0, description="Projects that use this reference")
+    projects: list[ProjectSummary] = Field(description="Those projects, by name")
     file: ReferenceFile | None = Field(default=None, description="Its temporary PDF, if any")
     created_at: datetime
     updated_at: datetime
@@ -68,15 +74,6 @@ class ReferenceList(CamelModel):
     items: list[Reference]
     total: int = Field(ge=0, description="References matching the filters across all pages")
     next_cursor: str | None = None
-
-
-class ProjectSummary(CamelModel):
-    id: str
-    display_name: str
-
-
-class ReferenceDetail(Reference):
-    projects: list[ProjectSummary] = Field(description="Projects that use this reference")
 
 
 class BibtexRequest(CamelRequest):

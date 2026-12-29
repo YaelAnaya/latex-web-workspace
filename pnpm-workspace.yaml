@@ -4,4 +4,5 @@ packages:
   - tests/e2e
 allowBuilds:
   '@tanstack/react-router': false
+  '@tanstack/react-table': false
   esbuild: true

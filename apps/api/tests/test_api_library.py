@@ -257,6 +257,10 @@ def test_replace_and_delete_regenerate_every_project_using_it(client, projects_r
     detail = client.get(f"{LIB}/references/{knuth['id']}", headers=CLI).json()
     assert sorted(p["displayName"] for p in detail["projects"]) == ["a", "b"]
     assert detail["projectCount"] == 2
+    # The list names the projects too: the library filters by them.
+    listed = client.get(f"{LIB}/references", headers=CLI).json()["items"]
+    names = {i["id"]: [p["displayName"] for p in i["projects"]] for i in listed}
+    assert names == {knuth["id"]: ["a", "b"], lamport["id"]: ["a"]}
 
     r = client.put(
         f"{LIB}/references/{knuth['id']}",

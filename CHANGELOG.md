@@ -8,6 +8,21 @@ Personal, non-commercial project. The only supported target is Chrome on macOS (
 
 ## [Unreleased]
 
+### Changed (library redesign)
+
+- **Library and Proposals share one table**, with the detail beside it: resizable, its width
+  remembered, and with previous/next. Deciding on a proposal moves to the next one.
+- **One Filters menu** replaces the tabs and selects: project, type and publication years for
+  references; state, session, relevance, review and full text for proposals. It only offers what
+  separates the rows, with counts. The views (All, In use, Unused, No PDF, Proposals) are a menu.
+- **BibTeX viewer** with numbered lines, wrapping, folding, copy by line or value, and editing in
+  the project editor's own CodeMirror.
+- **Every table runs on TanStack Table** (new dependency `@tanstack/react-table`). In Projects and
+  Library, headers sort, columns are resized by dragging and hidden from the header's right-click
+  menu; row menus act on the whole selection in the library.
+- API: `Reference` carries `projects`, also in lists; `GET /library/references/{id}` returns the
+  same shape.
+
 ### Added (temporary PDFs of references, ADR-0014)
 
 - **PDFs in the library.** Drop the articles you downloaded: Pliego recognises each by its DOI or

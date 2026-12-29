@@ -6150,7 +6150,7 @@
             "content": {
               "application/json": {
                 "schema": {
-                  "$ref": "#/components/schemas/ReferenceDetail"
+                  "$ref": "#/components/schemas/Reference"
                 }
               }
             }
@@ -12477,6 +12477,14 @@
             "title": "Projectcount",
             "description": "Projects that use this reference"
           },
+          "projects": {
+            "items": {
+              "$ref": "#/components/schemas/ProjectSummary"
+            },
+            "type": "array",
+            "title": "Projects",
+            "description": "Those projects, by name"
+          },
           "file": {
             "anyOf": [
               {
@@ -12506,6 +12514,7 @@
           "entryType",
           "fields",
           "projectCount",
+          "projects",
           "createdAt",
           "updatedAt"
         ],
@@ -12662,126 +12671,6 @@
           "source"
         ],
         "title": "ReferenceCandidateInput"
-      },
-      "ReferenceDetail": {
-        "properties": {
-          "id": {
-            "type": "string",
-            "title": "Id"
-          },
-          "citekey": {
-            "type": "string",
-            "maxLength": 200,
-            "title": "Citekey"
-          },
-          "entryType": {
-            "type": "string",
-            "title": "Entrytype",
-            "description": "Lowercased entry type, e.g. `article`"
-          },
-          "fields": {
-            "items": {
-              "$ref": "#/components/schemas/ReferenceField"
-            },
-            "type": "array",
-            "maxItems": 100,
-            "title": "Fields",
-            "description": "In source order"
-          },
-          "doi": {
-            "anyOf": [
-              {
-                "type": "string"
-              },
-              {
-                "type": "null"
-              }
-            ],
-            "title": "Doi",
-            "description": "Normalised: lowercase, without the doi.org or `doi:` prefix"
-          },
-          "author": {
-            "anyOf": [
-              {
-                "type": "string"
-              },
-              {
-                "type": "null"
-              }
-            ],
-            "title": "Author",
-            "description": "Plain text (braces removed)"
-          },
-          "title": {
-            "anyOf": [
-              {
-                "type": "string"
-              },
-              {
-                "type": "null"
-              }
-            ],
-            "title": "Title"
-          },
-          "year": {
-            "anyOf": [
-              {
-                "type": "string"
-              },
-              {
-                "type": "null"
-              }
-            ],
-            "title": "Year"
-          },
-          "projectCount": {
-            "type": "integer",
-            "minimum": 0.0,
-            "title": "Projectcount",
-            "description": "Projects that use this reference"
-          },
-          "file": {
-            "anyOf": [
-              {
-                "$ref": "#/components/schemas/ReferenceFile"
-              },
-              {
-                "type": "null"
-              }
-            ],
-            "description": "Its temporary PDF, if any"
-          },
-          "createdAt": {
-            "type": "string",
-            "format": "date-time",
-            "title": "Createdat"
-          },
-          "updatedAt": {
-            "type": "string",
-            "format": "date-time",
-            "title": "Updatedat"
-          },
-          "projects": {
-            "items": {
-              "$ref": "#/components/schemas/ProjectSummary"
-            },
-            "type": "array",
-            "title": "Projects",
-            "description": "Projects that use this reference"
-          }
-        },
-        "type": "object",
-        "required": [
-          "id",
-          "citekey",
-          "entryType",
-          "fields",
-          "projectCount",
-          "createdAt",
-          "updatedAt",
-          "projects"
-        ],
-        "title": "ReferenceDetail"
       },
       "ReferenceField": {
         "properties": {

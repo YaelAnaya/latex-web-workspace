@@ -265,6 +265,8 @@ export function SpaceViewPage() {
           loading={(projects.isPending && !projects.isError) || space.isPending}
           selection={table.selection}
           onSelectionChange={table.setSelection}
+          sort={table.sort}
+          onSortChange={table.setSort}
           onDelete={setToDelete}
           empty={notice.failing && !notice.hasData ? { title: t('states.loadFailedTitle'), ghost: false } : emptyCopy}
         />

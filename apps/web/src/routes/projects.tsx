@@ -78,7 +78,7 @@ export function ProjectsPage() {
         }
       />
       <main id="main" tabIndex={-1} className="min-h-0 flex-1 overflow-auto">
-        <ProjectsTable mode="active" rows={table.pageRows} loading={projects.isPending && !projects.isError} selection={table.selection} onSelectionChange={table.setSelection} onDelete={setToDelete} empty={empty} />
+        <ProjectsTable mode="active" rows={table.pageRows} loading={projects.isPending && !projects.isError} selection={table.selection} onSelectionChange={table.setSelection} sort={table.sort} onSortChange={table.setSort} onDelete={setToDelete} empty={empty} />
       </main>
       <ProjectTableFooter table={table} />
       <QueryNoticeToast notice={notice} className="right-4 bottom-14" />

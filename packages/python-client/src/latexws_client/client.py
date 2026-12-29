@@ -890,9 +890,9 @@ class LatexwsClient:
         )
         return self._model(library_dto.ReferenceList, resp)
 
-    def get_reference(self, reference_id: str) -> library_dto.ReferenceDetail:
+    def get_reference(self, reference_id: str) -> library_dto.Reference:
         resp = self._request("GET", f"/library/references/{_seg(reference_id)}")
-        return self._model(library_dto.ReferenceDetail, resp)
+        return self._model(library_dto.Reference, resp)
 
     def export_library(
         self, *, project_id: str | None = None, reference_ids: list[str] | None = None

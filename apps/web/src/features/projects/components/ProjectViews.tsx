@@ -2,21 +2,14 @@ import { Link, useNavigate } from '@tanstack/react-router';
 import {
   ArchiveIcon,
   ArchiveRestoreIcon,
-  CalendarClockIcon,
   CheckIcon,
-  CogIcon,
-  FileCode2Icon,
-  FolderClosedIcon,
   FolderInputIcon,
   FolderMinusIcon,
-  FolderTreeIcon,
-  ShieldCheckIcon,
   Trash2Icon,
   TriangleAlertIcon,
   UndoIcon,
-  ZapIcon,
 } from 'lucide-react';
-import type { ProjectViewMode } from './use-project-table';
+import type { ProjectSortKey, ProjectViewMode } from './use-project-table';
 import { useTranslation } from 'react-i18next';
 import { DataTable, type DataColumn, type DataTableEmpty } from '@/components/app/DataTable';
 import { ActionsDropdown } from '@/components/app/menu/ActionMenu';
@@ -37,7 +30,7 @@ import {
   DropdownMenuItem,
   DropdownMenuTrigger,
 } from '@/components/ui/dropdown-menu';
-import { toolbarButton } from '@/features/shell/ViewHeader';
+import { toolbarButton, type SortState } from '@/features/shell/ViewHeader';
 import { useMoveProjects, useSpaces } from '@/features/spaces/api';
 import type { Project, Space } from '@/lib/api-contract';
 import { MiddleTruncate } from '@/components/app/MiddleTruncate';
@@ -59,7 +52,7 @@ function SpaceCell({ id, spaces }: { id: string | null | undefined; spaces: read
       to="/spaces/$spaceId"
       params={{ spaceId: space.id }}
       title={space.name}
-      className="block w-40 truncate text-foreground/80 hover:text-foreground hover:underline focus-visible:underline"
+      className="block truncate text-foreground/80 hover:text-foreground hover:underline focus-visible:underline"
     >
       {space.name}
     </Link>
@@ -83,9 +76,11 @@ function useColumns(mode: ProjectViewMode): DataColumn<Project>[] {
   const name: DataColumn<Project> = {
     id: 'name',
     header: t('views.columns.name'),
-    icon: FolderClosedIcon,
+    size: 200,
+    fill: true,
+    sortable: true,
     cell: (p) => (
-      <span className="flex w-48 min-w-0 items-center gap-2">
+      <span className="flex min-w-0 items-center gap-2">
         <Link to="/projects/$projectId" params={{ projectId: p.id }} title={p.displayName} className="truncate font-medium hover:underline focus-visible:underline">
           {p.displayName}
         </Link>
@@ -100,9 +95,10 @@ function useColumns(mode: ProjectViewMode): DataColumn<Project>[] {
   const path: DataColumn<Project> = {
     id: 'path',
     header: t('views.columns.path'),
-    icon: FolderTreeIcon,
+    size: 144,
+    sortable: true,
     cell: (p) => (
-      <MiddleTruncate text={p.rootRelativePath} tail={12} className="w-32 font-mono text-[12px] text-muted-foreground" />
+      <MiddleTruncate text={p.rootRelativePath} tail={12} className="font-mono text-[12px] text-muted-foreground" />
     ),
   };
   if (mode === 'archived' || mode === 'trashed') {
@@ -110,29 +106,27 @@ function useColumns(mode: ProjectViewMode): DataColumn<Project>[] {
     return [
       name,
       path,
-      { id: 'spaces', header: t('views.columns.spaces'), icon: FolderInputIcon, cell: (p) => <SpaceCell id={p.spaceId} spaces={spaces} /> },
-      { id: key, header: t(`views.columns.${key}`), icon: CalendarClockIcon, align: 'right', className: 'w-44', cell: (p) => <When iso={p[key]} /> },
-      { id: 'lastOpened', header: t('views.columns.lastOpened'), icon: CalendarClockIcon, align: 'right', className: 'w-40', cell: (p) => <When iso={p.lastOpenedAt} /> },
+      { id: 'spaces', header: t('views.columns.spaces'), size: 152, cell: (p) => <SpaceCell id={p.spaceId} spaces={spaces} /> },
+      { id: key, header: t(`views.columns.${key}`), size: 152, align: 'right', sortable: true, cell: (p) => <When iso={p[key]} /> },
+      { id: 'lastOpened', header: t('views.columns.lastOpened'), size: 144, align: 'right', sortable: true, cell: (p) => <When iso={p.lastOpenedAt} /> },
     ];
   }
   return [
     name,
-    { id: 'spaces', header: t('views.columns.spaces'), icon: FolderInputIcon, cell: (p) => <SpaceCell id={p.spaceId} spaces={spaces} /> },
+    { id: 'spaces', header: t('views.columns.spaces'), size: 152, cell: (p) => <SpaceCell id={p.spaceId} spaces={spaces} /> },
     path,
-    { id: 'engine', header: t('views.columns.engine'), icon: CogIcon, className: 'w-28', cell: (p) => ENGINE_LABEL[p.settings.engine] ?? p.settings.engine },
-    { id: 'rootTex', header: t('views.columns.rootTex'), icon: FileCode2Icon, className: 'w-36', cell: (p) => (p.settings.rootTex ? <MiddleTruncate text={p.settings.rootTex} tail={10} className="w-36 font-mono text-[12px]" /> : '—') },
+    { id: 'engine', header: t('views.columns.engine'), size: 96, cell: (p) => ENGINE_LABEL[p.settings.engine] ?? p.settings.engine },
+    { id: 'rootTex', header: t('views.columns.rootTex'), size: 128, cell: (p) => (p.settings.rootTex ? <MiddleTruncate text={p.settings.rootTex} tail={10} className="font-mono text-[12px]" /> : '—') },
     {
       id: 'autoBuild',
       header: t('views.columns.autoBuild'),
-      icon: ZapIcon,
-      className: 'w-32',
+      size: 120,
       cell: (p) => <span className={p.settings.autoBuild ? '' : 'text-muted-foreground'}>{p.settings.autoBuild ? t('views.values.on') : t('views.values.off')}</span>,
     },
     {
       id: 'trust',
       header: t('views.columns.trust'),
-      icon: ShieldCheckIcon,
-      className: 'w-32',
+      size: 120,
       cell: (p) => (
         <span className="inline-flex items-center gap-1.5 whitespace-nowrap">
           <span aria-hidden className={cn('size-1.5 rounded-full', p.trusted ? 'bg-success' : 'bg-warning')} />
@@ -140,7 +134,7 @@ function useColumns(mode: ProjectViewMode): DataColumn<Project>[] {
         </span>
       ),
     },
-    { id: 'lastOpened', header: t('views.columns.lastOpened'), icon: CalendarClockIcon, align: 'right', className: 'w-36', cell: (p) => <When iso={p.lastOpenedAt} /> },
+    { id: 'lastOpened', header: t('views.columns.lastOpened'), size: 144, align: 'right', sortable: true, cell: (p) => <When iso={p.lastOpenedAt} /> },
   ];
 }
 
@@ -250,6 +244,8 @@ export function ProjectsTable({
   loading,
   selection,
   onSelectionChange,
+  sort,
+  onSortChange,
   spaceId,
   empty,
   onDelete,
@@ -259,6 +255,8 @@ export function ProjectsTable({
   loading: boolean;
   selection: ReadonlySet<string>;
   onSelectionChange: (next: Set<string>) => void;
+  sort: SortState<ProjectSortKey>;
+  onSortChange: (sort: SortState<ProjectSortKey>) => void;
   spaceId?: string;
   empty: DataTableEmpty;
   onDelete: (p: Project[]) => void;
@@ -269,6 +267,7 @@ export function ProjectsTable({
   const menu = useProjectMenu({ mode, spaceId, onDelete });
   return (
     <DataTable
+      id={`projects.${mode}`}
       ariaLabel={t(mode === 'archived' ? 'views.archive.title' : mode === 'trashed' ? 'views.trash.title' : 'views.projects.title')}
       rows={rows}
       columns={columns}
@@ -277,6 +276,8 @@ export function ProjectsTable({
       onOpen={mode === 'trashed' ? undefined : (p) => void navigate({ to: '/projects/$projectId', params: { projectId: p.id } })}
       selection={selection}
       onSelectionChange={onSelectionChange}
+      sort={sort}
+      onSortChange={onSortChange}
       rowActions={(p) => <ActionsDropdown label={t('views.rowActions', { name: p.displayName })} entries={menu(p)} className={cn(toolbarButton, 'size-8 justify-center px-0')} />}
       rowMenu={menu}
       empty={empty}

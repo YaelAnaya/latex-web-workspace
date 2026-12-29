@@ -29,7 +29,6 @@ export const queryKeys = {
     proposals: (status: string) => ['library', 'proposals', status] as const,
     /** A research session with its queries (ADR-0013). */
     researchSession: (sessionId: string) => ['library', 'research-session', sessionId] as const,
-    detail: (referenceId: string) => ['library', 'detail', referenceId] as const,
     /** Where a looked-up citation stands against the library (ADR-0009). */
     placement: (bibtex: string) => ['library', 'placement', bibtex] as const,
   },

@@ -760,13 +760,12 @@ def test_library_read_methods(rec: Recorder, make: Callable[..., LatexwsClient])
         "title": "TeX",
         "year": "1984",
         "projectCount": 1,
+        "projects": [{"id": PID, "displayName": "p"}],
         "createdAt": NOW,
         "updatedAt": NOW,
     }
     rec.on("GET", "/library/references", {"items": [ref], "total": 1, "nextCursor": None})
-    rec.on(
-        "GET", f"/library/references/{RID}", {**ref, "projects": [{"id": PID, "displayName": "p"}]}
-    )
+    rec.on("GET", f"/library/references/{RID}", ref)
     rec.on("GET", "/library/export", httpx.Response(200, text="@book{knuth1984,\n}\n"))
     rec.on(
         "GET",

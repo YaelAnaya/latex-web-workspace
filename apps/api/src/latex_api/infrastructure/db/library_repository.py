@@ -25,6 +25,7 @@ from .timefmt import from_db, opt_from_db, to_db
 
 _R = t.reference
 _PR = t.project_reference
+_P = t.project
 _RF = t.reference_file
 
 
@@ -46,15 +47,17 @@ class SqlLibraryRepository:
         self._c = conn
 
     def _query(self):  # type: ignore[no-untyped-def]
-        count = (
-            select(func.count())
-            .where(_PR.c.reference_id == _R.c.id)
+        # The names travel with each row, so listing the library stays one query.
+        projects = (
+            select(func.json_group_array(func.json_array(_P.c.id, _P.c.display_name)))
+            .where(_PR.c.reference_id == _R.c.id, _P.c.id == _PR.c.project_id)
+            .correlate(_R)
             .scalar_subquery()
-            .label("project_count")
+            .label("projects")
         )
         return select(
             _R,
-            count,
+            projects,
             _RF.c.original_name.label("file_name"),
             _RF.c.size_bytes.label("file_size"),
             _RF.c.added_at.label("file_added_at"),
@@ -65,6 +68,7 @@ class SqlLibraryRepository:
     def _to_entity(row: Any) -> Reference:
         m = row._mapping
         fields = tuple((str(n), str(v)) for n, v in json.loads(m["fields"]))
+        projects = [ProjectRef(id_, name) for id_, name in json.loads(m["projects"])]
         return Reference(
             id=m["id"],
             data=ReferenceData(
@@ -78,7 +82,7 @@ class SqlLibraryRepository:
             ),
             created_at=from_db(m["created_at"]),
             updated_at=from_db(m["updated_at"]),
-            project_count=int(m["project_count"] or 0),
+            projects=tuple(sorted(projects, key=lambda p: (p.display_name.lower(), p.id))),
             file=None
             if m["file_name"] is None
             else ReferenceFile(
@@ -175,16 +179,6 @@ class SqlLibraryRepository:
             )
             found.update(r.project_id for r in rows)
         return sorted(found)
-
-    def project_refs(self, reference_id: str) -> Sequence[ProjectRef]:
-        p = t.project
-        rows = self._c.execute(
-            select(p.c.id, p.c.display_name)
-            .join(_PR, _PR.c.project_id == p.c.id)
-            .where(_PR.c.reference_id == reference_id)
-            .order_by(func.lower(p.c.display_name), p.c.id)
-        )
-        return [ProjectRef(r.id, r.display_name) for r in rows]
 
     def usage_count(self, project_id: str) -> int:
         q = select(func.count()).where(_PR.c.project_id == project_id)

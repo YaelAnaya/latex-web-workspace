@@ -20,7 +20,6 @@ from latex_api.domain.library import (
     BATCH_MAX,
     IMPORT_MAX_BYTES,
     IMPORT_MAX_ENTRIES,
-    ProjectRef,
     Reference,
     ReferenceData,
     ReferenceFileStore,
@@ -49,12 +48,6 @@ class ReferencePage:
     items: list[Reference]
     total: int
     next_cursor: str | None
-
-
-@dataclass(frozen=True, slots=True)
-class ReferenceDetail:
-    reference: Reference
-    projects: list[ProjectRef]
 
 
 @dataclass(frozen=True, slots=True)
@@ -190,11 +183,9 @@ class LibraryService:
         next_cursor = _encode_cursor(page[-1].data.folded) if has_more and page else None
         return ReferencePage(page, total, next_cursor)
 
-    def get(self, ctx: CallContext, reference_id: str) -> ReferenceDetail:
+    def get(self, ctx: CallContext, reference_id: str) -> Reference:
         with self._uow() as uow:
-            ref = self._load(uow, reference_id)
-            projects = list(uow.library.project_refs(reference_id))
-        return ReferenceDetail(ref, projects)
+            return self._load(uow, reference_id)
 
     def export(
         self,

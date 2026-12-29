@@ -39,25 +39,42 @@ test.describe('research inbox', () => {
 
     await page.goto('/library');
     await page.getByRole('button', { name: /^Proposals/ }).click();
-    const inbox = page.getByRole('complementary', { name: 'Proposals' });
-    await expect(inbox.getByRole('listitem')).toHaveCount(3);
-    await inbox.getByLabel('Research session').selectOption({ label: 'Inbox search' });
-    await inbox.getByText('1 query').click();
-    await expect(inbox.getByText('TITLE(inbox)')).toBeVisible();
-    await expect(inbox.getByText(/321 reported by the platform/)).toBeVisible();
+    const inbox = page.getByRole('table', { name: 'Proposals' });
+    const keys = inbox.locator('tr[data-row] td:nth-child(2)');
+    await expect(keys).toHaveText(['doe2024inbox', 'doe2024out', 'doe2024pub']);
+    await keys.first().click();
+    const pane = page.getByRole('complementary', { name: 'Proposal details' });
+    const search = pane.getByRole('region', { name: 'Inbox search' });
+    await search.getByText('1 query').click();
+    await expect(search.getByText('TITLE(inbox)')).toBeVisible();
+    await expect(search.getByText(/321 reported by the platform/)).toBeVisible();
 
+    // Filters: only the match with the library.
+    await page.getByRole('button', { name: /^Filters/ }).click();
+    const filters = page.getByRole('dialog', { name: 'Filters' });
+    await filters.getByRole('checkbox', { name: /Already in library/ }).click();
+    await expect(keys).toHaveText(['doe2024pub']);
+    await page.screenshot({ path: test.info().outputPath('filters.png') });
+    await filters.getByRole('button', { name: 'Clear filters' }).click();
+    await page.keyboard.press('Escape');
+
+    await pane.getByRole('button', { name: 'Add to library' }).click();
+    await expect(keys).toHaveText(['doe2024out', 'doe2024pub']);
+    // The pane moved to the next row.
+    await expect(pane.getByRole('heading', { name: 'Unrelated Article' })).toBeVisible();
+    await pane.getByRole('button', { name: 'Dismiss with a reason' }).click();
+    await page.getByLabel('Reason for dismissing').fill('Out of scope');
+    await page.keyboard.press('Enter');
+    await expect(keys).toHaveText(['doe2024pub']);
     // The preprint is updated under the key the library already has.
-    await inbox.getByRole('button', { name: 'Update doe2023pre' }).click();
-    await expect(inbox.getByText('Shared Title', { exact: true })).toHaveCount(0);
-    await inbox.getByRole('button', { name: 'Add to library: Inbox Article' }).click();
-    await expect(inbox.getByText('Inbox Article', { exact: true })).toHaveCount(0);
-    await inbox.getByRole('button', { name: 'Add a reason' }).click();
-    await inbox.getByLabel('Reason for dismissing (optional)').fill('Out of scope');
-    await inbox.getByRole('button', { name: 'Dismiss “Unrelated Article”' }).click();
-    await expect(inbox.getByText('Unrelated Article', { exact: true })).toHaveCount(0);
+    await pane.getByRole('button', { name: 'Update doe2023pre' }).click();
+    await expect(keys).toHaveCount(0);
 
-    await inbox.getByLabel('Show', { exact: true }).selectOption('rejected');
-    await expect(inbox.getByText('Reason: Out of scope')).toBeVisible();
+    await page.getByRole('button', { name: /^Filters/ }).click();
+    await filters.getByText('Dismissed').click();
+    await page.keyboard.press('Escape');
+    await keys.first().click();
+    await expect(pane.getByText('Reason: Out of scope')).toBeVisible();
     await page.reload();
     const table = page.getByRole('table', { name: 'Library' });
     await expect(table.getByText('doe2024inbox')).toBeVisible();

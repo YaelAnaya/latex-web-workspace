@@ -474,6 +474,7 @@ describe('BibliographyPanel', () => {
       title: `Notas ${citekey}`,
       year: '2021',
       projectCount: 1,
+      projects: [{ id: 'p1', displayName: 'tesis' }],
       createdAt: NOW,
       updatedAt: NOW,
       ...over,

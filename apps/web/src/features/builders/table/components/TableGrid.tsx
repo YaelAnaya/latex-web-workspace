@@ -1,5 +1,6 @@
+import { tableFeatures, useTable } from '@tanstack/react-table';
 import { AlignCenterIcon, AlignLeftIcon, AlignRightIcon, ChevronDownIcon, PlusIcon } from 'lucide-react';
-import { useRef, useState } from 'react';
+import { useMemo, useRef, useState } from 'react';
 import { flushSync } from 'react-dom';
 import { useTranslation } from 'react-i18next';
 import {
@@ -13,7 +14,7 @@ import {
 } from '@/components/ui/dropdown-menu';
 import { Toggle } from '@/components/ui/toggle';
 import { cn } from '@/lib/utils';
-import { ALIGN, MAX_COLUMNS, MAX_ROWS, columnCount, insertColumn, insertRow, rowCount, setAlign, setCell, type Align } from '../lib/model';
+import { ALIGN, MAX_COLUMNS, MAX_ROWS, columnCount, insertColumn, insertRow, rowCount, setAlign, setCell, type Align, type TableCell } from '../lib/model';
 import { isClipboardTable } from '../lib/paste';
 import type { TableDraft } from '../use-table-draft';
 import { TEXT_ALIGN } from './text-align';
@@ -22,6 +23,8 @@ const ALIGN_ICON = { [ALIGN.LEFT]: AlignLeftIcon, [ALIGN.CENTER]: AlignCenterIco
 const ALIGN_ORDER: readonly Align[] = [ALIGN.LEFT, ALIGN.CENTER, ALIGN.RIGHT];
 const HANDLE = 'flex w-full items-center justify-center text-[12px] text-muted-foreground tabular-nums hover:bg-muted hover:text-foreground data-open:bg-muted';
 const ADD = 'grid place-items-center text-muted-foreground hover:bg-muted hover:text-foreground disabled:pointer-events-none disabled:opacity-40';
+
+const features = tableFeatures({});
 
 /**
  * Editable grid (WAI-ARIA grid pattern, roving tabindex) whose row and column headers hold the actions
@@ -35,6 +38,8 @@ export function TableGrid({ draft }: { draft: TableDraft }) {
   const [focused, setFocused] = useState({ row: 0, column: 0 });
   const rows = rowCount(model);
   const columns = columnCount(model);
+  const defs = useMemo(() => Array.from({ length: columns }, (_, i) => ({ id: String(i), accessorFn: (cells: readonly TableCell[]) => cells[i] })), [columns]);
+  const table = useTable({ features, columns: defs, data: model.rows });
   const active = { row: Math.min(focused.row, rows - 1), column: Math.min(focused.column, columns - 1) };
   const activeCell = model.rows[active.row]![active.column]!;
   const position = { row: active.row + 1, column: active.column + 1 };
@@ -114,7 +119,9 @@ export function TableGrid({ draft }: { draft: TableDraft }) {
           <div ref={gridRef} role="grid" aria-label={t('builders.table.grid')} aria-rowcount={rows + 1} aria-colcount={columns + 1}>
             <div role="row" aria-rowindex={1} className="grid" style={template}>
               <span role="gridcell" />
-              {model.columns.map((align, column) => {
+              {table.getAllLeafColumns().map(({ id }) => {
+                const column = Number(id);
+                const align = model.columns[column]!;
                 const Icon = ALIGN_ICON[align];
                 return (
                   <div key={column} role="columnheader">
@@ -146,7 +153,7 @@ export function TableGrid({ draft }: { draft: TableDraft }) {
                 );
               })}
             </div>
-            {model.rows.map((cells, row) => (
+            {table.getRowModel().rows.map(({ index: row, original: cells }) => (
               <div key={row} role="row" aria-rowindex={row + 2} className="grid" style={template}>
                 <div role="rowheader">
                   <DropdownMenu>

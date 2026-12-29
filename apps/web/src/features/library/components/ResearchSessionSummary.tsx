@@ -9,7 +9,8 @@ export function ResearchSessionSummary({ projectId, sessionId }: { projectId: st
   const { counts } = session;
   const number = new Intl.NumberFormat(i18n.language);
   return (
-    <section aria-label={session.name} className="max-h-[40%] shrink-0 overflow-y-auto border-b border-border px-4 py-2 text-[12.5px]">
+    <section aria-label={session.name} className="mt-3 border-t border-border pt-3 text-[13px] leading-5">
+      <h4 className="font-medium text-pretty break-words">{session.name}</h4>
       <p className="text-muted-foreground tabular-nums">
         {t(`views.library.proposals.session.status.${session.status}`)} ·{' '}
         {t('views.library.proposals.session.counts', { examined: number.format(counts.examined), candidates: counts.candidates, duplicates: counts.duplicates, accepted: counts.accepted })}
@@ -22,7 +23,7 @@ export function ResearchSessionSummary({ projectId, sessionId }: { projectId: st
           <ul className="mt-1 flex flex-col gap-2">
             {session.queries.map((q) => (
               <li key={q.id}>
-                <code className="block font-mono text-[11.5px] break-words">{q.query}</code>
+                <code className="block font-mono text-[12px] break-words">{q.query}</code>
                 <span className="text-muted-foreground tabular-nums">
                   {[
                     q.database,

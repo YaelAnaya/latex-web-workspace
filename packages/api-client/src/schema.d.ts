@@ -3082,6 +3082,11 @@ export interface components {
              * @description Projects that use this reference
              */
             projectCount: number;
+            /**
+             * Projects
+             * @description Those projects, by name
+             */
+            projects: components["schemas"]["ProjectSummary"][];
             /** @description Its temporary PDF, if any */
             file?: components["schemas"]["ReferenceFile"] | null;
             /**
@@ -3151,59 +3156,6 @@ export interface components {
              * @enum {string}
              */
             fullText: "open" | "subscription" | "unavailable" | "unknown";
-        };
-        /** ReferenceDetail */
-        ReferenceDetail: {
-            /** Id */
-            id: string;
-            /** Citekey */
-            citekey: string;
-            /**
-             * Entrytype
-             * @description Lowercased entry type, e.g. `article`
-             */
-            entryType: string;
-            /**
-             * Fields
-             * @description In source order
-             */
-            fields: components["schemas"]["ReferenceField"][];
-            /**
-             * Doi
-             * @description Normalised: lowercase, without the doi.org or `doi:` prefix
-             */
-            doi?: string | null;
-            /**
-             * Author
-             * @description Plain text (braces removed)
-             */
-            author?: string | null;
-            /** Title */
-            title?: string | null;
-            /** Year */
-            year?: string | null;
-            /**
-             * Projectcount
-             * @description Projects that use this reference
-             */
-            projectCount: number;
-            /** @description Its temporary PDF, if any */
-            file?: components["schemas"]["ReferenceFile"] | null;
-            /**
-             * Createdat
-             * Format: date-time
-             */
-            createdAt: string;
-            /**
-             * Updatedat
-             * Format: date-time
-             */
-            updatedAt: string;
-            /**
-             * Projects
-             * @description Projects that use this reference
-             */
-            projects: components["schemas"]["ProjectSummary"][];
         };
         /** ReferenceField */
         ReferenceField: {
@@ -8473,7 +8425,7 @@ export interface operations {
                     [name: string]: unknown;
                 };
                 content: {
-                    "application/json": components["schemas"]["ReferenceDetail"];
+                    "application/json": components["schemas"]["Reference"];
                 };
             };
             /** @description Cross-origin request refused */

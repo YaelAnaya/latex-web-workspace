@@ -7,7 +7,6 @@ import type {
   ImportResult,
   LibraryFileStatus,
   Reference,
-  ReferenceDetail,
   ReferenceList,
   ReferenceProposal,
   ReferenceProposalDecision,
@@ -59,16 +58,10 @@ export function librarySearchQueryOptions(query: string) {
 
 export const useLibrarySearch = (query: string, enabled = true) => useQuery({ ...librarySearchQueryOptions(query), enabled, placeholderData: (previous) => previous });
 
-export async function fetchReference(referenceId: string, signal?: AbortSignal): Promise<ReferenceDetail> {
+export async function fetchReference(referenceId: string, signal?: AbortSignal): Promise<Reference> {
   const { data } = await api.typed.GET('/api/v1/library/references/{referenceId}', { params: { path: { referenceId } }, signal });
   return data!;
 }
-
-export function referenceQueryOptions(referenceId: string) {
-  return queryOptions({ queryKey: queryKeys.library.detail(referenceId), queryFn: ({ signal }) => fetchReference(referenceId, signal) });
-}
-
-export const useReference = (referenceId: string | null) => useQuery({ ...referenceQueryOptions(referenceId ?? ''), enabled: !!referenceId });
 
 export function projectReferencesQueryOptions(projectId: string) {
   return queryOptions({ queryKey: queryKeys.project(projectId).references(), queryFn: ({ signal }) => fetchAllReferences({ projectId, signal }) });
@@ -138,10 +131,7 @@ export function useDeleteReferences() {
       );
       return referenceIds.filter((_, i) => results[i]!.status === 'rejected');
     },
-    onSettled: (_data, _error, referenceIds) => {
-      for (const id of referenceIds) queryClient.removeQueries({ queryKey: queryKeys.library.detail(id) });
-      invalidateLibrary(queryClient, 'all');
-    },
+    onSettled: () => invalidateLibrary(queryClient, 'all'),
   });
 }
 

@@ -1,8 +1,10 @@
+import { tableFeatures, useTable, type ColumnDef } from '@tanstack/react-table';
+import { useMemo } from 'react';
 import { useTranslation } from 'react-i18next';
 import { Button } from '@/components/ui/button';
 import { Dialog, DialogContent, DialogDescription, DialogFooter, DialogHeader, DialogTitle } from '@/components/ui/dialog';
 import { cn } from '@/lib/utils';
-import { DIFF_OPS, diffLines, withContext } from '../lib/line-diff';
+import { DIFF_OPS, diffLines, withContext, type DiffLine } from '../lib/line-diff';
 
 export interface CompareAction {
   label: string;
@@ -24,13 +26,25 @@ export interface CompareDialogProps {
   actions: readonly CompareAction[];
 }
 
+type Line = DiffLine | { op: 'skip'; count: number };
+const features = tableFeatures({});
+const COLUMNS: ColumnDef<typeof features, Line>[] = ['oldLine', 'newLine', 'op', 'text'].map((id) => ({ id, accessorFn: (line) => (id in line ? line[id as keyof Line] : null) }));
+const CELL: Record<string, string> = {
+  oldLine: 'w-10 px-1 text-right text-muted-foreground tabular-nums select-none',
+  newLine: 'w-10 px-1 text-right text-muted-foreground tabular-nums select-none',
+  op: 'w-4 text-center select-none',
+  text: 'pr-2 break-all whitespace-pre-wrap',
+};
+const SIGN = { [DIFF_OPS.ADD]: '+', [DIFF_OPS.DELETE]: '−', [DIFF_OPS.EQUAL]: ' ' };
+
 /**
  * Read-only unified line diff (text only, keyboard reachable). Actions are
  * explicit buttons; closing keeps everything as it was.
  */
 export function CompareDialog({ open, onOpenChange, title, description, leftLabel, rightLabel, left, right, actions }: CompareDialogProps) {
   const { t } = useTranslation();
-  const lines = open ? withContext(diffLines(left ?? '', right), 3) : [];
+  const lines = useMemo<Line[]>(() => (open ? withContext(diffLines(left ?? '', right), 3) : []), [open, left, right]);
+  const table = useTable({ features, columns: COLUMNS, data: lines });
   const changes = lines.filter((l) => l.op === DIFF_OPS.ADD || l.op === DIFF_OPS.DELETE).length;
 
   return (
@@ -63,30 +77,27 @@ export function CompareDialog({ open, onOpenChange, title, description, leftLabe
           ) : (
             <table className="w-full border-collapse">
               <tbody>
-                {lines.map((line, index) =>
-                  line.op === 'skip' ? (
-                    <tr key={index} className="text-muted-foreground">
-                      <td colSpan={4} className="bg-muted px-2 py-0.5 font-sans text-[11px]">
-                        {t('docs.compare.skipped', { count: line.count })}
-                      </td>
+                {table.getRowModel().rows.map((row) => {
+                  const line = row.original;
+                  if (line.op === 'skip') {
+                    return (
+                      <tr key={row.id} className="text-muted-foreground">
+                        <td colSpan={COLUMNS.length} className="bg-muted px-2 py-0.5 font-sans text-[11px]">
+                          {t('docs.compare.skipped', { count: line.count })}
+                        </td>
+                      </tr>
+                    );
+                  }
+                  return (
+                    <tr key={row.id} className={cn(line.op === DIFF_OPS.ADD && 'bg-success/10', line.op === DIFF_OPS.DELETE && 'bg-destructive/10')}>
+                      {row.getAllCells().map(({ id, column }) => (
+                        <td key={id} className={CELL[column.id]} aria-label={column.id === 'op' ? t(`docs.compare.op.${line.op}`) : undefined}>
+                          {column.id === 'op' ? SIGN[line.op] : column.id === 'text' ? line.text || ' ' : column.id === 'oldLine' ? line.oldLine : line.newLine}
+                        </td>
+                      ))}
                     </tr>
-                  ) : (
-                    <tr
-                      key={index}
-                      className={cn(
-                        line.op === DIFF_OPS.ADD && 'bg-success/10',
-                        line.op === DIFF_OPS.DELETE && 'bg-destructive/10',
-                      )}
-                    >
-                      <td className="w-10 px-1 text-right text-muted-foreground tabular-nums select-none">{line.oldLine ?? ''}</td>
-                      <td className="w-10 px-1 text-right text-muted-foreground tabular-nums select-none">{line.newLine ?? ''}</td>
-                      <td className="w-4 text-center select-none" aria-label={t(`docs.compare.op.${line.op}`)}>
-                        {line.op === DIFF_OPS.ADD ? '+' : line.op === DIFF_OPS.DELETE ? '−' : ' '}
-                      </td>
-                      <td className="pr-2 break-all whitespace-pre-wrap">{line.text || ' '}</td>
-                    </tr>
-                  ),
-                )}
+                  );
+                })}
               </tbody>
             </table>
           )}

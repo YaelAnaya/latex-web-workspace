@@ -1,6 +1,7 @@
+import { EditorView } from '@codemirror/view';
 import { QueryClientProvider } from '@tanstack/react-query';
 import { createMemoryHistory, RouterProvider } from '@tanstack/react-router';
-import { fireEvent, render, screen, waitFor, within } from '@testing-library/react';
+import { act, fireEvent, render, screen, waitFor, within } from '@testing-library/react';
 import userEvent from '@testing-library/user-event';
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
 import { createAppQueryClient } from '@/app/query-client';
@@ -89,7 +90,7 @@ function reference(id: string, citekey: string, over: Partial<FakeRef> = {}): Fa
 
 const dto = (r: FakeRef) => {
   const { projects, ...rest } = r;
-  return { ...rest, projectCount: projects.length, createdAt: NOW, updatedAt: NOW };
+  return { ...rest, projectCount: projects.length, projects: projects.map((id) => ({ id, displayName: PROJECTS.find((x) => x.id === id)!.displayName })), createdAt: NOW, updatedAt: NOW };
 };
 
 function renderLibrary(refs: FakeRef[], entry = '/library') {
@@ -126,17 +127,17 @@ function renderLibrary(refs: FakeRef[], entry = '/library') {
         const items = [...store.values()].sort((a, b) => a.citekey.localeCompare(b.citekey)).map(dto);
         return json({ items, total: items.length, nextCursor: null });
       }
-      if (p === '/api/v1/library/proposals') return json({ items: proposals });
+      if (p === '/api/v1/library/proposals') return json({ items: proposals.filter((x) => x.status === url.searchParams.get('status')) });
       if (p === '/api/v1/library/proposals/decisions') {
-        const { proposalIds, decision } = body as { proposalIds: string[]; decision: string };
-        for (const id of proposalIds) proposals.splice(proposals.findIndex((x) => x.id === id), 1);
+        const { proposalIds, decision, reason } = body as { proposalIds: string[]; decision: string; reason?: string };
+        for (const x of proposals) if (proposalIds.includes(x.id as string)) Object.assign(x, { status: `${decision}ed`, decisionReason: reason });
         return json({ items: proposalIds.map((proposalId) => ({ proposalId, status: `${decision}ed`, referenceId: null, code: null })) });
       }
       const decision = /^\/api\/v1\/library\/proposals\/([^/]+)\/(accept|reject)$/.exec(p);
       if (decision) {
-        const [proposal] = proposals.splice(proposals.findIndex((x) => x.id === decision[1]), 1);
-        if (decision[2] === 'accept') store.set('r8', reference('r8', proposal!.citekey as string));
-        return json({ ...proposal, status: `${decision[2]}ed` });
+        const proposal = proposals.find((x) => x.id === decision[1])!;
+        if (decision[2] === 'accept') store.set('r8', reference('r8', proposal.citekey as string));
+        return json(Object.assign(proposal, { status: `${decision[2]}ed` }));
       }
       if (p === '/api/v1/library/references/batch/usage') {
         const { referenceIds, projectId } = body as { referenceIds: string[]; projectId: string };
@@ -147,7 +148,7 @@ function renderLibrary(refs: FakeRef[], entry = '/library') {
       if (one) {
         const ref = store.get(one[1]!);
         if (!ref) return problem(404, 'REFERENCE_NOT_FOUND');
-        if (req.method === 'GET') return json({ ...dto(ref), projects: ref.projects.map((id) => ({ id, displayName: PROJECTS.find((x) => x.id === id)!.displayName })) });
+        if (req.method === 'GET') return json(dto(ref));
         if (req.method === 'DELETE') {
           store.delete(ref.id);
           return new Response(null, { status: 204 });
@@ -215,6 +216,7 @@ const SAMPLE = () => [
 ];
 
 beforeEach(() => {
+  localStorage.clear();
   useShellStore.setState({ sidebarCollapsed: false, sidebarSpaces: 5 });
   useCommandStore.setState({ open: false, newProjectOpen: false, creatingSpace: false });
   useActivityStore.setState({ open: false, filter: 'all', dismissed: new Set() });
@@ -230,8 +232,19 @@ async function table() {
 }
 const rowOf = (t: HTMLElement, key: string) => within(t).getByText(key).closest('tr')!;
 
+async function setView(user: ReturnType<typeof userEvent.setup>, name: RegExp) {
+  await user.click(screen.getByRole('button', { name: /^Vista:/ }));
+  await user.click(await screen.findByRole('menuitemradio', { name }));
+}
+/** Opens "Filtros"; the popover stays open while values are chosen. */
+async function openFilters(user: ReturnType<typeof userEvent.setup>) {
+  await user.click(screen.getByRole('button', { name: /^Filtros/ }));
+  return within(await screen.findByRole('dialog', { name: 'Filtros' }));
+}
+const keysOf = (t: HTMLElement) => within(t).getAllByRole('row').slice(1).map((row) => within(row).getAllByRole('cell')[1]!.textContent);
+
 describe('/library', () => {
-  it('lists the references with key, title, authors, year, type and projects; tabs and accent-insensitive search', async () => {
+  it('lists the references with key, title, authors, year, type and projects; views and accent-insensitive search', async () => {
     renderLibrary(SAMPLE());
     const t = await table();
     for (const col of ['Clave', 'Título', 'Autores', 'Año', 'Tipo', 'Proyectos']) expect(within(t).getByRole('columnheader', { name: col })).toBeInTheDocument();
@@ -239,15 +252,15 @@ describe('/library', () => {
     expect(knuth).toHaveTextContent('The TeXbook');
     expect(knuth).toHaveTextContent('Donald E. Knuth');
     expect(knuth).toHaveTextContent('1984');
-    expect(within(knuth).getByText('2')).toHaveAttribute('title', 'Usada en 2 proyectos');
+    expect(within(knuth).getByText('2')).toHaveAttribute('title', 'tesis-doctoral, articulo-icassp');
     expect(within(t).getAllByRole('row')).toHaveLength(4); // header + 3, sorted by key
     expect(within(t).getAllByRole('row')[1]).toHaveTextContent('doe2019');
 
     const user = userEvent.setup();
-    await user.click(screen.getByRole('tab', { name: /Sin usar/ }));
+    await setView(user, /Sin usar/);
     expect(within(t).getAllByRole('row')).toHaveLength(2);
     expect(within(t).getByText('doe2019')).toBeInTheDocument();
-    await user.click(screen.getByRole('tab', { name: /Todas/ }));
+    await setView(user, /Todas/);
     await user.type(screen.getByRole('searchbox'), 'perez metodos');
     expect(within(t).getAllByRole('row')).toHaveLength(2);
     expect(within(t).getByText('doe2019')).toBeInTheDocument();
@@ -265,20 +278,29 @@ describe('/library', () => {
     });
     proposals.push(proposal('a', 'he2016deep', 'Deep Residual Learning'), proposal('b', 'otro2020', 'Otro artículo'));
     const user = userEvent.setup();
-    const t = await table();
-    await user.click(await screen.findByRole('button', { name: /Propuestas/ }));
-    const panel = screen.getByRole('complementary', { name: 'Propuestas' });
-    expect(within(panel).getAllByText('Scopus')).toHaveLength(2);
-    expect(within(panel).getAllByText('Kaiming He et al.')).toHaveLength(2);
+    await table();
+    await user.click(await screen.findByRole('button', { name: /^Propuestas/ }));
+    const t = await screen.findByRole('table', { name: 'Propuestas' });
+    expect(keysOf(t)).toEqual(['he2016deep', 'otro2020']);
+    await user.click(within(t).getByText('otro2020'));
+    const pane = await screen.findByRole('complementary', { name: 'Detalle de la propuesta' });
+    expect(within(pane).getByText('Scopus')).toBeInTheDocument();
+    expect(within(pane).getByText('Kaiming He et al.')).toBeInTheDocument();
+    expect(within(pane).getByText('Línea base')).toBeInTheDocument();
     expect(changes()).toEqual([]);
 
-    await user.click(within(panel).getByRole('button', { name: 'Descartar «Otro artículo»' }));
-    await waitFor(() => expect(within(panel).queryByText('Otro artículo')).not.toBeInTheDocument());
-    expect(within(t).queryByText('otro2020')).not.toBeInTheDocument();
-    await user.click(within(panel).getByRole('button', { name: 'Añadir a la biblioteca: Deep Residual Learning' }));
-    expect(await within(t).findByText('he2016deep')).toBeInTheDocument();
+    // Deciding moves the pane to the next row.
+    await user.click(within(pane).getByRole('button', { name: 'Descartar' }));
+    expect(await within(pane).findByRole('heading', { name: 'Deep Residual Learning' })).toBeInTheDocument();
+    await waitFor(() => expect(keysOf(t)).toEqual(['he2016deep']));
+    await user.click(within(pane).getByRole('button', { name: 'Añadir a la biblioteca' }));
+    expect(await within(t).findByText(/No hay propuestas pendientes/)).toBeInTheDocument();
+    expect(pane).not.toBeInTheDocument();
     expect(changes().map((c) => c.path)).toEqual(['/api/v1/library/proposals/b/reject', '/api/v1/library/proposals/a/accept']);
-    expect(await within(panel).findByText(/No hay propuestas pendientes/)).toBeInTheDocument();
+    await setView(user, /Todas/);
+    const library = await screen.findByRole('table', { name: 'Biblioteca' });
+    expect(await within(library).findByText('he2016deep')).toBeInTheDocument();
+    expect(within(library).queryByText('otro2020')).not.toBeInTheDocument();
   });
 
   it('resolves a match with the library, decides a selection and sends the reason of a dismissal', async () => {
@@ -291,20 +313,91 @@ describe('/library', () => {
     );
     const user = userEvent.setup();
     await table();
-    await user.click(await screen.findByRole('button', { name: /Propuestas/ }));
-    const panel = screen.getByRole('complementary', { name: 'Propuestas' });
-    expect(await within(panel).findAllByText(/Metadatos sin comprobar/)).toHaveLength(3);
+    await user.click(await screen.findByRole('button', { name: /^Propuestas/ }));
+    const t = await screen.findByRole('table', { name: 'Propuestas' });
+    await user.click(within(t).getByText('Publicado'));
+    const pane = await screen.findByRole('complementary', { name: 'Detalle de la propuesta' });
+    expect(within(pane).getByText(/Metadatos sin comprobar/)).toBeInTheDocument();
+    await user.click(within(pane).getByRole('button', { name: 'Actualizar smith2020' }));
+    await waitFor(() => expect(keysOf(t)).toEqual(['b2021', 'c2021']));
 
-    await user.click(within(panel).getByRole('button', { name: 'Actualizar smith2020' }));
-    await waitFor(() => expect(within(panel).queryByText('Publicado')).not.toBeInTheDocument());
-    await user.click(within(panel).getByRole('checkbox', { name: 'Seleccionar todas' }));
-    await user.type(within(panel).getByRole('textbox', { name: /Motivo/ }), 'Fuera de alcance');
-    await user.click(within(panel).getByRole('button', { name: 'Descartar 2' }));
-    expect(await within(panel).findByText(/No hay propuestas pendientes/)).toBeInTheDocument();
+    await user.click(within(t).getByRole('checkbox', { name: 'Seleccionar todos' }));
+    const bar = screen.getByRole('toolbar', { name: '2 seleccionados' });
+    await user.click(within(bar).getByRole('button', { name: 'Descartar con un motivo' }));
+    await user.type(await screen.findByRole('textbox', { name: 'Motivo del descarte' }), 'Fuera de alcance{Enter}');
+    expect(await within(t).findByText(/No hay propuestas pendientes/)).toBeInTheDocument();
     expect(changes().map((c) => [c.path, c.body])).toEqual([
       ['/api/v1/library/proposals/a/accept', { resolution: 'replace', referenceId: 'r1', useInProject: true }],
       ['/api/v1/library/proposals/decisions', { decision: 'reject', proposalIds: ['b', 'c'], useInProject: true, reason: 'Fuera de alcance' }],
     ]);
+  });
+
+  it('filters by values and years, offers only what separates rows, and says which columns are filtered', async () => {
+    renderLibrary(SAMPLE());
+    const user = userEvent.setup();
+    const t = await table();
+    const panel = await openFilters(user);
+    await user.click(within(panel.getByRole('group', { name: 'Proyecto' })).getByRole('checkbox', { name: /articulo-icassp/ }));
+    expect(keysOf(t)).toEqual(['knuth1984']);
+    expect(panel.getByText('1 de 3')).toBeInTheDocument();
+    // Counts follow the other filters: no book is used in that project.
+    expect(within(panel.getByRole('group', { name: 'Tipo' })).getByText('Libro').closest('label')).toHaveTextContent('Libro0');
+    await user.click(panel.getByRole('button', { name: 'Quitar filtros' }));
+
+    const years = within(panel.getByRole('group', { name: 'Año de publicación' }));
+    await user.click(years.getByRole('button', { name: '2019, 1 referencias' }));
+    expect(keysOf(t)).toEqual(['doe2019']);
+    await user.click(years.getByRole('button', { name: '2020, 1 referencias' }));
+    expect(keysOf(t)).toEqual(['doe2019', 'smith2020']);
+    await user.keyboard('{Escape}');
+    expect(within(t).getByRole('columnheader', { name: 'Año, filtrada' })).toBeInTheDocument();
+    expect(screen.getByRole('button', { name: /^Filtros ?1$/ })).toBeInTheDocument();
+  });
+
+  it('shows the proposals already decided, with their reason, and no filter that has nothing to separate', async () => {
+    const { proposals } = renderLibrary(SAMPLE());
+    const base = { entryType: 'article', author: null, year: '2021', doi: null, bibtex: '@article{x}', sources: ['scopus'], keywords: [], createdAt: NOW };
+    proposals.push({ ...base, id: 'a', citekey: 'a2021', title: 'Una', status: 'pending' }, { ...base, id: 'b', citekey: 'b2021', title: 'Otra', status: 'rejected', decisionReason: 'Fuera de alcance' });
+    const user = userEvent.setup();
+    await table();
+    await setView(user, /Propuestas/);
+    const t = await screen.findByRole('table', { name: 'Propuestas' });
+    const panel = await openFilters(user);
+    expect(panel.getByText(/no hay nada que filtrar/)).toBeInTheDocument();
+    await user.click(panel.getByRole('radio', { name: 'Descartadas' }));
+    await user.keyboard('{Escape}');
+    await user.click(await within(t).findByText('b2021'));
+    const pane = await screen.findByRole('complementary', { name: 'Detalle de la propuesta' });
+    expect(within(pane).getByText('Motivo: Fuera de alcance')).toBeInTheDocument();
+    expect(within(pane).queryByRole('button', { name: 'Añadir a la biblioteca' })).not.toBeInTheDocument();
+    expect(within(pane).queryByRole('button', { name: 'Editar BibTeX' })).not.toBeInTheDocument();
+  });
+
+  it('sorts by a header, walks the rows with the keyboard and hides columns', async () => {
+    renderLibrary(SAMPLE());
+    const user = userEvent.setup();
+    const t = await table();
+    await user.click(within(t).getByRole('button', { name: 'Año' }));
+    expect(keysOf(t)).toEqual(['knuth1984', 'doe2019', 'smith2020']);
+    await user.click(within(t).getByRole('button', { name: 'Año' }));
+    expect(keysOf(t)).toEqual(['smith2020', 'doe2019', 'knuth1984']);
+    expect(within(t).getByRole('columnheader', { name: 'Año' })).toHaveAttribute('aria-sort', 'descending');
+
+    rowOf(t, 'smith2020').focus();
+    await user.keyboard('{Enter}{ArrowDown}');
+    const pane = await screen.findByRole('complementary', { name: 'Detalle de la referencia' });
+    expect(within(pane).getByRole('heading', { name: 'doe2019' })).toBeInTheDocument();
+    expect(rowOf(t, 'doe2019')).toHaveAttribute('aria-current', 'true');
+    await user.keyboard(' ');
+    expect(screen.getByRole('toolbar', { name: '1 seleccionado' })).toBeInTheDocument();
+    await user.keyboard('{Escape}');
+    expect(screen.queryByRole('toolbar', { name: '1 seleccionado' })).not.toBeInTheDocument();
+    await user.keyboard('{Escape}');
+    expect(pane).not.toBeInTheDocument();
+
+    fireEvent.contextMenu(within(t).getByRole('columnheader', { name: 'Tipo' }));
+    await user.click(await screen.findByRole('menuitem', { name: 'Tipo' }));
+    expect(within(t).queryByRole('columnheader', { name: 'Tipo' })).not.toBeInTheDocument();
   });
 
   it('files dropped PDFs under their references: DOI preselects, a title only suggests, nothing is saved before confirming', async () => {
@@ -337,7 +430,7 @@ describe('/library', () => {
       ['PUT', '/api/v1/library/references/r2/file'],
     ]);
     expect(await within(t).findByRole('link', { name: 'Abrir el PDF de smith2020' })).toHaveAttribute('href', '/api/v1/library/references/r1/file');
-    await user.click(screen.getByRole('tab', { name: /Sin PDF/ }));
+    await setView(user, /Sin PDF/);
     expect(within(t).getAllByRole('row')).toHaveLength(2);
     expect(within(t).getByText('zzz1999')).toBeInTheDocument();
   });
@@ -373,17 +466,20 @@ describe('/library', () => {
     const inspector = await screen.findByRole('complementary', { name: 'Detalle de la referencia' });
     expect(within(inspector).getByRole('heading', { name: 'smith2020' })).toBeInTheDocument();
     expect(await within(inspector).findByRole('link', { name: 'tesis-doctoral' })).toHaveAttribute('href', '/projects/p1');
-    const editor = within(inspector).getByRole('textbox', { name: 'BibTeX' });
-    expect(editor).toHaveValue('@article{smith2020,\n  author = {Ann Smith},\n  title = {Title of smith2020},\n  year = {2020},\n}\n');
-    const save = within(inspector).getByRole('button', { name: 'Guardar' });
-    expect(save).toBeDisabled();
+    const code = within(inspector).getByRole('region', { name: 'BibTeX' });
+    expect(code).toHaveTextContent('author = {Ann Smith},');
+    await user.click(within(inspector).getByRole('button', { name: 'Editar BibTeX' }));
+    const editor = EditorView.findFromDOM(await within(inspector).findByRole('textbox', { name: 'BibTeX' }))!;
+    expect(editor.state.doc.toString()).toBe('@article{smith2020,\n  author = {Ann Smith},\n  title = {Title of smith2020},\n  year = {2020},\n}\n');
+    expect(within(inspector).getByRole('button', { name: 'Guardar' })).toBeDisabled();
 
-    fireEvent.change(editor, { target: { value: '@article{smith2020b,\n  title = {Nuevo título},\n}\n' } });
-    await user.click(save);
-    await waitFor(() => expect(writes()).toContainEqual({ method: 'PUT', path: '/api/v1/library/references/r1', body: { bibtex: '@article{smith2020b,\n  title = {Nuevo título},\n}\n' } }));
-    // The table follows the new key and the editor shows the stored text again (not dirty).
+    const bibtex = '@article{smith2020b,\n  title = {Nuevo título},\n}\n';
+    act(() => editor.dispatch({ changes: { from: 0, to: editor.state.doc.length, insert: bibtex } }));
+    await user.click(within(inspector).getByRole('button', { name: 'Guardar' }));
+    await waitFor(() => expect(writes()).toContainEqual({ method: 'PUT', path: '/api/v1/library/references/r1', body: { bibtex } }));
+    // The table follows the new key and the viewer shows the stored text.
     expect(await within(t).findByText('smith2020b')).toBeInTheDocument();
-    await waitFor(() => expect(within(inspector).getByRole('button', { name: 'Guardar' })).toBeDisabled());
+    expect(await within(inspector).findByRole('region', { name: 'BibTeX' })).toHaveTextContent('Nuevo título');
   });
 
   it('shows a Spanish message when the new key is taken, and keeps the draft', async () => {
@@ -393,11 +489,12 @@ describe('/library', () => {
     const t = await table();
     await user.click(within(rowOf(t, 'doe2019')).getByText('Métodos numéricos'));
     const inspector = await screen.findByRole('complementary', { name: 'Detalle de la referencia' });
-    const editor = await within(inspector).findByRole('textbox', { name: 'BibTeX' });
-    fireEvent.change(editor, { target: { value: '@book{knuth1984, title={x}}' } });
+    await user.click(within(inspector).getByRole('button', { name: 'Editar BibTeX' }));
+    const editor = EditorView.findFromDOM(await within(inspector).findByRole('textbox', { name: 'BibTeX' }))!;
+    act(() => editor.dispatch({ changes: { from: 0, to: editor.state.doc.length, insert: '@book{knuth1984, title={x}}' } }));
     await user.click(within(inspector).getByRole('button', { name: 'Guardar' }));
     expect(await within(inspector).findByRole('alert')).toHaveTextContent('Ya hay una referencia con esa clave en la biblioteca.');
-    expect(editor).toHaveValue('@book{knuth1984, title={x}}');
+    expect(editor.state.doc.toString()).toBe('@book{knuth1984, title={x}}');
   });
 
   it('deletes from the row menu after confirming', async () => {

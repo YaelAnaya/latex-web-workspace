@@ -148,20 +148,20 @@ class ReferenceFile:
 
 
 @dataclass(frozen=True, slots=True)
+class ProjectRef:
+    id: str
+    display_name: str
+
+
+@dataclass(frozen=True, slots=True)
 class Reference:
     id: str
     data: ReferenceData
     created_at: datetime
     updated_at: datetime
-    #: Number of projects that use it (filled by queries).
-    project_count: int = 0
+    #: Projects that use it, by name (filled by queries).
+    projects: tuple[ProjectRef, ...] = ()
     file: ReferenceFile | None = None
-
-
-@dataclass(frozen=True, slots=True)
-class ProjectRef:
-    id: str
-    display_name: str
 
 
 class LibraryFileState(StrEnum):
@@ -207,7 +207,6 @@ class LibraryRepository(Protocol):
     def replace(self, reference_id: str, data: ReferenceData, at: datetime) -> None: ...
     def delete(self, reference_id: str) -> bool: ...
     def projects_using(self, reference_ids: Sequence[str]) -> Sequence[str]: ...
-    def project_refs(self, reference_id: str) -> Sequence[ProjectRef]: ...
     def add_usage(self, project_id: str, reference_id: str, at: datetime) -> bool: ...
     def remove_usage(self, project_id: str, reference_id: str) -> bool: ...
     def usage_count(self, project_id: str) -> int: ...
