@@ -10,9 +10,9 @@ Si falta la configuración, usa: resultados en español, búsquedas en inglés, 
 
 El directorio actual no tiene por qué ser el proyecto. Resuelve el destino en este orden y dilo antes de escribir:
 
-1. El proyecto o la ruta que indique el usuario. Busca el nombre en `projects` de la configuración y después en la raíz de investigaciones.
+1. El proyecto o la ruta que indique el usuario: `research.py locate <nombre>` lo busca en la configuración y en la raíz de investigaciones.
 2. El directorio actual, solo si ya es una investigación: contiene `progress.md` y además `screening.csv` o `literature/articles.csv`.
-3. Si no hay coincidencia, muestra las investigaciones existentes y pregunta si se usa una o se crea otra.
+3. Si no hay coincidencia, muestra las investigaciones existentes (`research.py list`) y pregunta si se usa una o se crea otra.
 
 Nunca crees archivos de investigación en el directorio actual por defecto, ni mezcles datos de dos investigaciones.
 
@@ -36,13 +36,18 @@ Créala con el script, que no sobrescribe nada:
 | `reviews/<id>.md` | una ficha por publicación |
 | `synthesis/` | matriz, estado del arte y brechas |
 | `search-log.md` | una entrada por consulta |
-| `progress.md` | estado y siguiente paso |
+| `progress.md` | estado y siguiente paso, para leer |
+| `state/` | registro estructurado de `research.py`: `data.md` |
+| `drafts/` | borradores de texto |
+| `exports/` | tablas, informes y BibTeX generados |
+
+Un proyecto con convenciones propias recibe solo `state/` y `exports/`, además de sus archivos.
 
 ## Definir la investigación
 
 Reúne proyecto, tema, objetivo, bases, periodo, máximo, criterios de inclusión y exclusión e idiomas. Obtén lo que puedas de la petición, `context/`, `progress.md` y Pliego. Pregunta una sola vez, con todo agrupado, y solo por lo indispensable: proyecto, objetivo y bases. Para lo demás usa los valores por defecto y muéstralos.
 
-Guarda en `context/research-context.md` lo que el usuario defina.
+Guarda lo que el usuario defina con `research.py context <dir> --set`, incluidos la fecha límite y el proyecto de Pliego vinculado. Lo extenso va en `context/research-context.md`. No vuelvas a preguntar lo que ya esté ahí.
 
 ## Registrar publicaciones
 
@@ -52,8 +57,8 @@ El `id` es la clave BibTeX y el nombre del PDF y de la ficha. No lo cambies una 
 
 ## Continuidad
 
-- Al empezar, lee `progress.md` y `search-log.md`. No repitas una consulta completada, salvo que el usuario pida actualizarla.
-- Guarda después de cada lote, no al final.
-- Al terminar o interrumpirte, actualiza `progress.md`: última actividad, plataformas consultadas, totales, consultas pendientes, incidencias y siguiente paso.
+- Al empezar, `research.py checkpoint <dir> get` dice qué sigue y qué consultas no repetir. Si no hay checkpoint, lee `progress.md` y `search-log.md`. Si esa bitácora tiene consultas que no están en `state/`, regístralas antes de buscar en una sesión `anteriores`, con los datos que consten y sin completar los que falten: solo así se detectan las repetidas. No repitas una consulta completada, salvo que el usuario pida actualizarla.
+- Guarda un checkpoint después de cada lote, no al final: sesión, plataforma, consulta, último registro, pendientes, bloqueos y `next`.
+- Al terminar o interrumpirte, guarda el checkpoint, pon la sesión en `completed`, `paused` o `interrupted` y actualiza `progress.md`: última actividad, plataformas consultadas, totales, consultas pendientes, incidencias y siguiente paso.
 - Para reanudar, parte de estos archivos. Los identificadores de pestañas no sobreviven a la sesión: vuelve a localizar cada plataforma desde el catálogo.
 - Si se pierde Pliego o caduca la sesión institucional, guarda lo obtenido, anota la incidencia y continúa con lo que no dependa de ello.

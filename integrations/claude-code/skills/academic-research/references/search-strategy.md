@@ -26,7 +26,7 @@ Reformula las consultas demasiado amplias o restrictivas y registra ambas versio
 
 ## Entrada de la bitácora
 
-Añade una por consulta a `search-log.md`:
+La consulta se registra con `research.py session <dir> query`, y `session export` genera la bitácora en `exports/`. Si el proyecto lleva la suya a mano (`search-log.md`), añade también una entrada con su formato o con este:
 
 ```markdown
 ### B001 · AAAA-MM-DD · Plataforma

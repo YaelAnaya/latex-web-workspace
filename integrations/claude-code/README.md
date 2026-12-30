@@ -2,10 +2,13 @@
 
 Global skills to search, screen, read and synthesise literature from any directory, through your
 institution's databases and Claude in Chrome. Pliego is used when it is connected and is not
-required. Decision: [ADR-0012](../../docs/adr/ADR-0012-global-research-skills.md).
+required. Decisions: [ADR-0012](../../docs/adr/ADR-0012-global-research-skills.md) and
+[ADR-0015](../../docs/adr/ADR-0015-research-automation.md). What is verified and what is not:
+[AUTOMATION_READINESS.md](../../docs/research/AUTOMATION_READINESS.md).
 
 | Command | What it does | Started by |
 |---|---|---|
+| `/research-doctor` | checks that everything works, without changing data | you or Claude |
 | `/academic-research` | the whole flow: access, search, screening, references, report | you |
 | `/academic-search` | searches and records publications | you |
 | `/paper-analysis` | one review sheet per article, with located evidence | you or Claude |
@@ -41,6 +44,21 @@ projects:
 ```
 
 Never put credentials in it.
+
+## Scripts
+
+In `skills/academic-research/scripts/`, run by the skills and usable by hand (`--help`):
+
+| Script | For |
+|---|---|
+| `records.py` | publications: CSV and BibTeX, without duplicates |
+| `exchange.py` | database exports, import report, items for Pliego's proposal |
+| `research.py` | sessions, screening, reviews, evidence, gaps, matrices, citations, checkpoints |
+| `pdf.py` | PDFs by page; needs [uv](https://docs.astral.sh/uv/), which fetches `pypdfium2` once |
+| `doctor.py` | the preflight |
+
+Only you can confirm an evidence, in your terminal:
+`python3 ~/.claude/skills/academic-research/scripts/research.py evidence <dir> confirm <id>`
 
 ## Use
 
@@ -80,9 +98,11 @@ Step by step, in Spanish: [CLAUDE_RESEARCH_GUIDE.md](../../docs/CLAUDE_RESEARCH_
 
 ## Tests
 
-`uv run pytest integrations/claude-code/tests` covers the installer, the instructions' references
-and the record keeping, including that Pliego's own parser accepts the BibTeX. It uses no browser
-and no institutional access.
+`uv run pytest integrations/claude-code/tests` covers the installer, the instructions' references,
+the scripts and the preflight, including that Pliego's own parser accepts the BibTeX.
+`uv run pytest apps/mcp/tests/test_mcp_research_e2e.py` goes from a recorded search to a compiled,
+cited paragraph with the real API, MCP server and TeX Live. Neither uses a browser or institutional
+access.
 
 ### Manual test
 

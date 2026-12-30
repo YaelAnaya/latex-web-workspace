@@ -18,6 +18,9 @@ biblioteca. Diseño: [RESEARCH.md](RESEARCH.md).
 
    Con el entorno de desarrollo, añade `--base-url http://127.0.0.1:8000`.
 
+3. Comprueba que todo funciona: `/research-doctor`. Con `READY_WITH_FALLBACK` puedes empezar; te dice
+   qué se hará de otra manera.
+
 ## Buscar
 
 1. Abre Pliego y arranca Claude con `claude --chrome`.
@@ -51,6 +54,16 @@ En **Biblioteca → Propuestas**:
 - **Descartar** admite un motivo. Claude lo lee y no vuelve a proponer ese artículo.
 
 Después, cita desde el editor como siempre.
+
+## Leer y comparar
+
+- En la biblioteca, el PDF de cada referencia se abre en el lector. Selecciona texto para resaltarlo y
+  escribe tu nota. Las notas se conservan aunque el PDF temporal caduque.
+- En la página **Investigación** del proyecto están la matriz comparativa, las lecturas, las brechas y
+  las búsquedas. Claude las propone y tú decides, después de comprobar la cita en el artículo.
+- Una brecha solo se puede aceptar si alguna búsqueda intentó refutarla y ya comprobaste su evidencia.
+- La matriz se exporta a CSV o Markdown, con lo que falta por comprobar marcado.
+- En el editor, pasa el puntero sobre una cita para ver el artículo, tus notas y su evidencia.
 
 ## Continuar otro día
 

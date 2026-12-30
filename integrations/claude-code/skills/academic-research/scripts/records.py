@@ -17,6 +17,7 @@ import re
 import sys
 import tempfile
 import unicodedata
+from datetime import datetime, timezone
 from pathlib import Path
 from urllib.parse import parse_qsl, urlsplit
 
@@ -56,6 +57,17 @@ ESCAPES = {
 SESSION_PARAM = re.compile(
     r"token|ticket|session|^sid$|saml|^state$|^code$|passw|auth|api_?key|jwt|cookie", re.I
 )
+# "www.scopus.com.proxy.example.edu", "www-scopus-com.proxy.example.edu"
+PROXY_HOST = re.compile(
+    r"\.(com|org|net|gov)\.[a-z][a-z0-9-]{2,}|-(com|org|net|gov)\.[a-z0-9-]+\.", re.I
+)
+CORRECTION = re.compile(
+    r"^\W*(?:(?:author|publisher)\s+)?(correction|corrigendum|erratum|retraction(?: note)?"
+    r"|addendum)\b(?:\s+(?:to|for|on))?\W*", re.I
+)  # fmt: skip
+EXTENDED = re.compile(r"\W*\(?\b(extended|full|long) (version|paper|abstract)\b\)?\W*", re.I)
+PREPRINT_DOI = re.compile(r"^10\.(48550|1101|36227|21203|20944|2139|31219|31224|26434)/")
+PREPRINT_HOST = re.compile(r"(^|\.)(arxiv|biorxiv|medrxiv|techrxiv|preprints|ssrn)\.")
 
 
 class Invalid(Exception):
@@ -213,8 +225,13 @@ def url_problem(url: str) -> str | None:
         return "la URL debe empezar por http o https"
     if parts.username or parts.password:
         return "la URL contiene credenciales"
-    if any(SESSION_PARAM.search(k) for k, _ in parse_qsl(parts.query, keep_blank_values=True)):
+    query = parse_qsl(parts.query, keep_blank_values=True)
+    if any(SESSION_PARAM.search(k) for k, _ in query):
         return "la URL contiene datos de sesión; usa la dirección pública del artículo"
+    if PROXY_HOST.search(parts.hostname or "") or (
+        "login" in parts.path and any(k.lower() in ("url", "qurl") for k, _ in query)
+    ):
+        return "la URL es la del proxy institucional; usa la dirección pública del artículo"
     return None
 
 
@@ -231,25 +248,82 @@ def problems(row: dict) -> list:
     return [*found, problem] if problem else found
 
 
+def is_preprint(row: dict) -> bool:
+    host = urlsplit(row.get("url") or "").hostname or ""
+    return bool(
+        "preprint" in fold(row.get("publication_type") or "")
+        or PREPRINT_DOI.match(normalize_doi(row.get("doi") or ""))
+        or PREPRINT_HOST.search(host)
+    )
+
+
+def relation(row: dict, other: dict) -> str | None:
+    """How ``row`` relates to ``other``.
+
+    ``duplicate`` (the same record), ``preprint`` or ``published`` (what ``row`` is of ``other``),
+    ``correction``, ``extended``, ``possible`` or None. Only ``duplicate`` is safe to merge.
+    """
+    doi, other_doi = (normalize_doi(r.get("doi") or "") for r in (row, other))
+    if doi and doi == other_doi:
+        return "duplicate"
+    raw = [r["title"] for r in (row, other)]
+    corrected = [bool(CORRECTION.match(t)) for t in raw]
+    extended = [bool(EXTENDED.search(t)) for t in raw]
+    title, other_title = (squash(EXTENDED.sub(" ", CORRECTION.sub("", t))) for t in raw)
+    same = title == other_title
+    if not same and difflib.SequenceMatcher(None, title, other_title).ratio() < 0.92:
+        return None
+    if corrected[0] != corrected[1]:
+        return "correction"
+    people = surname(row["authors"]) == surname(other["authors"])
+    if same and people:
+        if extended[0] != extended[1]:
+            return "extended"
+        if is_preprint(row) != is_preprint(other):
+            return "preprint" if is_preprint(row) else "published"
+        if row["year"] == other["year"] and not (doi and other_doi):
+            return "duplicate"
+    return "possible"
+
+
 def match(row: dict, rows: list) -> tuple:
-    """The same work among ``rows``, or one that looks like it: (duplicate, possible)."""
-    doi, title = normalize_doi(row.get("doi", "")), squash(row["title"])
-    possible = None
+    """The same record among ``rows``, else the closest one and its kind."""
+    similar, kind = None, None
     for other in rows:
-        other_doi = normalize_doi(other.get("doi", ""))
-        if doi and doi == other_doi:
-            return other, None
-        other_title = squash(other["title"])
-        same_people = surname(row["authors"]) == surname(other["authors"])
-        if title == other_title and same_people and row["year"] == other["year"]:
-            if not (doi and other_doi):
-                return other, None
-            possible = other
-        elif title == other_title or (
-            difflib.SequenceMatcher(None, title, other_title).ratio() >= 0.92
-        ):
-            possible = other
-    return None, possible
+        found = relation(row, other)
+        if found == "duplicate":
+            return other, None, None
+        if found and (kind is None or kind == "possible"):
+            similar, kind = other, found
+    return None, similar, kind
+
+
+def now() -> str:
+    return datetime.now(timezone.utc).strftime("%Y-%m-%dT%H:%M:%SZ")  # noqa: UP017 (3.9)
+
+
+def sidecar(folder: Path, key: str) -> Path:
+    """What the CSV has no column for: provenance, criterion, classification and relations."""
+    return folder / "state" / "screening" / f"{key}.json"
+
+
+def load_sidecar(folder: Path, key: str) -> dict:
+    path = sidecar(folder, key)
+    return json.loads(path.read_text(encoding="utf-8")) if path.exists() else {"id": key}
+
+
+def save_json(path: Path, data: dict) -> None:
+    write(path, json.dumps(data, ensure_ascii=False, indent=2) + "\n")
+
+
+def add_source(data: dict, source: dict) -> bool:
+    """Record where a work was seen; the same sighting twice is one."""
+    seen = data.setdefault("sources", [])
+    same = [{k: v for k, v in s.items() if k != "seen_at"} for s in seen]
+    if source in same:
+        return False
+    seen.append({**source, "seen_at": now()})
+    return True
 
 
 def clean(value: object) -> str:
@@ -292,7 +366,10 @@ def cmd_add(args: argparse.Namespace) -> dict:
         raise Invalid("Se espera una lista JSON de publicaciones")
     known = {*COLUMNS, *store.columns}
     taken = {r["id"] for r in store.rows} | set(bib_keys(store.bibtex))
-    added, duplicates, possible, errors = [], [], [], []
+    added, duplicates, possible, errors, seen = [], [], [], [], []
+    if args.only:
+        wanted = {int(n) for n in args.only.split(",")}
+        items = [i for n, i in enumerate(items, 1) if n in wanted]
     for n, item in enumerate(items, 1):
         extra = {k: clean(v) for k, v in (item.pop("bib", None) or {}).items()}
         row = {**DEFAULTS, **{k: clean(v) for k, v in item.items()}}
@@ -312,8 +389,16 @@ def cmd_add(args: argparse.Namespace) -> dict:
         if bad:
             errors.append({"n": n, "title": row["title"], "problems": bad})
             continue
-        same, similar = match(row, store.rows)
+        source = {
+            k: v for k, v in {
+                "database": row.get("database", ""), "url": row.get("url", ""),
+                "doi": row["doi"], "title": row["title"],
+                "session": args.session or "", "query": args.query or "",
+            }.items() if v
+        }  # fmt: skip
+        same, similar, kind = match(row, store.rows)
         if same:
+            seen.append((same["id"], source, None))
             duplicates.append({"title": row["title"], "kept": same["id"]})
             continue
         if row.get("id") in taken:
@@ -329,25 +414,43 @@ def cmd_add(args: argparse.Namespace) -> dict:
         if included(row):
             store.put_entry(to_bibtex(row, extra))
         added.append(row["id"])
+        link = {"kind": kind, "to": similar["id"]} if similar else None
+        seen.append((row["id"], source, link))
         if similar:
-            possible.append({"id": row["id"], "similar": similar["id"]})
+            possible.append({"id": row["id"], "similar": similar["id"], "kind": kind})
     if errors:
         raise Invalid(json.dumps({"errors": errors}, ensure_ascii=False, indent=2))
     if added:
         store.save()
+    folder = Path(args.dir).expanduser()
+    for key, source, link in seen:
+        data = load_sidecar(folder, key)
+        changed = add_source(data, source)
+        if link and link not in data.setdefault("relations", []):
+            data["relations"].append(link)
+            changed = True
+        if changed:
+            save_json(sidecar(folder, key), data)
     return {"added": added, "duplicates": duplicates, "possible_duplicates": possible,
             "total": len(store.rows)}  # fmt: skip
 
 
 def cmd_set(args: argparse.Namespace) -> dict:
-    store = Store(Path(args.dir).expanduser())
-    row = next((r for r in store.rows if r["id"] == args.id), None)
-    if row is None:
-        raise Invalid(f"No existe {args.id}")
     changes = dict(c.split("=", 1) for c in args.changes if "=" in c)
     if len(changes) != len(args.changes):
         raise Invalid("Cada cambio se escribe campo=valor")
-    entry = block(store.bibtex, args.id)
+    store = Store(Path(args.dir).expanduser())
+    update(store, args.id, changes)
+    store.save()
+    return {"id": args.id, "changed": sorted(changes)}
+
+
+def update(store: Store, key: str, changes: dict) -> None:
+    """Change one row and its BibTeX entry in memory; the caller saves."""
+    row = next((r for r in store.rows if r["id"] == key), None)
+    if row is None:
+        raise Invalid(f"No existe {key}")
+    entry = block(store.bibtex, key)
     text = entry.group(0) if entry else None
     extra = {}
     for name, value in changes.items():
@@ -374,8 +477,6 @@ def cmd_set(args: argparse.Namespace) -> dict:
     elif entry:
         new = text if included(row) else ""
         store.bibtex = store.bibtex[: entry.start()] + new + store.bibtex[entry.end() :]
-    store.save()
-    return {"id": args.id, "changed": sorted(changes)}
 
 
 def cmd_check(args: argparse.Namespace) -> dict:
@@ -429,6 +530,9 @@ def main(argv: list | None = None) -> int:
                        formatter_class=argparse.RawDescriptionHelpFormatter)  # fmt: skip
     p.add_argument("dir")
     p.add_argument("file")
+    p.add_argument("--session", help="sesión de búsqueda en la que apareció")
+    p.add_argument("--query", help="consulta de esa sesión")
+    p.add_argument("--only", help="posiciones de la lista que se añaden, p. ej. 1,4,7")
     p.set_defaults(run=cmd_add)
     p = sub.add_parser("set", help="corrige campos de una publicación en el CSV y el BibTeX")
     p.add_argument("dir")

@@ -15,7 +15,7 @@ No la sustituyas por WebSearch, WebFetch, Playwright, Selenium, Puppeteer, API d
 3. Espera a que cargue e inspecciona la página actual por su significado (textos, enlaces, encabezados), sin selectores fijos ni suposiciones sobre su estructura.
 4. Identifica bases, categorías, enlaces institucionales, acceso remoto y señales de autenticación.
 
-El catálogo puede mostrar avisos emergentes, nombrar una base por su editorial ("Institute of Electrical and Electronics Engineers" es IEEE Xplore) o repetirla. Si hay varios enlaces, usa el de acceso remoto, no el informativo.
+El catálogo puede mostrar avisos emergentes que se tragan el primer clic: ciérralos y repite. También puede nombrar una base por su editorial ("Institute of Electrical and Electronics Engineers" es IEEE Xplore) o repetirla. Si hay varios enlaces, usa el de acceso remoto, no el informativo.
 
 ## 3. Elegir las bases
 
@@ -27,7 +27,7 @@ Entra en cada base por su enlace del catálogo. No lo cambies por la dirección 
 
 ## 4. Autenticación: solo el usuario
 
-Puede aparecer en el catálogo o en cada base, y las sesiones no siempre se comparten. Ante un inicio de sesión, MFA, CAPTCHA o verificación:
+Puede aparecer en el catálogo o en cada base, y las sesiones no siempre se comparten. Que un enlace del catálogo lleve a una página de acceso remoto significa que no hay sesión, no que falte la suscripción. Ante un inicio de sesión, MFA, CAPTCHA o verificación:
 
 1. Deja de interactuar con esa pestaña y mantenla abierta.
 2. Di: "He abierto el acceso institucional de <institución>. Completa el inicio de sesión directamente en Chrome. Cuando hayas terminado, indícame que continúe."
@@ -35,7 +35,7 @@ Puede aparecer en el catálogo o en cada base, y las sesiones no siempre se comp
 
 Mientras tanto no leas ni captures la pantalla, no rellenes campos y no pidas contraseñas. En ningún momento inspecciones cookies, tokens, almacenamiento ni gestores de contraseñas.
 
-Si la sesión ya está activa, continúa. Si solo falla una base, repite esto para ella y sigue con las demás.
+Si la sesión ya está activa, continúa. Si solo falla una base, anótala en `blocks` del checkpoint y sigue con las demás autorizadas.
 
 ## 5. Pestañas y estado
 
@@ -51,4 +51,4 @@ Las licencias pueden limitar la automatización o el uso del contenido con siste
 
 No hagas extracción masiva ni descargas en serie, y no eludas límites. Usa el ritmo de una persona y prefiere la exportación oficial.
 
-Si la plataforma figura en `browser.manual_export` de la configuración, restringe la automatización o el usuario lo prefiere: entrégale la consulta exacta, pídele que la ejecute y guarde la exportación (BibTeX, RIS o CSV) en `searches/`, y continúa desde ese archivo.
+Si la plataforma figura en `browser.manual_export` de la configuración, restringe la automatización o el usuario lo prefiere: entrégale la consulta exacta, pídele que la ejecute y guarde la exportación (BibTeX, RIS o CSV) en `searches/`, y continúa desde ese archivo con `exchange.py convert`.

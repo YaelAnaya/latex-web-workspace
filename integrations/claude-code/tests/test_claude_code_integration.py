@@ -22,7 +22,7 @@ ROOT = Path(__file__).resolve().parents[1]
 SKILLS = ROOT / "skills"
 NAMES = {
     "academic-research", "academic-search", "paper-analysis",
-    "research-synthesis", "research-gap", "citation-verification",
+    "research-synthesis", "research-gap", "citation-verification", "research-doctor",
 }  # fmt: skip
 SYSTEM_PYTHON = Path("/usr/bin/python3")
 PYTHON = str(SYSTEM_PYTHON) if SYSTEM_PYTHON.exists() else sys.executable
@@ -211,7 +211,9 @@ def test_duplicates_by_doi_or_title_are_not_added_and_lookalikes_are_reported(re
     near = {**PAPER, "title": PAPER["title"] + "s", "doi": "10.1000/other"}
     out = json.loads(records("add", research, "-", items=[again, no_doi, near]).stdout)
     assert [d["kept"] for d in out["duplicates"]] == ["munoz2024rd"] * 2
-    assert out["possible_duplicates"] == [{"id": "munoz2024rdb", "similar": "munoz2024rd"}]
+    assert out["possible_duplicates"] == [
+        {"id": "munoz2024rdb", "similar": "munoz2024rd", "kind": "possible"}
+    ]
     assert len(rows(research / "screening.csv")) == 2
 
 
@@ -224,6 +226,9 @@ def test_duplicates_by_doi_or_title_are_not_added_and_lookalikes_are_reported(re
         {"decision": "excluido"},
         {"url": "https://proxy.example.edu/login?ticket=ST-1"},
         {"url": "https://user:pw@example.org/"},
+        {"url": "https://www.scopus.com.proxy.example.edu/record?eid=1"},
+        {"url": "https://ieeexplore-ieee-org.proxy.example.edu/document/1"},
+        {"url": "https://proxy.example.edu:2048/login?url=https://example.org/a"},
         {"url": "javascript:alert(1)"},
     ],
 )
