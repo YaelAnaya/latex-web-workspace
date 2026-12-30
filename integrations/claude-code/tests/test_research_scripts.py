@@ -28,6 +28,12 @@ SMITH = {
 JONES = {**SMITH, "title": "Buffers Revisited", "authors": "Jones, Bo", "doi": "10.1000/buffers"}
 
 
+@pytest.fixture(autouse=True)
+def without_uv_frozen(monkeypatch: pytest.MonkeyPatch) -> None:
+    """CI sets it for the lockfile of this repository; these scripts carry their own."""
+    monkeypatch.delenv("UV_FROZEN", raising=False)
+
+
 class Runner:
     def __init__(self, cwd: Path) -> None:
         self.cwd = cwd
