@@ -271,3 +271,82 @@ CREATE TABLE reference_file (
   added_at TEXT NOT NULL,
   expires_at TEXT NOT NULL
 );
+CREATE TABLE collection (
+  id TEXT PRIMARY KEY NOT NULL,
+  parent_id TEXT REFERENCES collection(id) ON DELETE CASCADE,
+  name TEXT NOT NULL,
+  name_folded TEXT NOT NULL,
+  created_at TEXT NOT NULL,
+  updated_at TEXT NOT NULL
+);
+CREATE TABLE reference_collection (
+  reference_id TEXT NOT NULL REFERENCES reference(id) ON DELETE CASCADE,
+  collection_id TEXT NOT NULL REFERENCES collection(id) ON DELETE CASCADE,
+  PRIMARY KEY (reference_id, collection_id)
+);
+CREATE TABLE tag (
+  id TEXT PRIMARY KEY NOT NULL,
+  name TEXT NOT NULL,
+  name_folded TEXT NOT NULL UNIQUE,
+  color TEXT NOT NULL,
+  created_at TEXT NOT NULL,
+  updated_at TEXT NOT NULL
+);
+CREATE TABLE reference_tag (
+  reference_id TEXT NOT NULL REFERENCES reference(id) ON DELETE CASCADE,
+  tag_id TEXT NOT NULL REFERENCES tag(id) ON DELETE CASCADE,
+  PRIMARY KEY (reference_id, tag_id)
+);
+CREATE TABLE reference_mark (
+  reference_id TEXT PRIMARY KEY NOT NULL REFERENCES reference(id) ON DELETE CASCADE,
+  favorite INTEGER NOT NULL CHECK (favorite IN (0,1)),
+  reading_state TEXT NOT NULL CHECK (reading_state IN ('unread','reading','read'))
+);
+CREATE TABLE proposal_collection (
+  proposal_id TEXT PRIMARY KEY NOT NULL REFERENCES reference_proposal(id) ON DELETE CASCADE,
+  collection_id TEXT NOT NULL REFERENCES collection(id) ON DELETE CASCADE
+);
+CREATE UNIQUE INDEX idx_collection_name ON collection(COALESCE(parent_id, ''), name_folded);
+CREATE INDEX idx_reference_collection_collection ON reference_collection(collection_id);
+CREATE INDEX idx_reference_tag_tag ON reference_tag(tag_id);
+CREATE TABLE reference_annotation (
+  id TEXT PRIMARY KEY NOT NULL,
+  reference_id TEXT NOT NULL REFERENCES reference(id) ON DELETE CASCADE,
+  page INTEGER NOT NULL CHECK (page >= 1),
+  quote TEXT NOT NULL,
+  prefix TEXT NOT NULL,
+  suffix TEXT NOT NULL,
+  comment TEXT NOT NULL,
+  color TEXT NOT NULL,
+  created_at TEXT NOT NULL,
+  updated_at TEXT NOT NULL
+);
+CREATE TABLE research_finding (
+  id TEXT PRIMARY KEY NOT NULL,
+  project_id TEXT NOT NULL REFERENCES project(id) ON DELETE CASCADE,
+  reference_id TEXT REFERENCES reference(id) ON DELETE CASCADE,
+  kind TEXT NOT NULL CHECK (kind IN ('review','source','interpretation','hypothesis','gap')),
+  dimension TEXT NOT NULL,
+  statement TEXT NOT NULL,
+  quote TEXT NOT NULL,
+  locator TEXT NOT NULL,
+  coverage TEXT CHECK (coverage IN ('abstract','partial','full_text')),
+  sections TEXT NOT NULL,
+  counter_search TEXT NOT NULL,
+  status TEXT NOT NULL CHECK (status IN ('pending','accepted','rejected')),
+  client_label TEXT,
+  content_hash TEXT NOT NULL,
+  created_at TEXT NOT NULL,
+  decided_at TEXT,
+  CHECK ((kind = 'gap') = (reference_id IS NULL)),
+  CHECK ((kind = 'review') = (coverage IS NOT NULL)),
+  UNIQUE (project_id, content_hash)
+);
+CREATE TABLE gap_evidence (
+  gap_id TEXT NOT NULL REFERENCES research_finding(id) ON DELETE CASCADE,
+  evidence_id TEXT NOT NULL REFERENCES research_finding(id) ON DELETE CASCADE,
+  PRIMARY KEY (gap_id, evidence_id)
+);
+CREATE INDEX idx_reference_annotation_reference ON reference_annotation(reference_id, page);
+CREATE INDEX idx_research_finding_reference ON research_finding(reference_id);
+CREATE INDEX idx_gap_evidence_evidence ON gap_evidence(evidence_id);

@@ -15,6 +15,7 @@ export function useProposalDecisions({ rows, open, setOpen, setSelection }: Pick
   const many = useDecideProposals();
   const errorMessage = useLibraryErrorMessage();
   const [useInProject, setUseInProject] = useState(true);
+  const [useCollection, setUseCollection] = useState(true);
   const onError = (error: unknown) => toast({ tone: 'error', title: t('views.library.proposals.failed'), description: errorMessage(error) });
 
   /** After a decision the pane moves to the next row, so that a list is reviewed without going back to it. */
@@ -29,9 +30,11 @@ export function useProposalDecisions({ rows, open, setOpen, setSelection }: Pick
     pending: one.isPending || many.isPending,
     useInProject,
     setUseInProject,
+    useCollection,
+    setUseCollection,
     accept: (proposal: ReferenceProposal, resolution: Resolution = 'create') =>
       one.mutate(
-        { proposalId: proposal.id, choice: { decision: 'accept', useInProject, ...(resolution !== 'create' && { resolution, referenceId: proposal.match!.referenceId }) } },
+        { proposalId: proposal.id, choice: { decision: 'accept', useInProject, ...(proposal.collectionId && { useCollection }), ...(resolution !== 'create' && { resolution, referenceId: proposal.match!.referenceId }) } },
         {
           onSuccess: (decided) => {
             moveOn([proposal.id]);
@@ -43,7 +46,7 @@ export function useProposalDecisions({ rows, open, setOpen, setSelection }: Pick
     dismiss: (proposal: ReferenceProposal, reason?: string) => one.mutate({ proposalId: proposal.id, choice: { decision: 'reject', reason } }, { onSuccess: () => moveOn([proposal.id]), onError }),
     decideMany: (decision: 'accept' | 'reject', proposalIds: string[], reason?: string) =>
       many.mutate(
-        { decision, proposalIds, useInProject, reason },
+        { decision, proposalIds, useInProject, useCollection, reason },
         {
           onSuccess: (decisions) => {
             const left = decisions.filter((d) => d.code).length;

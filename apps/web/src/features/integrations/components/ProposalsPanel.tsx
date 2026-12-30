@@ -1,5 +1,5 @@
 import { RefreshCwIcon } from 'lucide-react';
-import { useState } from 'react';
+import { useState, type ReactNode } from 'react';
 import { useTranslation } from 'react-i18next';
 import { IconButton } from '@/components/app/IconButton';
 import { EmptyState } from '@/components/app/states/EmptyState';
@@ -22,7 +22,7 @@ const FILTERS = [PROPOSAL_STATUS.PENDING, ALL_PROPOSALS] as const;
 type Filter = (typeof FILTERS)[number];
 
 /** Agent patch proposals waiting for (or past) a human decision, plus the audit activity (FR-18). */
-export function ProposalsPanel({ projectId }: { projectId: string }) {
+export function ProposalsPanel({ projectId, research }: { projectId: string; /** The project's searches, above the activity (R2-02). */ research?: ReactNode }) {
   const { t } = useTranslation();
   const [filter, setFilter] = useState<Filter>(PROPOSAL_STATUS.PENDING);
   const [openId, setOpenId] = useState<string | null>(null);
@@ -91,6 +91,7 @@ export function ProposalsPanel({ projectId }: { projectId: string }) {
             />
           </>
         )}
+        {research}
         <ActivitySection projectId={projectId} />
       </div>
       <ProposalDialog projectId={projectId} proposalId={openId} onClose={() => setOpenId(null)} />

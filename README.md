@@ -331,4 +331,8 @@ Architecture decisions:
 - [ADR-0009 References from a link](docs/adr/ADR-0009-reference-from-link.md): paste a link or DOI to get a citation; what works, what cannot, the bookmarklet
 - [ADR-0010 References are written to the library](docs/adr/ADR-0010-library-first-references.md): new entries go to the library, and a project's own `.bib` entries can be moved there
 - [ADR-0013 Research sessions and the research inbox](docs/adr/ADR-0013-research-inbox.md): what an agent searched and proposed, and how a person decides
+- [ADR-0015 Research automation in local files](docs/adr/ADR-0015-research-automation.md): the record of a research in its own folder, which works with Pliego closed
+- [ADR-0016 Organising the library](docs/adr/ADR-0016-library-organisation.md): collections, tags, favourites and reading state, apart from BibTeX
+- [ADR-0017 Reader and annotations](docs/adr/ADR-0017-reader-annotations.md): notes that outlive the temporary PDF
+- [ADR-0018 Reviews, evidence and gaps](docs/adr/ADR-0018-research-findings.md): agents propose them, a person decides
 - [Research: design](docs/RESEARCH.md), [plan](docs/RESEARCH_PLAN.md) and [guide in Spanish](docs/CLAUDE_RESEARCH_GUIDE.md)

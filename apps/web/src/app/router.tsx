@@ -15,6 +15,8 @@ import { NotFound, RootErrorBoundary, RootLayout } from '@/routes/root';
 import { AppLayout } from '@/routes/app-layout';
 import { ProjectsPage } from '@/routes/projects';
 import { RoutePending } from '@/routes/pending';
+import { validateResearchSearch } from '@/features/research/lib/findings';
+import { validateLibrarySearch } from '@/features/library/lib/library-search';
 
 export interface RouterContext {
   queryClient: QueryClient;
@@ -64,9 +66,30 @@ export const spaceViewRoute = createRoute({
 export const libraryRoute = createRoute({
   getParentRoute: () => shellRoute,
   path: '/library',
-  // `?add=` (a URL or DOI) opens the import dialog on that link: the bookmarklet's entry point (ADR-0009).
-  validateSearch: (search: Record<string, unknown>): { add?: string } => (typeof search.add === 'string' && search.add.trim() && search.add.length <= 2000 ? { add: search.add } : {}),
+  validateSearch: validateLibrarySearch,
   component: lazyRouteComponent(() => import('@/routes/library'), 'LibraryPage'),
+});
+
+/** The PDF of a reference with its notes, full screen (ADR-0017). */
+export const readerRoute = createRoute({
+  getParentRoute: () => appRoute,
+  path: '/library/$referenceId/read',
+  component: lazyRouteComponent(() => import('@/routes/reader'), 'ReaderPage'),
+});
+
+export const researchRoute = createRoute({
+  getParentRoute: () => shellRoute,
+  path: '/research',
+  component: lazyRouteComponent(() => import('@/routes/research'), 'ResearchPage'),
+});
+
+export const projectResearchRoute = createRoute({
+  getParentRoute: () => shellRoute,
+  path: '/projects/$projectId/research',
+  validateSearch: validateResearchSearch,
+  loader: ({ context, params }) => context.queryClient.ensureQueryData(projectQueryOptions(params.projectId, context.api)),
+  pendingComponent: RoutePending,
+  component: lazyRouteComponent(() => import('@/routes/project-research'), 'ProjectResearchPage'),
 });
 
 export const archiveRoute = createRoute({
@@ -118,8 +141,9 @@ export const editorRoute = createRoute({
 export const routeTree = rootRoute.addChildren([
   indexRoute,
   appRoute.addChildren([
-    shellRoute.addChildren([projectsRoute, spaceViewRoute, libraryRoute, archiveRoute, trashRoute, configRoute, projectSettingsRoute]),
+    shellRoute.addChildren([projectsRoute, spaceViewRoute, libraryRoute, researchRoute, archiveRoute, trashRoute, configRoute, projectSettingsRoute, projectResearchRoute]),
     editorRoute,
+    readerRoute,
     settingsRedirectRoute,
   ]),
 ]);

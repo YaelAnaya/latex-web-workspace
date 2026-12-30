@@ -115,7 +115,16 @@ export const nullLspAdapter: LspAdapter = {
   symbols: async () => null,
 };
 
+/** Card for something of the document that Pliego knows better than the server (a citation of the library). */
+export interface HoverCard {
+  from: number;
+  to: number;
+  dom: HTMLElement;
+}
+
 export interface LspBindingOptions {
+  /** Asked before the server; null leaves the hover to it. */
+  hoverCard?: (state: EditorState, pos: number) => Promise<HoverCard | null> | null;
   adapter: () => LspAdapter;
   /** Current document identity for the editor state (path + generation/version). */
   documentRef: (state: EditorState) => LspDocumentRef | null;
@@ -348,6 +357,9 @@ export function lspHover(options: LspBindingOptions): Extension {
     if (problemAt(view.state, pos)) return null;
     const hit = commandAt(view.state, pos);
     if (hit && hit.argIndex === -1) return docTooltip(hit);
+    const asked = view.state.doc;
+    const card = await options.hoverCard?.(view.state, pos)?.catch(() => null);
+    if (card && view.state.doc === asked) return { pos: card.from, end: card.to, above: true, create: () => ({ dom: card.dom }) };
     const ref = options.documentRef(view.state);
     if (ref) {
       const controller = new AbortController();

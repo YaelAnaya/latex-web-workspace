@@ -7,9 +7,12 @@ from dataclasses import dataclass
 from datetime import datetime
 from typing import Any, Protocol, Self
 
+from .annotations import AnnotationRepository
 from .builds import BuildRepository
 from .editor import DraftRepository, LeaseRepository, SessionRepository
+from .findings import FindingRepository
 from .library import LibraryRepository
+from .organisation import OrganisationRepository
 from .projects import Project, ProjectSettings, ProjectStatus
 from .proposals import ActivityRepository, ProposalRepository
 from .reference_proposals import ReferenceProposalRepository
@@ -86,8 +89,11 @@ class UnitOfWork(Protocol):
     proposals: ProposalRepository
     activity: ActivityRepository
     library: LibraryRepository
+    organisation: OrganisationRepository
     reference_proposals: ReferenceProposalRepository
     research_sessions: ResearchSessionRepository
+    annotations: AnnotationRepository
+    findings: FindingRepository
 
     def __enter__(self) -> Self: ...
     def __exit__(self, *exc: object) -> None: ...

@@ -8,6 +8,40 @@ Personal, non-commercial project. The only supported target is Chrome on macOS (
 
 ## [Unreleased]
 
+### Added (library organisation, reader and research, ADR-0016 to ADR-0018)
+
+- **Collections, tags, favourites and reading state** in the library, for one reference or a
+  selection. They are filters too, and the view stays in the address. BibTeX does not change.
+- **RIS and CSL-JSON** files in the import dialog, with the same preview as BibTeX.
+- **Correct a reference in a form**, without touching its BibTeX.
+- **Reader** for the PDFs of the library: highlights, notes and page marks that stay when the
+  temporary PDF expires, and it reopens on the last page.
+- **Research page of a project**: its articles in a table, and each one in a panel over it with what was
+  read as running text in parts that fold, the results as a table and the evidence with its quotes. Each finding is decided
+  there and can be undone. One menu changes to the comparison matrix (exported to CSV
+  and Markdown), the gaps and the searches. Agents propose and a person decides; a gap needs a search
+  that tried to refute it. **Summary** shows what is looked for and how far it is, when asked for.
+- **Research in the sidebar**: the projects that have it, with what waits for review in each. `G I`
+  opens the one used last, and the name of the project in the header changes to another.
+- **Citation card** in the editor with the article, its notes and its evidence, and **checks** of
+  missing, repeated and incomplete references in the bibliography panel.
+- MCP: `list_collections`, `list_research_findings` and, with `--allow-research`,
+  `propose_paper_review`, `propose_evidence` and `propose_research_gap`.
+- Migrations `0010` and `0011`. Back up before updating.
+
+### Added (research automation, ADR-0015)
+
+- **`/research-doctor`** checks Chrome, Pliego's MCP server and its permissions, PDF reading, the
+  record keeping and LaTeX, and answers `READY`, `READY_WITH_FALLBACK` or `BLOCKED`.
+- **Structured record of a research** in its own folder: sessions, screening, reviews, evidence,
+  gaps, comparison matrices (Markdown, LaTeX, CSV), citation checks and checkpoints to resume.
+- **Exports of the databases** (BibTeX, RIS, CSV) are read with their duplicates marked. Preprints,
+  corrections and extended versions are linked, not merged. Proxy addresses are refused.
+- **PDFs by page**: text, location of a fragment, tables, figures and references; scanned, damaged,
+  protected, incomplete and mismatched files are reported.
+- Guides for Scopus, IEEE Xplore, ScienceDirect and SpringerLink, and for taking the analysis to
+  LaTeX. No change to the API, the database or the MCP tools.
+
 ### Changed (library redesign)
 
 - **Library and Proposals share one table**, with the detail beside it: resizable, its width

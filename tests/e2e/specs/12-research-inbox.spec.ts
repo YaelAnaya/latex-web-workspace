@@ -75,7 +75,10 @@ test.describe('research inbox', () => {
     await page.keyboard.press('Escape');
     await keys.first().click();
     await expect(pane.getByText('Reason: Out of scope')).toBeVisible();
+    // A reload keeps the view and its filter; the plain address is the whole library.
     await page.reload();
+    await expect(page.getByRole('table', { name: 'Proposals' }).getByText('doe2024out')).toBeVisible();
+    await page.goto('/library');
     const table = page.getByRole('table', { name: 'Library' });
     await expect(table.getByText('doe2024inbox')).toBeVisible();
     await expect(table.getByText('doe2023pre')).toBeVisible();

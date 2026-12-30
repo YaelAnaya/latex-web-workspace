@@ -6,7 +6,7 @@ import { EditorDiagnostics } from './editor-diagnostics';
 import { EditorSession } from './editor-session';
 import { CommandRegistry, createEditorExtensions } from './extensions';
 import { LocationHistory, type HistoryLocation } from './location-history';
-import { nullLspAdapter, type LspAdapter, type LspLocation } from './lsp-adapter';
+import { nullLspAdapter, type LspAdapter, type LspBindingOptions, type LspLocation } from './lsp-adapter';
 import { LspClient, type LspClientOptions } from './lsp-client';
 import { clearLspDiagnostics, markLspDiagnosticsStale, setLspDiagnostics } from './lsp-diagnostics';
 import { isLspPath, type LspDiagnosticsMessage } from './lsp-protocol';
@@ -88,6 +88,13 @@ export class ProjectEditor {
   /** Extra completion for LaTeX buffers, next to the LSP's (library references inside `\cite{}`, ADR-0007). */
   private extraCompletion: CompletionSource | null = null;
 
+  /** Card of a citation of the library, in place of the LSP's hover (R6-01). */
+  private hoverCard: NonNullable<LspBindingOptions['hoverCard']> | null = null;
+
+  setHoverCard(source: NonNullable<LspBindingOptions['hoverCard']> | null): void {
+    this.hoverCard = source;
+  }
+
   /** Installs (or removes, with `null`) the extra completion source; open tabs pick it up at once. */
   setExtraCompletion(source: CompletionSource | null): void {
     this.extraCompletion = source;
@@ -112,6 +119,7 @@ export class ProjectEditor {
         },
         lsp: {
           adapter: () => this.adapter,
+          hoverCard: (state, pos) => (languageId === LANGUAGE_IDS.LATEX ? (this.hoverCard?.(state, pos) ?? null) : null),
           documentRef: () => this.documentRef(path),
           onDefinition: (locations, origin) => this.onDefinition(locations, origin),
           onReferences: (locations, origin) => this.showReferences(locations, origin, 'references'),

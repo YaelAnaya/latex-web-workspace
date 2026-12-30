@@ -5,6 +5,7 @@
 import { plainText, surname } from '@/features/bibliography/lib/format';
 import { parseBibtex } from '@/features/bibliography/lib/parser';
 import type { Reference, ReferenceProposal } from '@/lib/api-contract';
+import type { CollectionNode } from './organise';
 import { fold, referenceBibtex } from './reference';
 import { articleUrl } from './reference-file';
 
@@ -25,7 +26,7 @@ interface RowBase {
   /** Folded text the search box looks in. */
   text: string;
 }
-export type ReferenceRow = RowBase & { kind: 'reference'; reference: Reference };
+export type ReferenceRow = RowBase & { kind: 'reference'; reference: Reference; /** Its collections and the ones they are in: a collection lists what its subcollections hold. */ within: readonly CollectionNode[] };
 export type ProposalRow = RowBase & { kind: 'proposal'; proposal: ReferenceProposal };
 export type LibraryRow = ReferenceRow | ProposalRow;
 
@@ -39,11 +40,12 @@ function venueOf(fields: readonly { name: string; value: string }[]): string | n
 const searchable = (parts: (string | null | undefined)[]) => fold(parts.filter(Boolean).join(' '));
 
 /** `typeLabel`: the entry type as the page shows it, so that it can be searched too. */
-export function referenceRow(r: Reference, typeLabel: (type: string) => string): ReferenceRow {
+export function referenceRow(r: Reference, typeLabel: (type: string) => string, collections: ReadonlyMap<string, CollectionNode> = new Map()): ReferenceRow {
+  const within = [...new Set(r.collections.flatMap((c) => collections.get(c.id)?.lineage ?? []))].map((id) => collections.get(id)!);
   const [title, authors, year, venue] = [plain(r.title), plain(r.author), plain(r.year), venueOf(r.fields)];
   return {
-    kind: 'reference', reference: r, id: r.id, citekey: r.citekey, title, authors, year, venue, entryType: r.entryType, bibtex: referenceBibtex(r), url: articleUrl(r), added: r.createdAt, projects: r.projects,
-    text: searchable([r.citekey, title, authors, year, venue, r.doi, r.entryType, typeLabel(r.entryType)]),
+    kind: 'reference', reference: r, within, id: r.id, citekey: r.citekey, title, authors, year, venue, entryType: r.entryType, bibtex: referenceBibtex(r), url: articleUrl(r), added: r.createdAt, projects: r.projects,
+    text: searchable([r.citekey, title, authors, year, venue, r.doi, r.entryType, typeLabel(r.entryType), ...within.map((c) => c.name), ...r.tags.map((tag) => tag.name)]),
   };
 }
 export function proposalRow(p: ReferenceProposal, typeLabel: (type: string) => string): ProposalRow {
@@ -58,8 +60,8 @@ export function proposalRow(p: ReferenceProposal, typeLabel: (type: string) => s
 
 /* ---------- filters ---------- */
 
-/** Filters whose values are listed with their counts. The first two are of references, the rest of proposals. */
-export const LIST_FIELDS = ['project', 'type', 'session', 'relevance', 'review', 'fullText'] as const;
+/** Filters whose values are listed with their counts. */
+export const LIST_FIELDS = ['collection', 'tag', 'reading', 'project', 'type', 'session', 'relevance', 'review', 'fullText'] as const;
 export type ListField = (typeof LIST_FIELDS)[number];
 export type Years = { op: 'between'; from: number; to: number } | { op: 'last'; n: number };
 export interface Filters {
@@ -67,15 +69,24 @@ export interface Filters {
   years: Years | null;
 }
 const NONE: ReadonlySet<string> = new Set();
-export const NO_FILTERS: Filters = { values: { project: NONE, type: NONE, session: NONE, relevance: NONE, review: NONE, fullText: NONE }, years: null };
+export const NO_FILTERS: Filters = { values: { collection: NONE, tag: NONE, reading: NONE, project: NONE, type: NONE, session: NONE, relevance: NONE, review: NONE, fullText: NONE }, years: null };
 
 /** Values of a row for a filter; `name` when the data itself says how to call it. */
 function valuesOf(row: LibraryRow, field: ListField): { value: string; name?: string | null }[] {
   if (field === 'type') return [{ value: row.entryType }];
   if (field === 'project') return row.projects.map((p) => ({ value: p.id, name: p.displayName }));
-  if (row.kind !== 'proposal') return [];
+  if (row.kind === 'reference') {
+    if (field === 'collection') return row.within.map((c) => ({ value: c.id, name: c.path }));
+    if (field === 'tag') return row.reference.tags.map((tag) => ({ value: tag.id, name: tag.name }));
+    return field === 'reading' ? [{ value: row.reference.readingState }] : [];
+  }
   const p = row.proposal;
   switch (field) {
+    case 'collection':
+      return p.collectionId ? [{ value: p.collectionId, name: p.collectionName }] : [];
+    case 'tag':
+    case 'reading':
+      return [];
     case 'session':
       return p.sessionId ? [{ value: p.sessionId, name: p.sessionName }] : [];
     case 'relevance':

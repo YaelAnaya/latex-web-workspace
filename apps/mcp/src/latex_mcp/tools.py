@@ -8,15 +8,18 @@ project argument. Tools that were not allowed are **not registered at all**: the
 capability            tools
 ====================  ==================================================================
 (default, read-only)  get_project, list_files, read_file, get_diagnostics, get_bibliography,
-                      search_library, get_reference, list_research_sessions,
-                      get_research_session, list_research_candidates, get_import_proposal,
+                      search_library, get_reference, list_collections,
+                      list_research_sessions, get_research_session,
+                      list_research_candidates, get_import_proposal,
                       get_build, get_build_logs, get_pdf_metadata
 ``--allow-propose``   propose_patch, get_proposal
 ``--allow-apply``     apply_patch (needs ``--allow-propose``)
 ``--allow-build``     start_build, cancel_build
 ``--allow-git-read``  get_git_status
 ``--allow-research``  create_research_session, record_search_query, update_research_session,
-                      complete_research_session (a log; no reference or file changes)
+                      complete_research_session (a log; no reference or file changes),
+                      propose_paper_review, propose_evidence, propose_research_gap
+                      (a human decides on each one)
 ``--allow-library-``  propose_reference_import (fills the inbox; a human accepts)
 ``proposals``
 ====================  ==================================================================
@@ -40,6 +43,7 @@ from collections.abc import Callable
 from typing import TYPE_CHECKING, Annotated, Any, Literal
 
 from latexws_client import LatexwsClient
+from latexws_contracts import reading as reading_dto
 from latexws_contracts import reference_proposals as refprop_dto
 from latexws_contracts import research_sessions as sessions_dto
 from mcp_types import CallToolResult, ToolAnnotations
@@ -91,10 +95,12 @@ READ_TOOLS = (
     "get_bibliography",
     "search_library",
     "get_reference",
+    "list_collections",
     "list_research_sessions",
     "get_research_session",
     "list_research_candidates",
     "get_import_proposal",
+    "list_research_findings",
     "get_build",
     "get_build_logs",
     "get_pdf_metadata",
@@ -111,6 +117,9 @@ CAPABILITY_TOOLS: dict[str | None, tuple[str, ...]] = {
         "record_search_query",
         "update_research_session",
         "complete_research_session",
+        "propose_paper_review",
+        "propose_evidence",
+        "propose_research_gap",
     ),
     "allow_library_proposals": ("propose_reference_import",),
 }
@@ -150,10 +159,12 @@ ANNOTATIONS: dict[str, ToolAnnotations] = {
     "get_bibliography": READ,
     "search_library": READ,
     "get_reference": READ,
+    "list_collections": READ,
     "list_research_sessions": READ,
     "get_research_session": READ,
     "list_research_candidates": READ,
     "get_import_proposal": READ,
+    "list_research_findings": READ,
     "get_build": READ,
     "get_build_logs": READ,
     "get_pdf_metadata": READ,
@@ -173,6 +184,10 @@ ANNOTATIONS: dict[str, ToolAnnotations] = {
     "record_search_query": _ann(destructive=False, idempotent=True),
     "update_research_session": _ann(destructive=False, idempotent=True),
     "complete_research_session": _ann(destructive=False, idempotent=True),
+    # wait for a person; the same content again is the same finding
+    "propose_paper_review": _ann(destructive=False, idempotent=True),
+    "propose_evidence": _ann(destructive=False, idempotent=True),
+    "propose_research_gap": _ann(destructive=False, idempotent=True),
     # fills the inbox; never touches the library
     "propose_reference_import": _ann(destructive=False, idempotent=True),
 }
@@ -285,6 +300,15 @@ def register_tools(server: LatexMcpServer, access: Access) -> None:
         citekey: Annotated[str, Field(min_length=1, max_length=200)],
     ) -> Annotated[CallToolResult, Envelope]:
         return await run(lambda c, p: ops.get_reference(c, p, citekey))
+
+    @tool(
+        "list_collections",
+        "Collections of the user's library with their full path, to suggest one (collectionId) "
+        "in propose_reference_import. Only the user creates them or files a reference."
+        + _UNTRUSTED,
+    )
+    async def list_collections() -> Annotated[CallToolResult, Envelope]:
+        return await run(ops.list_collections)
 
     @tool(
         "list_research_sessions",
@@ -466,6 +490,57 @@ def register_tools(server: LatexMcpServer, access: Access) -> None:
                 ),
             )
         )
+
+    @tool(
+        "list_research_findings",
+        "Reviews of papers, evidence and gaps of this project, with what the user decided. "
+        "`query` needs every word. Check it before proposing, and reuse its `dimensions`."
+        + _UNTRUSTED,
+    )
+    async def list_research_findings(
+        kind: reading_dto.FindingKind | None = None,
+        status: reading_dto.FindingStatus | None = None,
+        citekey: Annotated[str | None, Field(min_length=1, max_length=256)] = None,
+        query: Annotated[str | None, Field(max_length=200)] = None,
+        offset: NonNeg = 0,
+        limit: Annotated[int, Field(strict=True, ge=1, le=200)] = 50,
+    ) -> Annotated[CallToolResult, Envelope]:
+        return await run(
+            lambda c, p: ops.list_research_findings(
+                c, p, kind, status, citekey, query, offset, limit
+            )
+        )
+
+    @tool(
+        "propose_paper_review",
+        "Propose the review of a paper of the library. State how much of it was really read: "
+        "an abstract is not the full text. The user decides.",
+    )
+    async def propose_paper_review(
+        review: reading_dto.PaperReviewProposal,
+    ) -> Annotated[CallToolResult, Envelope]:
+        return await run(lambda c, p: ops.propose_paper_review(c, p, review))
+
+    @tool(
+        "propose_evidence",
+        "Propose one piece of evidence from a paper of the library. `source` is what the paper "
+        "says, with its literal words and their page; your reading of it is `interpretation`, "
+        "and what nobody has shown is `hypothesis`. The user checks it.",
+    )
+    async def propose_evidence(
+        evidence: reading_dto.EvidenceProposal,
+    ) -> Annotated[CallToolResult, Envelope]:
+        return await run(lambda c, p: ops.propose_evidence(c, p, evidence))
+
+    @tool(
+        "propose_research_gap",
+        "Propose a gap resting on recorded evidence. The user can accept it only with "
+        "`counterSearch`, the search that tried to refute it, and once its evidence is checked.",
+    )
+    async def propose_research_gap(
+        gap: reading_dto.ResearchGapProposal,
+    ) -> Annotated[CallToolResult, Envelope]:
+        return await run(lambda c, p: ops.propose_research_gap(c, p, gap))
 
     @tool("get_build", "Status and outcome of a build.")
     async def get_build(build_id: BuildId) -> Annotated[CallToolResult, Envelope]:

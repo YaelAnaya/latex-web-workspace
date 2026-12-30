@@ -13,7 +13,7 @@ export function ResearchSessionSummary({ projectId, sessionId }: { projectId: st
       <h4 className="font-medium text-pretty break-words">{session.name}</h4>
       <p className="text-muted-foreground tabular-nums">
         {t(`views.library.proposals.session.status.${session.status}`)} ·{' '}
-        {t('views.library.proposals.session.counts', { examined: number.format(counts.examined), candidates: counts.candidates, duplicates: counts.duplicates, accepted: counts.accepted })}
+        {(['examined', 'candidates', 'duplicates', 'accepted'] as const).map((key) => t(`views.library.proposals.session.${key}`, { count: counts[key], total: number.format(counts[key]) })).join(', ')}
       </p>
       {session.objective && <p className="mt-1 text-pretty break-words">{session.objective}</p>}
       {session.notes && <p className="mt-1 text-pretty break-words whitespace-pre-wrap text-muted-foreground">{session.notes}</p>}
@@ -29,7 +29,7 @@ export function ResearchSessionSummary({ projectId, sessionId }: { projectId: st
                     q.database,
                     q.filters,
                     q.platformTotal != null && t('views.library.proposals.session.reported', { total: number.format(q.platformTotal) }),
-                    t('views.library.proposals.session.examined', { total: number.format(q.examined) }),
+                    t('views.library.proposals.session.examined', { count: q.examined, total: number.format(q.examined) }),
                   ]
                     .filter(Boolean)
                     .join(' · ')}

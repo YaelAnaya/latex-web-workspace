@@ -18,6 +18,11 @@ export const LIBRARY_ERRORS = {
   MATCH_CHANGED: 'REFERENCE_MATCH_CHANGED',
   PDF_INVALID: 'REFERENCE_FILE_NOT_PDF',
   PDF_TOO_LARGE: 'REFERENCE_FILE_TOO_LARGE',
+  COLLECTION_EXISTS: 'COLLECTION_EXISTS',
+  COLLECTION_NOT_FOUND: 'COLLECTION_NOT_FOUND',
+  COLLECTION_CYCLE: 'COLLECTION_CYCLE',
+  TAG_EXISTS: 'TAG_EXISTS',
+  TAG_NOT_FOUND: 'TAG_NOT_FOUND',
 } as const;
 
 const MESSAGE_KEY = {
@@ -35,6 +40,11 @@ const MESSAGE_KEY = {
   [LIBRARY_ERRORS.MATCH_CHANGED]: 'views.library.errors.matchChanged',
   [LIBRARY_ERRORS.PDF_INVALID]: 'views.library.errors.pdfInvalid',
   [LIBRARY_ERRORS.PDF_TOO_LARGE]: 'views.library.errors.pdfTooLarge',
+  [LIBRARY_ERRORS.COLLECTION_EXISTS]: 'views.library.errors.collectionExists',
+  [LIBRARY_ERRORS.COLLECTION_NOT_FOUND]: 'views.library.errors.collectionNotFound',
+  [LIBRARY_ERRORS.COLLECTION_CYCLE]: 'views.library.errors.collectionCycle',
+  [LIBRARY_ERRORS.TAG_EXISTS]: 'views.library.errors.tagExists',
+  [LIBRARY_ERRORS.TAG_NOT_FOUND]: 'views.library.errors.tagNotFound',
 } as const;
 
 export const errorCode = (error: unknown): string | null => (isApiError(error) ? error.code : null);

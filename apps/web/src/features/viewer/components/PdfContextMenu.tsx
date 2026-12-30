@@ -7,8 +7,8 @@ import { PDF_SHORTCUT_LABELS } from '../lib/shortcuts';
 export interface PdfContextMenuProps {
   /** The element that opens the menu on right click (receives the trigger props). */
   children: React.ReactElement;
-  /** Inverse SyncTeX is available at the clicked point. */
-  canGoToSource: boolean;
+  /** Inverse SyncTeX is available at the clicked point; undefined in a PDF without sources. */
+  canGoToSource: boolean | undefined;
   /** There was a text selection when the menu opened. */
   hasSelection: boolean;
   thumbnailsOpen: boolean;
@@ -49,7 +49,7 @@ export function PdfContextMenu(props: PdfContextMenuProps) {
       <ContextMenu.Trigger asChild>{props.children}</ContextMenu.Trigger>
       <ContextMenu.Portal>
         <ContextMenu.Content className={cn(surface, pop)}>
-          <Item icon={FileCode2Icon} label={t('editor.pdf.goToSource')} disabled={!props.canGoToSource} onSelect={props.onGoToSource} />
+          {props.canGoToSource !== undefined && <Item icon={FileCode2Icon} label={t('editor.pdf.goToSource')} disabled={!props.canGoToSource} onSelect={props.onGoToSource} />}
           <Item icon={CopyIcon} label={t('editor.pdf.copyText')} disabled={!props.hasSelection} onSelect={props.onCopy} />
           {separator}
           <Item icon={PlusIcon} label={t('editor.pdf.zoomIn')} hint={PDF_SHORTCUT_LABELS.zoomIn()} onSelect={props.onZoomIn} />

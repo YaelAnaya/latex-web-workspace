@@ -1,15 +1,19 @@
-import { useMemo, useState } from 'react';
+import { getRouteApi } from '@tanstack/react-router';
+import { useEffect, useMemo, useState } from 'react';
 import { usePagination } from '@/components/app/use-pagination';
 import type { SortState } from '@/features/shell/ViewHeader';
 import { useLibrary, useReferenceProposals, type ProposalStatus } from '../api';
 import { listRows, NO_FILTERS, proposalRow, referenceRow, type LibraryRow, type LibrarySortKey, type ListField, type ReferenceRow, type Years } from '../lib/library-row';
+import { readPlace, writePlace, type LibraryView } from '../lib/library-search';
+import { collectionTree } from '../lib/organise';
+import { useCollections } from '../organise-api';
 import { useEntryType } from '../use-entry-type';
 
-export type LibraryView = 'all' | 'used' | 'unused' | 'noPdf' | 'proposals';
-export const LIBRARY_VIEWS: readonly LibraryView[] = ['all', 'used', 'unused', 'noPdf', 'proposals'];
+const route = getRouteApi('/app/shell/library');
 
 const IN_VIEW: Record<Exclude<LibraryView, 'proposals'>, (r: ReferenceRow) => boolean> = {
   all: () => true,
+  favorites: (r) => r.reference.favorite,
   used: (r) => r.projects.length > 0,
   unused: (r) => r.projects.length === 0,
   noPdf: (r) => !r.reference.file,
@@ -19,18 +23,30 @@ const IN_VIEW: Record<Exclude<LibraryView, 'proposals'>, (r: ReferenceRow) => bo
 export function useLibraryState() {
   const typeLabel = useEntryType();
   const library = useLibrary();
-  const [status, setStatusRaw] = useState<ProposalStatus>('pending');
+  const collections = useCollections();
+  const search = route.useSearch();
+  const navigate = route.useNavigate();
+  const [place] = useState(() => readPlace(search));
+  const [status, setStatusRaw] = useState<ProposalStatus>(place.status);
   const pending = useReferenceProposals('pending');
   const proposals = useReferenceProposals(status);
-  const [view, setViewRaw] = useState<LibraryView>('all');
-  const [query, setQuery] = useState('');
-  const [filters, setFilters] = useState(NO_FILTERS);
+  const [view, setViewRaw] = useState<LibraryView>(place.view);
+  const [query, setQuery] = useState(place.query);
+  const [filters, setFilters] = useState(place.filters);
   const [sort, setSort] = useState<SortState<LibrarySortKey>>({ key: 'key', dir: 'asc' });
   const [picked, setSelection] = useState<ReadonlySet<string>>(new Set());
   const [openId, setOpen] = useState<string | null>(null);
   const [now] = useState(() => new Date().getFullYear());
 
-  const references = useMemo(() => (library.data ?? []).map((r) => referenceRow(r, typeLabel)), [library.data, typeLabel]);
+  // The address follows the page, without a history entry per keystroke.
+  useEffect(() => {
+    const { add, ...shown } = search;
+    const next = writePlace({ view, status, query, filters });
+    if (JSON.stringify(writePlace(readPlace(shown))) !== JSON.stringify(next)) void navigate({ search: { ...(add !== undefined && { add }), ...next }, replace: true });
+  }, [search, navigate, view, status, query, filters]);
+
+  const tree = useMemo(() => new Map(collectionTree(collections.data ?? []).map((c) => [c.id, c])), [collections.data]);
+  const references = useMemo(() => (library.data ?? []).map((r) => referenceRow(r, typeLabel, tree)), [library.data, typeLabel, tree]);
   const found = useMemo(() => (proposals.data ?? []).map((p) => proposalRow(p, typeLabel)), [proposals.data, typeLabel]);
   const base = useMemo<readonly LibraryRow[]>(() => (view === 'proposals' ? found : references.filter(IN_VIEW[view])), [view, found, references]);
   const { rows, options, years } = useMemo(() => listRows(base, { query, filters, sort, now }), [base, query, filters, sort, now]);
@@ -50,6 +66,8 @@ export function useLibraryState() {
   return {
     library,
     proposals,
+    /** Some reference has a tag: the table shows that column. */
+    tagged: references.some((r) => r.reference.tags.length > 0),
     pendingCount: pending.data?.length ?? 0,
     view,
     /** The pane stays as it was: closed, or open on a row of the new view. */

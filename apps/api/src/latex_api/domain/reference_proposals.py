@@ -143,6 +143,7 @@ class Candidate:
     full_text: str | None = None
     verification: str | None = None
     retrieved_at: datetime | None = None
+    collection_id: str | None = None
 
 
 @dataclass(frozen=True, slots=True)
@@ -166,6 +167,7 @@ class ReferenceProposal:
     #: Filled by queries.
     project_name: str | None = None
     session_name: str | None = None
+    collection_name: str | None = None
 
 
 @dataclass(frozen=True, slots=True)

@@ -25,10 +25,15 @@ export const queryKeys = {
     all: () => ['library'] as const,
     list: () => ['library', 'list'] as const,
     search: (query: string) => ['library', 'search', query] as const,
+    /** How a person organises it (ADR-0016). */
+    collections: () => ['library', 'collections'] as const,
+    tags: () => ['library', 'tags'] as const,
     /** References agents suggest, waiting for a person (ADR-0011). */
     proposals: (status: string) => ['library', 'proposals', status] as const,
     /** A research session with its queries (ADR-0013). */
     researchSession: (sessionId: string) => ['library', 'research-session', sessionId] as const,
+    /** Notes and highlights on the PDF of a reference (ADR-0017). */
+    annotations: (referenceId: string) => ['library', 'annotations', referenceId] as const,
     /** Where a looked-up citation stands against the library (ADR-0009). */
     placement: (bibtex: string) => ['library', 'placement', bibtex] as const,
   },
@@ -39,6 +44,8 @@ export const queryKeys = {
   directories: (parent: string) => ['projects-root', 'directories', parent] as const,
   /** Scholarly providers of the research server (ADR-0011). */
   researchProviders: () => ['research', 'providers'] as const,
+  /** Projects with research and what waits in each (sidebar). */
+  researchSummary: () => ['research', 'summary'] as const,
   gitIdentity: () => ['git', 'identity'] as const,
   project: (projectId: string) => ({
     files: (parent: string) => ['projects', projectId, 'files', parent] as const,
@@ -49,6 +56,9 @@ export const queryKeys = {
     latestArtifact: () => ['projects', projectId, 'artifacts', 'latest'] as const,
     diagnostics: (source: string) => ['projects', projectId, 'diagnostics', source] as const,
     bibliography: () => ['projects', projectId, 'bibliography'] as const,
+    researchSessions: () => ['projects', projectId, 'research', 'sessions'] as const,
+    /** Reviews, evidence and gaps (ADR-0018). */
+    findings: () => ['projects', projectId, 'research', 'findings'] as const,
     /** Library references this project uses. */
     references: () => ['projects', projectId, 'references'] as const,
     /** State of the generated `pliego.bib`. */

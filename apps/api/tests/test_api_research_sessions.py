@@ -228,3 +228,34 @@ def test_a_session_of_another_project_is_not_found(client, base, projects_root) 
     body = {"idempotencyKey": "import-001", "items": [_item(HE)], "sessionId": session["id"]}
     r = client.post(f"{url}/imports", json=body, headers=agent())
     assert_problem(r, 404, "RESEARCH_SESSION_NOT_FOUND")
+
+
+def test_a_suggested_collection_is_used_only_if_the_person_agrees(client, base) -> None:
+    made = client.post("/api/v1/library/collections", json={"name": "Edge"}, headers=JSON).json()
+    missing = "00000000-0000-4000-8000-000000000000"
+    batch = _import(
+        client,
+        base,
+        "import-collections",
+        _item(HE, collectionId=made["id"]),
+        _item(
+            "@article{doe2020some, title = {Some Title}, year = {2020}}", collectionId=made["id"]
+        ),
+        _item("@misc{other, title = {Other}}", collectionId=missing),
+    )
+    assert [i["outcome"] for i in batch["items"]] == ["proposed", "proposed", "invalid"]
+    first, second = (i["proposalId"] for i in batch["items"][:2])
+    tray = client.get("/api/v1/library/proposals", headers=CLI).json()["items"]
+    assert {p["collectionName"] for p in tray} == {"Edge"}
+
+    url = "/api/v1/library/proposals"
+    r = client.post(f"{url}/{first}/accept", json={"useCollection": True}, headers=JSON)
+    assert r.status_code == 200, r.text
+    client.post(f"{url}/{second}/accept", headers=JSON)
+    filed = {r["citekey"]: [c["name"] for c in r["collections"]] for r in _library(client)}
+    assert sorted(filed.values()) == [[], ["Edge"]]
+
+    # A deleted collection takes the suggestion with it, not the proposal.
+    client.delete(f"/api/v1/library/collections/{made['id']}", headers=JSON)
+    decided = client.get(url, headers=CLI).json()["items"]
+    assert len(decided) == 2 and all(p.get("collectionId") is None for p in decided)

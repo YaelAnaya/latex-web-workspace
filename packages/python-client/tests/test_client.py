@@ -761,6 +761,8 @@ def test_library_read_methods(rec: Recorder, make: Callable[..., LatexwsClient])
         "year": "1984",
         "projectCount": 1,
         "projects": [{"id": PID, "displayName": "p"}],
+        "collections": [],
+        "tags": [],
         "createdAt": NOW,
         "updatedAt": NOW,
     }

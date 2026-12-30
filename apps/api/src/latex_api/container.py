@@ -9,18 +9,21 @@ from datetime import timedelta
 from sqlalchemy import Engine
 
 from .application.activity_service import ActivityService
+from .application.annotation_service import AnnotationService
 from .application.bibliography_service import BibliographyService
 from .application.builds_scheduler import BuildScheduler, SchedulerPolicy
 from .application.builds_service import ArtifactPins, BuildService
 from .application.clock import SystemClock
 from .application.documents_service import DocumentService
 from .application.files_service import FilesService
+from .application.finding_service import FindingService
 from .application.git_service import GitService
 from .application.guard import Guard
 from .application.health_service import HealthService
 from .application.library_file_service import LibraryFileService
 from .application.library_service import LibraryService
 from .application.lsp_service import LspService
+from .application.organisation_service import OrganisationService
 from .application.project_locks import ProjectLocks
 from .application.projects_service import ProjectService
 from .application.proposals_service import ProposalService
@@ -78,6 +81,9 @@ class Container:
     git: GitService = field(init=False)
     spaces: SpaceService = field(init=False)
     library: LibraryService = field(init=False)
+    organisation: OrganisationService = field(init=False)
+    annotations: AnnotationService = field(init=False)
+    findings: FindingService = field(init=False)
     library_file: LibraryFileService = field(init=False)
     reference_files: ReferenceFileService = field(init=False)
     reference_proposals: ReferenceProposalService = field(init=False)
@@ -189,6 +195,9 @@ def _wire_files(
         parse=parse_bibtex,
         serialize=serialize_entries,
     )
+    container.organisation = OrganisationService(uow_factory=uow, clock=clock, guard=guard)
+    container.annotations = AnnotationService(uow_factory=uow, clock=clock, guard=guard)
+    container.findings = FindingService(uow_factory=uow, clock=clock, guard=guard)
     container.reference_files = ReferenceFileService(
         uow_factory=uow,
         clock=clock,

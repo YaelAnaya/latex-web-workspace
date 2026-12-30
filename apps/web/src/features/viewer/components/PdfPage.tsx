@@ -1,10 +1,18 @@
 import type { PDFDocumentProxy, PDFPageProxy, PageViewport, RenderTask, TextLayer } from 'pdfjs-dist';
-import { useEffect, useEffectEvent, useRef, useState } from 'react';
+import { useEffect, useEffectEvent, useLayoutEffect, useRef, useState } from 'react';
 import { useTranslation } from 'react-i18next';
 import type { SyncBox } from '@/lib/api-contract';
 import { pdfBoxToCssRect, type PdfPagePoint } from '../lib/coordinates';
+import { locateAnchor, type TextAnchor } from '../lib/text-anchor';
 import { loadPdfJs } from '../lib/pdfjs';
 import { inverseRequestFromClick, isInverseSyncClick } from '../lib/sync';
+
+/** A passage of a page to highlight, found again by its text. */
+export interface PdfMark extends TextAnchor {
+  id: string;
+  page: number;
+  color: string;
+}
 
 export interface PdfPageProps {
   doc: PDFDocumentProxy;
@@ -20,6 +28,28 @@ export interface PdfPageProps {
   onPageSize: (pageNumber: number, width: number, height: number) => void;
   onViewport: (pageNumber: number, viewport: PageViewport | null) => void;
   onInverseSync?: ((point: PdfPagePoint) => void) | undefined;
+  marks?: readonly PdfMark[];
+  /** Whether the text of a mark is on this page. */
+  onMarkLocated?: ((id: string, found: boolean) => void) | undefined;
+}
+
+const NO_MARKS: readonly PdfMark[] = [];
+
+interface MarkBox {
+  id: string;
+  color: string;
+  left: number;
+  top: number;
+  width: number;
+  height: number;
+}
+
+/** The lines of a range, relative to its page. */
+function boxesOf(range: Range, page: HTMLElement): Omit<MarkBox, 'id' | 'color'>[] {
+  const origin = page.getBoundingClientRect();
+  return Array.from(range.getClientRects?.() ?? [])
+    .filter((r) => r.width > 0 && r.height > 0)
+    .map((r) => ({ left: r.left - origin.left, top: r.top - origin.top, width: r.width, height: r.height }));
 }
 
 function markSearchHits(container: HTMLElement, query: string) {
@@ -31,11 +61,15 @@ function markSearchHits(container: HTMLElement, query: string) {
 }
 
 /** One rendered page: canvas (DPR-aware), text layer and SyncTeX overlay. */
-export function PdfPage({ doc, pageNumber, scale, width, height, searchQuery, boxes, highlightKey = 0, onPageSize, onViewport, onInverseSync }: PdfPageProps) {
+export function PdfPage({ doc, pageNumber, scale, width, height, searchQuery, boxes, highlightKey = 0, onPageSize, onViewport, onInverseSync, marks = NO_MARKS, onMarkLocated }: PdfPageProps) {
   const { t } = useTranslation();
   const canvasRef = useRef<HTMLCanvasElement>(null);
   const textRef = useRef<HTMLDivElement>(null);
   const [viewport, setViewport] = useState<PageViewport | null>(null);
+  /** Counts the text layers drawn: the marks are placed over the current one. */
+  const [textDrawn, setTextDrawn] = useState(0);
+  const [markBoxes, setMarkBoxes] = useState<MarkBox[]>([]);
+  const reportMark = useEffectEvent((id: string, found: boolean) => onMarkLocated?.(id, found));
   const markCurrentQuery = useEffectEvent((container: HTMLElement) => markSearchHits(container, searchQuery));
   const reportSize = useEffectEvent(onPageSize);
   const reportViewport = useEffectEvent(onViewport);
@@ -77,7 +111,9 @@ export function PdfPage({ doc, pageNumber, scale, width, height, searchQuery, bo
         container.replaceChildren();
         textLayer = new pdfjs.TextLayer({ textContentSource: page.streamTextContent(), container, viewport });
         await textLayer.render();
-        if (!cancelled) markCurrentQuery(container);
+        if (cancelled) return;
+        markCurrentQuery(container);
+        setTextDrawn((n) => n + 1);
       } catch (error) {
         if (!cancelled && (error as { name?: string }).name !== 'RenderingCancelledException') {
           console.warn(`PDF page ${pageNumber} failed to render`, error);
@@ -97,6 +133,18 @@ export function PdfPage({ doc, pageNumber, scale, width, height, searchQuery, bo
   useEffect(() => {
     if (textRef.current) markSearchHits(textRef.current, searchQuery);
   }, [searchQuery]);
+
+  useLayoutEffect(() => {
+    const container = textRef.current;
+    if (!container || textDrawn === 0) return;
+    const boxes: MarkBox[] = [];
+    for (const mark of marks) {
+      const found = locateAnchor(container, mark);
+      reportMark(mark.id, found !== null);
+      if (found) boxes.push(...boxesOf(found, container).map((box) => ({ ...box, id: mark.id, color: mark.color })));
+    }
+    setMarkBoxes(boxes);
+  }, [marks, textDrawn]);
 
   // Boxes/clicks are only meaningful for the viewport at the current scale.
   const current = viewport && Math.abs(viewport.scale - scale) < 1e-6 ? viewport : null;
@@ -119,6 +167,7 @@ export function PdfPage({ doc, pageNumber, scale, width, height, searchQuery, bo
       style={{ width, height, '--scale-factor': scale, '--total-scale-factor': scale } as React.CSSProperties}
     >
       <canvas ref={canvasRef} aria-hidden className="block" />
+      {current && markBoxes.map(({ id, color, ...box }, i) => <div key={`${id}-${i}`} aria-hidden data-mark={id} data-color={color} className="pdf-mark" style={box} />)}
       <div ref={textRef} className="pdf-text-layer" />
       {current &&
         boxes.map((box, i) => {

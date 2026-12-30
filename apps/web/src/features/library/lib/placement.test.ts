@@ -15,7 +15,7 @@ const ref = (id: string, citekey: string, over: Partial<Reference> = {}): Refere
   title: `Title of ${citekey}`,
   year: '2016',
   projectCount: 0,
-  projects: [],
+  projects: [], collections: [], tags: [], favorite: false, readingState: 'unread',
   createdAt: NOW,
   updatedAt: NOW,
   ...over,

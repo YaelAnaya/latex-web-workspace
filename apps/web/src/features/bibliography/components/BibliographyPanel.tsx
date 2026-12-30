@@ -22,11 +22,13 @@ import { FAILURE_MESSAGE_KEY, useBibliographyActions, type ActionFailure, type B
 import { useBibliographyData, type BibliographyData } from '../use-bibliography-data';
 import { useCitedKeys } from '../use-cited-keys';
 import { CITE_COMMAND, type CiteCommand } from '../lib/citation';
+import { checkReferences } from '../lib/checks';
 import { FILTER, buildItems, type Filter } from '../lib/list';
 import { ISSUE_KIND, filterRecords, type BibIssue, type BibRecord } from '../lib/merge';
 import { BibliographyEntry, GroupHeader } from './BibliographyEntry';
 import { LibrarySection } from './LibrarySection';
 import { MoveToLibraryDialog } from './MoveToLibraryDialog';
+import { ReferenceChecks } from './ReferenceChecks';
 import { NewEntryDialog, type NewEntryResult } from './NewEntryDialog';
 import '../scroll-fade.css';
 
@@ -157,6 +159,16 @@ export function BibliographyPanel({ projectId }: { projectId: string }) {
   };
 
   const libraryCount = libraryRefs.data?.length ?? 0;
+  const checks = useMemo(() => {
+    if (data.loading || !libraryRefs.data) return [];
+    const known = new Set([...data.keys, ...libraryRefs.data.map((r) => r.citekey.toLowerCase())]);
+    const entries = [
+      ...libraryRefs.data.map((r) => ({ key: r.citekey, type: r.entryType, title: r.title ?? null, author: r.author ?? null, year: r.year ?? null, doi: r.doi ?? null, fields: new Set(r.fields.map((f) => f.name)) })),
+      ...data.records.map((r) => ({ key: r.key, type: r.type, title: r.title, author: r.author, year: r.year, doi: null })),
+    ];
+    // Without any bibliography file the project may define its entries in the text (`\\bibitem`).
+    return checkReferences(entries, known.size > 0 ? uses.keys() : [], known);
+  }, [data.loading, data.keys, data.records, libraryRefs.data, uses]);
   const attention = libraryFileNeedsAttention(libraryFile.data);
   const refresh = () => {
     data.refetch();
@@ -189,6 +201,8 @@ export function BibliographyPanel({ projectId }: { projectId: string }) {
         counts={{ project: data.records.length, library: libraryCount }}
         attention={attention}
       />
+
+      <ReferenceChecks checks={checks} />
 
       {section === 'project' ? (
         <ProjectSection

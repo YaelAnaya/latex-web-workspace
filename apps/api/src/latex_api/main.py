@@ -31,7 +31,9 @@ from .transport.http.routes import editor as editor_routes
 from .transport.http.routes import files as files_routes
 from .transport.http.routes import git as git_routes
 from .transport.http.routes import library as library_routes
+from .transport.http.routes import organisation as organisation_routes
 from .transport.http.routes import proposals as proposals_routes
+from .transport.http.routes import reading as reading_routes
 from .transport.http.routes import reference_proposals as reference_proposals_routes
 from .transport.http.routes import research as research_routes
 from .transport.http.routes import research_sessions as research_sessions_routes
@@ -233,6 +235,8 @@ def create_app(settings: Settings | None = None) -> FastAPI:
     app.include_router(git_routes.router, prefix=API_PREFIX)
     app.include_router(spaces_routes.router, prefix=API_PREFIX)
     app.include_router(library_routes.router, prefix=API_PREFIX)
+    app.include_router(organisation_routes.router, prefix=API_PREFIX)
+    app.include_router(reading_routes.router, prefix=API_PREFIX)
     app.include_router(reference_proposals_routes.router, prefix=API_PREFIX)
     app.include_router(research_routes.router, prefix=API_PREFIX)
     app.include_router(research_sessions_routes.router, prefix=API_PREFIX)

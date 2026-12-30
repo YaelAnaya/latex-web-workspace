@@ -27,9 +27,13 @@ _SELECT = (
         _P,
         t.project.c.display_name.label("project_name"),
         t.research_session.c.name.label("session_name"),
+        t.collection.c.id.label("collection_id"),
+        t.collection.c.name.label("collection_name"),
     )
     .outerjoin(t.project, t.project.c.id == _P.c.project_id)
     .outerjoin(t.research_session, t.research_session.c.id == _P.c.session_id)
+    .outerjoin(t.proposal_collection, t.proposal_collection.c.proposal_id == _P.c.id)
+    .outerjoin(t.collection, t.collection.c.id == t.proposal_collection.c.collection_id)
 )
 
 
@@ -68,11 +72,13 @@ def _to_entity(row: Any) -> ReferenceProposal:
             full_text=row.full_text,
             verification=row.verification,
             retrieved_at=opt_from_db(row.retrieved_at),
+            collection_id=row.collection_id,
         ),
         original_bibtex=row.original_bibtex,
         decision_reason=row.decision_reason,
         project_name=row.project_name,
         session_name=row.session_name,
+        collection_name=row.collection_name,
     )
 
 
@@ -174,6 +180,12 @@ class SqlReferenceProposalRepository:
                 retrieved_at=None if c.retrieved_at is None else to_db(c.retrieved_at),
             )
         )
+        if c.collection_id is not None:
+            self._c.execute(
+                insert(t.proposal_collection).values(
+                    proposal_id=proposal.id, collection_id=c.collection_id
+                )
+            )
 
     def correct(
         self, proposal_id: str, *, identity: str, bibtex: str, data: ReferenceData, original: str

@@ -36,7 +36,7 @@ export function LibraryPage() {
   const navigate = route.useNavigate();
   const closeImport = () => {
     setImporting(false);
-    if (add !== undefined) void navigate({ search: {}, replace: true });
+    if (add !== undefined) void navigate({ search: ({ add: _, ...rest }) => rest, replace: true });
   };
   const [toDelete, setToDelete] = useState<Reference[] | null>(null);
   /** Files to file as PDFs of the library; null while its dialog is closed. */

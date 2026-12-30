@@ -24,7 +24,9 @@ from . import tables as t
 from .build_repository import SqlBuildRepository
 from .editor_repositories import SqlDraftRepository, SqlLeaseRepository, SqlSessionRepository
 from .library_repository import SqlLibraryRepository
+from .organisation_repository import SqlOrganisationRepository
 from .patch_repository import SqlActivityRepository, SqlProposalRepository
+from .reading_repository import SqlAnnotationRepository, SqlFindingRepository
 from .reference_proposal_repository import SqlReferenceProposalRepository
 from .research_session_repository import SqlResearchSessionRepository
 from .timefmt import from_db, to_db
@@ -328,8 +330,11 @@ class SqlUnitOfWork:
     proposals: SqlProposalRepository
     activity: SqlActivityRepository
     library: SqlLibraryRepository
+    organisation: SqlOrganisationRepository
     reference_proposals: SqlReferenceProposalRepository
     research_sessions: SqlResearchSessionRepository
+    annotations: SqlAnnotationRepository
+    findings: SqlFindingRepository
 
     def __init__(self, engine: Engine, *, write: bool) -> None:
         self._engine = engine
@@ -353,8 +358,11 @@ class SqlUnitOfWork:
         self.proposals = SqlProposalRepository(conn)
         self.activity = SqlActivityRepository(conn)
         self.library = SqlLibraryRepository(conn)
+        self.organisation = SqlOrganisationRepository(conn)
         self.reference_proposals = SqlReferenceProposalRepository(conn)
         self.research_sessions = SqlResearchSessionRepository(conn)
+        self.annotations = SqlAnnotationRepository(conn)
+        self.findings = SqlFindingRepository(conn)
         return self
 
     def commit(self) -> None:

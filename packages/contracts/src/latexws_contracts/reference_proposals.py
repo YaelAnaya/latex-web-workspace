@@ -102,6 +102,10 @@ class ReferenceProposal(CamelModel):
         default=None, description="What the agent sent, when a person corrected it"
     )
     decision_reason: str | None = None
+    collection_id: str | None = Field(
+        default=None, description="The collection the agent suggests for it"
+    )
+    collection_name: str | None = None
     match: ReferenceMatch | None = Field(default=None, description="Only while it is pending")
 
 
@@ -150,6 +154,7 @@ class ReferenceProposalAccept(CamelRequest):
     use_in_project: bool = Field(
         default=False, description="Also use it in the project it was found for"
     )
+    use_collection: bool = Field(default=False, description="Also file it where it was suggested")
 
 
 class ReferenceProposalReject(CamelRequest):
@@ -161,6 +166,7 @@ class ReferenceProposalDecisions(CamelRequest):
     proposal_ids: list[str] = Field(min_length=1, max_length=DECISION_BATCH_MAX)
     reason: str | None = Field(default=None, max_length=PROPOSAL_REASON_MAX)
     use_in_project: bool = False
+    use_collection: bool = False
 
 
 class ReferenceProposalDecision(CamelModel):
@@ -208,6 +214,9 @@ class ReferenceCandidateInput(CamelRequest):
         default_factory=list, max_length=20
     )
     full_text: FullTextAvailability = "unknown"
+    collection_id: str | None = Field(
+        default=None, description="An existing collection to suggest for it"
+    )
 
 
 class ReferenceImportRequest(CamelRequest):

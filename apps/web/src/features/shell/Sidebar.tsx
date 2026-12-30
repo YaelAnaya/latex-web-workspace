@@ -13,6 +13,7 @@ import {
   PlusIcon,
   SearchIcon,
   SettingsIcon,
+  TelescopeIcon,
   Trash2Icon,
   type LucideIcon,
 } from 'lucide-react';
@@ -34,9 +35,12 @@ import {
 } from '@/components/ui/alert-dialog';
 import { Tooltip, TooltipContent, TooltipTrigger } from '@/components/ui/tooltip';
 import { useFilteredProjects } from '@/features/projects/api';
+import { PendingCount } from '@/features/research/components/StatusMark';
+import { useResearchSummary } from '@/features/research/findings-api';
 import { useCreateSpace, useDeleteSpace, useRenameSpace, useSpaces } from '@/features/spaces/api';
 import type { Space } from '@/lib/api-contract';
 import { formatNumber } from '@/lib/format';
+import { usePersistentState } from '@/lib/use-persistent-state';
 import { useErrorMessage } from '@/lib/use-error-message';
 import { cn } from '@/lib/utils';
 import { useCommandStore } from '@/stores/command-store';
@@ -50,7 +54,7 @@ const FOCUS = 'outline-none focus-visible:outline-2 focus-visible:outline-solid 
 const ROW = cn('group relative mx-2 flex h-7 items-center gap-2 px-2 text-[13px] text-muted-foreground hover:bg-foreground/[0.04] hover:text-foreground data-[state=open]:bg-foreground/[0.05] data-[state=open]:text-foreground', FOCUS);
 const CURRENT = 'bg-foreground/[0.06] text-foreground hover:bg-foreground/[0.06]';
 
-type ViewPath = '/projects' | '/library' | '/archive' | '/trash' | '/config';
+type ViewPath = '/projects' | '/library' | '/research' | '/archive' | '/trash' | '/config';
 
 function WithTooltip({ show, label, side = 'right', children }: { show: boolean; label: string; side?: 'right' | 'top'; children: React.ReactElement }) {
   if (!show) return children;
@@ -73,8 +77,11 @@ function useLinkMenu() {
   ];
 }
 
+/** Pages of one project that belong to a view of the sidebar. */
+const CHILD_PAGES: Partial<Record<ViewPath, RegExp>> = { '/projects': /^\/projects\/[^/]+\/settings$/, '/research': /^\/projects\/[^/]+\/research$/ };
+
 function useIsCurrent(to: ViewPath) {
-  return useRouterState({ select: (s) => s.location.pathname === to || (to === '/projects' && /^\/projects\/[^/]+\/settings$/.test(s.location.pathname)) });
+  return useRouterState({ select: (s) => s.location.pathname === to || !!CHILD_PAGES[to]?.test(s.location.pathname) });
 }
 
 function NavRow({ to, icon: Icon, label, collapsed, count }: { to: ViewPath; icon: LucideIcon; label: string; collapsed: boolean; count?: number }) {
@@ -419,6 +426,59 @@ function SpacesSection({ collapsed }: { collapsed: boolean }) {
   );
 }
 
+/**
+ * Research unfolds into the projects that have it, with what waits for review in each. Collapsed, or
+ * before there is any, it is one row that leads to the project used last (/research).
+ */
+function ResearchRows({ collapsed }: { collapsed: boolean }) {
+  const { t } = useTranslation();
+  const linkMenu = useLinkMenu();
+  const projects = useFilteredProjects('active').data ?? [];
+  const totals = new Map((useResearchSummary().data ?? []).map((x) => [x.projectId, x.pending]));
+  const max = useShellStore((s) => s.sidebarSpaces);
+  const [open, setOpen] = usePersistentState('sidebar.research', true);
+  const [all, setAll] = useState(false);
+  const activeId = useRouterState({ select: (s) => /^\/projects\/([^/]+)\/research$/.exec(s.location.pathname)?.[1] ?? null });
+  // The open one is always listed, also before it has any research.
+  const listed = projects.filter((p) => totals.has(p.id) || p.id === activeId);
+  if (collapsed || listed.length === 0) return <NavRow to="/research" icon={TelescopeIcon} label={t('shell.nav.research')} collapsed={collapsed} />;
+  const visible = all ? listed : listed.slice(0, max);
+  const active = listed.find((p) => p.id === activeId);
+  if (active && !visible.includes(active)) visible[visible.length - 1] = active;
+  const hidden = listed.length - visible.length;
+  return (
+    <>
+      <button type="button" aria-expanded={open} aria-controls="sidebar-research" onClick={() => setOpen(!open)} className={cn(ROW, 'w-[calc(100%-1rem)]', !open && active && CURRENT)}>
+        <TelescopeIcon aria-hidden strokeWidth={STROKE} className={ICON} />
+        <span className="min-w-0 flex-1 truncate text-left">{t('shell.nav.research')}</span>
+        {!open && <PendingCount count={listed.reduce((n, p) => n + (totals.get(p.id) ?? 0), 0)} />}
+        <ChevronDownIcon aria-hidden strokeWidth={STROKE} className={cn('size-3.5 shrink-0 transition-transform duration-150 ease-out motion-reduce:transition-none', !open && '-rotate-90')} />
+      </button>
+      <ul id="sidebar-research" aria-label={t('shell.nav.research')} hidden={!open} className={cn('flex-col gap-px', open && 'flex')}>
+        {visible.map((p) => (
+          <RowContextMenu key={p.id} entries={() => linkMenu('/projects/$projectId/research', { projectId: p.id })}>
+            <li>
+              <Link to="/projects/$projectId/research" params={{ projectId: p.id }} aria-current={p.id === activeId ? 'page' : undefined} className={cn(ROW, 'w-[calc(100%-1rem)] pl-8', p.id === activeId && CURRENT)}>
+                <span className="min-w-0 flex-1 truncate" title={p.displayName}>
+                  {p.displayName}
+                </span>
+                <PendingCount count={totals.get(p.id) ?? 0} />
+              </Link>
+            </li>
+          </RowContextMenu>
+        ))}
+        {(hidden > 0 || (all && listed.length > max)) && (
+          <li>
+            <button type="button" onClick={() => setAll(!all)} className={cn(ROW, 'w-[calc(100%-1rem)] pl-8')}>
+              {all ? t('research.sidebar.less') : t('shell.more', { count: hidden })}
+            </button>
+          </li>
+        )}
+      </ul>
+    </>
+  );
+}
+
 /** Archive, trash and settings: labelled rows at the foot of the sidebar (counts when non-empty). */
 function SystemRows({ collapsed }: { collapsed: boolean }) {
   const { t } = useTranslation();
@@ -484,6 +544,7 @@ export function Sidebar({ collapsed, instant, onToggle }: { collapsed: boolean; 
         <SearchRow collapsed={collapsed} />
         <NavRow to="/projects" icon={FolderClosedIcon} label={t('shell.nav.projects')} collapsed={collapsed} count={activeProjects.data?.length} />
         <NavRow to="/library" icon={LibraryBigIcon} label={t('shell.nav.library')} collapsed={collapsed} />
+        <ResearchRows collapsed={collapsed} />
         <SpacesSection collapsed={collapsed} />
       </nav>
       <SystemRows collapsed={collapsed} />

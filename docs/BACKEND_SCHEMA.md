@@ -60,6 +60,10 @@ Migration `0008_research_sessions` (down revision `0007_reference_proposals`): c
 
 Migration `0009_reference_files` (down revision `0008_research_sessions`): creates `reference_file`, one row per reference with a temporary PDF ([ADR-0014](adr/ADR-0014-temporary-reference-pdfs.md)). The bytes are in `reference_files_dir`, outside the state directory. Downgrade drops the table.
 
+Migration `0010_library_organisation` (down revision `0009_reference_files`): collections, tags, favourites and reading state of the references ([ADR-0016](adr/ADR-0016-library-organisation.md)). No existing row changes. Downgrade loses the organisation; the references stay.
+
+Migration `0011_research_reading` (down revision `0010_library_organisation`): creates `reference_annotation` ([ADR-0017](adr/ADR-0017-reader-annotations.md)), `research_finding` and `gap_evidence` ([ADR-0018](adr/ADR-0018-research-findings.md)). Downgrade drops them with their notes and decisions.
+
 Provider keys are not in the database: `state_dir/research.json` (0600). Routes: `GET /research/providers` (no keys), `PUT /research/providers/{provider}` (human only), `GET /research/credentials` (keys of enabled providers; 403 `LOCAL_CLIENT_REQUIRED` for the web UI).
 
 ## 2. API conventions

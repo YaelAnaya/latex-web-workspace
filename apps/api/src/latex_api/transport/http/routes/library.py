@@ -50,6 +50,10 @@ def reference_dto(r: Reference) -> dto.Reference:
             added_at=r.file.added_at,
             expires_at=r.file.expires_at,
         ),
+        collections=[dto.CollectionSummary(id=c.id, name=c.name) for c in r.collections],
+        tags=[dto.TagSummary(id=t.id, name=t.name, color=t.color) for t in r.tags],
+        favorite=r.favorite,
+        reading_state=r.reading_state,
         created_at=r.created_at,
         updated_at=r.updated_at,
     )
@@ -95,7 +99,7 @@ def file_status_dto(s: LibraryFileStatus) -> dto.LibraryFileStatus:
     )
 
 
-def _uuid(value: str, field: str) -> str:
+def parse_uuid(value: str, field: str) -> str:
     try:
         return str(uuid.UUID(value))
     except ValueError as exc:
@@ -159,8 +163,8 @@ def set_references_usage(
     project's ``pliego.bib``."""
     items = get_container(request).library.set_usage_batch(
         ctx,
-        [_uuid(i, "referenceIds") for i in body.reference_ids],
-        _uuid(body.project_id, "projectId"),
+        [parse_uuid(i, "referenceIds") for i in body.reference_ids],
+        parse_uuid(body.project_id, "projectId"),
         used=body.used,
     )
     return dto.ReferenceBatchResult(items=[reference_dto(r) for r in items])
@@ -336,7 +340,9 @@ def export_library(
     ] = None,
 ) -> Response:
     """BibTeX of the library (or a subset), sorted by citekey."""
-    reference_ids = [_uuid(i.strip(), "ids") for i in ids.split(",") if i.strip()] if ids else None
+    reference_ids = (
+        [parse_uuid(i.strip(), "ids") for i in ids.split(",") if i.strip()] if ids else None
+    )
     text = get_container(request).library.export(
         ctx,
         project_id=str(project_id) if project_id else None,

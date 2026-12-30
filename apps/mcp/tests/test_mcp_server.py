@@ -32,14 +32,19 @@ EXPECTED_TOOLS = {
     "cancel_build",
     "get_git_status",
     "get_reference",
+    "list_collections",
     "list_research_sessions",
     "get_research_session",
     "list_research_candidates",
     "get_import_proposal",
+    "list_research_findings",
     "create_research_session",
     "record_search_query",
     "update_research_session",
     "complete_research_session",
+    "propose_paper_review",
+    "propose_evidence",
+    "propose_research_gap",
     "propose_reference_import",
 }
 RESEARCH = {
@@ -47,6 +52,9 @@ RESEARCH = {
     "record_search_query",
     "update_research_session",
     "complete_research_session",
+    "propose_paper_review",
+    "propose_evidence",
+    "propose_research_gap",
 }
 READ_ONLY = (
     EXPECTED_TOOLS

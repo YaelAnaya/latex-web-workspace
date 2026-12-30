@@ -154,6 +154,15 @@ class ProjectRef:
 
 
 @dataclass(frozen=True, slots=True)
+class LabelRef:
+    """A collection or a tag as its references name it (``color`` only for tags)."""
+
+    id: str
+    name: str
+    color: str | None = None
+
+
+@dataclass(frozen=True, slots=True)
 class Reference:
     id: str
     data: ReferenceData
@@ -162,6 +171,11 @@ class Reference:
     #: Projects that use it, by name (filled by queries).
     projects: tuple[ProjectRef, ...] = ()
     file: ReferenceFile | None = None
+    #: How a person organised it (ADR-0016); also filled by queries.
+    collections: tuple[LabelRef, ...] = ()
+    tags: tuple[LabelRef, ...] = ()
+    favorite: bool = False
+    reading_state: str = "unread"
 
 
 class LibraryFileState(StrEnum):

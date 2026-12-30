@@ -11,6 +11,7 @@ from sqlalchemy import Connection, delete, exists, func, insert, select, update
 from sqlalchemy.dialects.sqlite import insert as sqlite_insert
 
 from latex_api.domain.library import (
+    LabelRef,
     LibraryFileRecord,
     ProjectRef,
     Reference,
@@ -27,6 +28,7 @@ _R = t.reference
 _PR = t.project_reference
 _P = t.project
 _RF = t.reference_file
+_M = t.reference_mark
 
 
 def _row_values(data: ReferenceData) -> dict[str, Any]:
@@ -42,6 +44,12 @@ def _row_values(data: ReferenceData) -> dict[str, Any]:
     }
 
 
+def _labels(raw: str) -> tuple[LabelRef, ...]:
+    return tuple(
+        sorted((LabelRef(*x) for x in json.loads(raw)), key=lambda x: (fold(x.name), x.id))
+    )
+
+
 class SqlLibraryRepository:
     def __init__(self, conn: Connection) -> None:
         self._c = conn
@@ -55,14 +63,42 @@ class SqlLibraryRepository:
             .scalar_subquery()
             .label("projects")
         )
+        collections = (
+            select(func.json_group_array(func.json_array(t.collection.c.id, t.collection.c.name)))
+            .where(
+                t.reference_collection.c.reference_id == _R.c.id,
+                t.collection.c.id == t.reference_collection.c.collection_id,
+            )
+            .correlate(_R)
+            .scalar_subquery()
+            .label("collections")
+        )
+        tags = (
+            select(func.json_group_array(func.json_array(t.tag.c.id, t.tag.c.name, t.tag.c.color)))
+            .where(
+                t.reference_tag.c.reference_id == _R.c.id,
+                t.tag.c.id == t.reference_tag.c.tag_id,
+            )
+            .correlate(_R)
+            .scalar_subquery()
+            .label("tags")
+        )
         return select(
             _R,
             projects,
+            collections,
+            tags,
+            _M.c.favorite,
+            _M.c.reading_state,
             _RF.c.original_name.label("file_name"),
             _RF.c.size_bytes.label("file_size"),
             _RF.c.added_at.label("file_added_at"),
             _RF.c.expires_at.label("file_expires_at"),
-        ).select_from(_R.outerjoin(_RF, _RF.c.reference_id == _R.c.id))
+        ).select_from(
+            _R.outerjoin(_RF, _RF.c.reference_id == _R.c.id).outerjoin(
+                _M, _M.c.reference_id == _R.c.id
+            )
+        )
 
     @staticmethod
     def _to_entity(row: Any) -> Reference:
@@ -91,6 +127,10 @@ class SqlLibraryRepository:
                 added_at=from_db(m["file_added_at"]),
                 expires_at=from_db(m["file_expires_at"]),
             ),
+            collections=_labels(m["collections"]),
+            tags=_labels(m["tags"]),
+            favorite=bool(m["favorite"]),
+            reading_state=m["reading_state"] or "unread",
         )
 
     def _many(self, q: Any) -> list[Reference]:

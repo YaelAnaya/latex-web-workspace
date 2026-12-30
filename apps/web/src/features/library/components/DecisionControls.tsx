@@ -47,11 +47,11 @@ function DismissButton({ disabled, onDismiss }: { disabled: boolean; onDismiss: 
   );
 }
 
-function UseInProject({ decisions, children }: { decisions: ProposalDecisions; children: ReactNode }) {
+function Choice({ checked, onChange, children }: { checked: boolean; onChange: (checked: boolean) => void; children: ReactNode }) {
   const id = useId();
   return (
     <span className="flex min-w-0 items-center gap-2 text-[13px]">
-      <Checkbox id={id} checked={decisions.useInProject} onCheckedChange={(v) => decisions.setUseInProject(v === true)} />
+      <Checkbox id={id} checked={checked} onCheckedChange={(v) => onChange(v === true)} />
       <label htmlFor={id} className="min-w-0 truncate">
         {children}
       </label>
@@ -66,7 +66,8 @@ export function DecisionBar({ proposal, decisions }: { proposal: ReferencePropos
   const busy = decisions.pending;
   return (
     <div role="toolbar" aria-label={t('views.library.proposals.decide')} className="flex min-h-11 shrink-0 flex-wrap items-center gap-2 border-b border-border bg-surface px-4 py-1.5">
-      {proposal.projectId && <UseInProject decisions={decisions}>{t('views.library.proposals.useInNamed', { project: proposal.projectName })}</UseInProject>}
+      {proposal.projectId && <Choice checked={decisions.useInProject} onChange={decisions.setUseInProject}>{t('views.library.proposals.useInNamed', { project: proposal.projectName })}</Choice>}
+      {proposal.collectionId && <Choice checked={decisions.useCollection} onChange={decisions.setUseCollection}>{t('views.library.proposals.fileInNamed', { collection: proposal.collectionName })}</Choice>}
       <span className="flex-1" />
       <DismissButton disabled={busy} onDismiss={(reason) => decisions.dismiss(proposal, reason)} />
       {match ? (
@@ -102,7 +103,8 @@ export function BatchDecision({ proposals, decisions }: { proposals: readonly Re
         {t('views.library.proposals.accept')}
       </Button>
       <DismissButton disabled={decisions.pending} onDismiss={(reason) => decisions.decideMany('reject', ids, reason)} />
-      {proposals.some((p) => p.projectId) && <UseInProject decisions={decisions}>{t('views.library.proposals.useInProject')}</UseInProject>}
+      {proposals.some((p) => p.projectId) && <Choice checked={decisions.useInProject} onChange={decisions.setUseInProject}>{t('views.library.proposals.useInProject')}</Choice>}
+      {proposals.some((p) => p.collectionId) && <Choice checked={decisions.useCollection} onChange={decisions.setUseCollection}>{t('views.library.proposals.fileInSuggested')}</Choice>}
     </span>
   );
 }

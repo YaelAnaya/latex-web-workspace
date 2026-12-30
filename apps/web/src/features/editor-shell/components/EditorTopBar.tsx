@@ -1,6 +1,6 @@
 import { useQuery } from '@tanstack/react-query';
 import { Link } from '@tanstack/react-router';
-import { ChevronDownIcon, ChevronRightIcon, FolderIcon } from 'lucide-react';
+import { ChevronDownIcon, ChevronRightIcon, FolderIcon, TelescopeIcon } from 'lucide-react';
 import { useTranslation } from 'react-i18next';
 import { PliegoMark } from '@/components/app/brand/PliegoMark';
 import { Tooltip, TooltipContent, TooltipTrigger } from '@/components/ui/tooltip';
@@ -76,6 +76,13 @@ export function EditorTopBar({ project, compact, sidebarOpen, onToggleSidebar, c
             </Button>
           </DropdownMenuTrigger>
           <DropdownMenuContent align="start" className="w-64">
+            <DropdownMenuItem asChild>
+              <Link to="/projects/$projectId/research" params={{ projectId: project.id }}>
+                <TelescopeIcon />
+                {t('research.title')}
+              </Link>
+            </DropdownMenuItem>
+            <DropdownMenuSeparator />
             <DropdownMenuLabel>{t('projects.switcher.label')}</DropdownMenuLabel>
             <DropdownMenuGroup>
               {(projects.data ?? []).slice(0, 8).map((p) => (

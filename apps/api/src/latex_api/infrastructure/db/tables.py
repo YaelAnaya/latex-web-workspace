@@ -109,6 +109,104 @@ reference_file = Table(
     Column("expires_at", Text, nullable=False),
 )
 
+# --- organisation of the library (0010) -------------------------------------------------------
+
+collection = Table(
+    "collection",
+    metadata,
+    Column("id", Text, primary_key=True),
+    Column("parent_id", Text),
+    Column("name", Text, nullable=False),
+    Column("name_folded", Text, nullable=False),  # UNIQUE under the same parent
+    Column("created_at", Text, nullable=False),
+    Column("updated_at", Text, nullable=False),
+)
+
+reference_collection = Table(
+    "reference_collection",
+    metadata,
+    Column("reference_id", Text, primary_key=True),
+    Column("collection_id", Text, primary_key=True),
+)
+
+tag = Table(
+    "tag",
+    metadata,
+    Column("id", Text, primary_key=True),
+    Column("name", Text, nullable=False),
+    Column("name_folded", Text, nullable=False),  # UNIQUE
+    Column("color", Text, nullable=False),
+    Column("created_at", Text, nullable=False),
+    Column("updated_at", Text, nullable=False),
+)
+
+reference_tag = Table(
+    "reference_tag",
+    metadata,
+    Column("reference_id", Text, primary_key=True),
+    Column("tag_id", Text, primary_key=True),
+)
+
+reference_mark = Table(
+    "reference_mark",
+    metadata,
+    Column("reference_id", Text, primary_key=True),
+    Column("favorite", Integer, nullable=False),
+    Column("reading_state", Text, nullable=False),
+)
+
+proposal_collection = Table(
+    "proposal_collection",
+    metadata,
+    Column("proposal_id", Text, primary_key=True),
+    Column("collection_id", Text, nullable=False),
+)
+
+# --- annotations and findings (0011) ---------------------------------------------------------
+
+reference_annotation = Table(
+    "reference_annotation",
+    metadata,
+    Column("id", Text, primary_key=True),
+    Column("reference_id", Text, nullable=False),
+    Column("page", Integer, nullable=False),
+    Column("quote", Text, nullable=False),
+    Column("prefix", Text, nullable=False),
+    Column("suffix", Text, nullable=False),
+    Column("comment", Text, nullable=False),
+    Column("color", Text, nullable=False),
+    Column("created_at", Text, nullable=False),
+    Column("updated_at", Text, nullable=False),
+)
+
+research_finding = Table(
+    "research_finding",
+    metadata,
+    Column("id", Text, primary_key=True),
+    Column("project_id", Text, nullable=False),
+    Column("reference_id", Text),
+    Column("kind", Text, nullable=False),
+    Column("dimension", Text, nullable=False),
+    Column("statement", Text, nullable=False),
+    Column("quote", Text, nullable=False),
+    Column("locator", Text, nullable=False),
+    Column("coverage", Text),
+    Column("sections", Text, nullable=False),
+    Column("counter_search", Text, nullable=False),
+    Column("status", Text, nullable=False),
+    Column("client_label", Text),
+    Column("content_hash", Text, nullable=False),
+    Column("created_at", Text, nullable=False),
+    Column("decided_at", Text),
+)
+
+gap_evidence = Table(
+    "gap_evidence",
+    metadata,
+    Column("gap_id", Text, primary_key=True),
+    Column("evidence_id", Text, primary_key=True),
+)
+
 # --- reference proposals (0007) ----------------------------------------------------------
 
 reference_proposal = Table(

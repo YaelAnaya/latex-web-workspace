@@ -8,10 +8,13 @@
  */
 import { keepPreviousData, useQuery } from '@tanstack/react-query';
 import { useEffect, useMemo, useRef, useState } from 'react';
+import { useTranslation } from 'react-i18next';
+import { toast } from '@/components/app/toast/toast-store';
 import type { ImportPreview, ImportResolution, ImportResult } from '@/lib/api-contract';
 import { queryKeys } from '@/lib/query-keys';
 import { lookupLinks, previewImport, useImportLibrary } from '../api';
 import { draftBibtex, entryRow, importedReferences, isBibtex, matchPreview, resolvable, splitBibtex, type DraftRow, type Imported, type RowPreview } from '../lib/import-draft';
+import { convertCitations } from '../lib/citation-formats';
 import { MAX_LINKS, splitLinks } from '../lib/link-resolver';
 
 /** The API's limit (`IMPORT_MAX_BYTES`): checked here first so a huge paste fails fast. */
@@ -65,6 +68,7 @@ export interface ImportDraft {
  * next step) so the dialog can morph it. `initialLink` is looked up on open (the `?add=` deep link).
  */
 export function useImportDraft({ animate, initialLink }: { animate: (update: () => void) => void; initialLink?: string }): ImportDraft {
+  const { t } = useTranslation();
   const [rows, setRows] = useState<DraftRow[]>([]);
   const [choices, setChoices] = useState<Record<string, ImportResolution>>({});
   const [done, setDone] = useState<{ result: ImportResult; imported: Imported } | null>(null);
@@ -149,9 +153,18 @@ export function useImportDraft({ animate, initialLink }: { animate: (update: () 
     animateRef.current(() => setRows((r) => [...r, ...added]));
   };
 
+  /** RIS or CSL-JSON (ADR-0016): it joins the draft as BibTeX. */
+  const addConverted = (text: string, source: string): boolean => {
+    const converted = convertCitations(text);
+    if (!converted) return false;
+    addBibtex(converted.bibtex, source);
+    if (converted.lossy > 0) toast({ tone: 'info', title: t('views.library.import.lossyType', { count: converted.lossy }) });
+    return true;
+  };
+
   const addText = (text: string) => {
     const trimmed = text.replace(/^\uFEFF/, '').trim();
-    if (!trimmed) return;
+    if (!trimmed || addConverted(trimmed, '')) return;
     if (isBibtex(trimmed)) addBibtex(trimmed, '');
     else addLinks(trimmed);
   };
@@ -162,6 +175,7 @@ export function useImportDraft({ animate, initialLink }: { animate: (update: () 
     readText(file).then(
       (text) => {
         const clean = text.replace(/^\uFEFF/, '');
+        if (addConverted(clean, file.name)) return;
         if (isBibtex(clean)) addBibtex(clean, file.name);
         else animateRef.current(() => setRows((r) => [...r, { uid: nextUid(), kind: 'failure', input: file.name, code: 'no-entries' }]));
       },

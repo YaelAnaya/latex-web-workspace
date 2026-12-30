@@ -184,7 +184,7 @@ function Field({ draft }: { draft: ImportDraft }) {
         <input
           ref={fileRef}
           type="file"
-          accept=".bib,text/x-bibtex,text/plain"
+          accept=".bib,.ris,.json,text/x-bibtex,application/x-research-info-systems,application/json,text/plain"
           className="sr-only"
           tabIndex={-1}
           aria-label={t('views.library.import.field.upload')}

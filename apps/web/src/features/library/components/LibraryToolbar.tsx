@@ -8,8 +8,10 @@ import { DropdownMenu, DropdownMenuContent, DropdownMenuRadioGroup, DropdownMenu
 import { cn } from '@/lib/utils';
 import type { ProposalStatus } from '../api';
 import type { FilterOption, ListField } from '../lib/library-row';
+import type { ReadingState } from '../lib/organise';
+import { LIBRARY_VIEWS, type LibraryView } from '../lib/library-search';
 import { useEntryType } from '../use-entry-type';
-import { LIBRARY_VIEWS, type LibraryState, type LibraryView } from './use-library-state';
+import type { LibraryState } from './use-library-state';
 import { YearGrid } from './YearGrid';
 
 const CONTROL = 'inline-flex h-7 shrink-0 items-center gap-1.5 border border-border bg-background px-2 text-[13px] outline-none hover:bg-muted focus-visible:border-ring data-[state=open]:bg-muted';
@@ -90,10 +92,10 @@ function Groups({ state }: { state: LibraryState }) {
   const columns: ReactNode[][] =
     state.view === 'proposals'
       ? [
-          [list('session'), list('relevance')],
+          [list('session'), list('relevance'), list('collection')],
           [list('review'), list('fullText')],
         ]
-      : [[list('project'), list('type')], [state.years && <YearGrid key="years" years={state.years} value={state.filters.years} now={state.now} onChange={state.setYears} />]];
+      : [[list('collection'), list('tag'), list('project')], [list('reading'), list('type'), state.years && <YearGrid key="years" years={state.years} value={state.filters.years} now={state.now} onChange={state.setYears} />]];
   const shown = columns.map((groups) => groups.filter(Boolean)).filter((groups) => groups.length > 0);
   if (shown.length === 0) return <p className="w-[320px] p-3 text-pretty text-muted-foreground">{t('views.library.filters.nothing')}</p>;
   return (
@@ -112,6 +114,7 @@ function ValueGroup({ field, options, chosen, onToggle }: { field: ListField; op
   const typeLabel = useEntryType();
   const label = ({ value, name }: FilterOption) => {
     if (field === 'type') return typeLabel(value);
+    if (field === 'reading') return t(`views.library.organise.states.${value as ReadingState}`);
     if (field === 'review') return t(`views.library.filters.reviews.${value as 'match' | 'unverified'}`);
     if (field === 'fullText') return t(`views.library.proposals.fullText.${value as 'open' | 'subscription' | 'unavailable'}`);
     return name || value;

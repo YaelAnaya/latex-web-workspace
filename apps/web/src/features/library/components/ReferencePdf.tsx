@@ -1,3 +1,4 @@
+import { Link } from '@tanstack/react-router';
 import { ExternalLinkIcon, FileUpIcon, Trash2Icon } from 'lucide-react';
 import { useRef } from 'react';
 import { useTranslation } from 'react-i18next';
@@ -6,7 +7,7 @@ import { toast } from '@/components/app/toast/toast-store';
 import type { Reference } from '@/lib/api-contract';
 import { formatSize } from '@/lib/format';
 import { useDeleteReferenceFile, useSaveReferenceFile } from '../api';
-import { articleUrl, daysLeft, referenceFileUrl } from '../lib/reference-file';
+import { articleUrl, daysLeft } from '../lib/reference-file';
 import { useLibraryErrorMessage } from '../use-library-error';
 
 const STROKE = 1.5;
@@ -27,10 +28,9 @@ export function ReferencePdf({ reference: ref }: { reference: Reference }) {
       <div className="min-w-0 flex-1">
         {ref.file ? (
           <>
-            <a href={referenceFileUrl(ref.id)} target="_blank" rel="noreferrer" className={LINK}>
+            <Link to="/library/$referenceId/read" params={{ referenceId: ref.id }} className={LINK}>
               {t('views.library.pdf.open')}
-              <ExternalLinkIcon aria-hidden strokeWidth={STROKE} className="size-3 shrink-0" />
-            </a>
+            </Link>
             <p className="text-[12px] text-muted-foreground" title={ref.file.originalName}>
               {formatSize(ref.file.sizeBytes, i18n.language)} · {days > 0 ? t('views.library.pdf.expires', { count: days }) : t('views.library.pdf.expiresToday')}
             </p>

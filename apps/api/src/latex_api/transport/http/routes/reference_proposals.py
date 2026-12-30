@@ -57,6 +57,8 @@ def _dto(p: ReferenceProposal) -> dto.ReferenceProposal:
         retrieved_at=c.retrieved_at,
         original_bibtex=p.original_bibtex,
         decision_reason=p.decision_reason,
+        collection_id=c.collection_id,
+        collection_name=p.collection_name,
     )
 
 
@@ -146,6 +148,7 @@ def accept_reference_proposal(
             resolution=AcceptResolution(choice.resolution),
             reference_id=choice.reference_id,
             use_in_project=choice.use_in_project,
+            use_collection=choice.use_collection,
         )
     )
 
@@ -198,6 +201,7 @@ def decide_reference_proposals(
         accept=body.decision == "accept",
         reason=body.reason,
         use_in_project=body.use_in_project,
+        use_collection=body.use_collection,
     )
     return dto.ReferenceProposalDecisionList(
         items=[

@@ -72,6 +72,9 @@ function renderAt(path: string, fixture: Fixture = {}) {
       const one = /^\/api\/v1\/spaces\/([^/]+)$/.exec(url.pathname);
       if (one) return json(spaces.find((w) => w.id === one[1]) ?? space(one[1]!, '?'));
       if (url.pathname === '/api/v1/library/references') return json({ items: [], total: 0, nextCursor: null });
+      if (url.pathname === '/api/v1/research/summary') return json({ items: projects.some((p) => p.id === 'p1') ? [{ projectId: 'p1', findings: 2, pending: 1, sessions: 0 }] : [] });
+      if (/\/research\/findings$/.test(url.pathname)) return json({ items: [] });
+      if (/\/research\/sessions$/.test(url.pathname)) return json({ items: [] });
       if (url.pathname === '/api/v1/git/identity') return json({ identity: null });
       const diag = /^\/api\/v1\/projects\/([^/]+)\/diagnostics$/.exec(url.pathname);
       if (diag) return json({ buildId: 'b1', items: fixture.diagnostics?.[diag[1]!] ?? [], stale: false });
@@ -324,6 +327,41 @@ describe('command menu (⌘K) and global keys', () => {
       fireEvent.keyDown(document.body, { key: 'p' });
     });
     expect(await screen.findByRole('dialog', { name: 'Nuevo proyecto' })).toBeInTheDocument();
+  });
+});
+
+describe('research view', () => {
+  it('the sidebar unfolds into the projects with research, and G I leads to the one used last', async () => {
+    const user = userEvent.setup();
+    localStorage.removeItem('latexws.research.project');
+    const { router } = renderAt('/projects', { projects: [project('p1', 'tesis'), project('p2', 'articulo'), project('p3', 'viejo', { archivedAt: NOW })] });
+    const list = await screen.findByRole('list', { name: 'Investigación' });
+    expect(within(list).getAllByRole('link')).toHaveLength(1);
+    await user.click(within(list).getByRole('link', { name: /tesis.*1 por revisar/ }));
+    await waitFor(() => expect(router.state.location.pathname).toBe('/projects/p1/research'));
+    expect(within(list).getByRole('link', { name: /tesis/ })).toHaveAttribute('aria-current', 'page');
+    await user.click(screen.getByRole('button', { name: /^Investigación/ }));
+    expect(screen.queryByRole('list', { name: 'Investigación' })).not.toBeInTheDocument();
+    await user.click(screen.getByRole('button', { name: /^Investigación/ }));
+
+    act(() => void router.navigate({ to: '/projects/$projectId/research', params: { projectId: 'p2' } }));
+    await waitFor(() => expect(router.state.location.pathname).toBe('/projects/p2/research'));
+    expect(await within(list).findByRole('link', { name: 'articulo' })).toHaveAttribute('aria-current', 'page');
+    // The address changes before the page is there, and it is the page that is remembered.
+    await waitFor(() => expect(localStorage.getItem('latexws.research.project')).toContain('p2'));
+    act(() => void router.navigate({ to: '/research' }));
+    await waitFor(() => expect(router.state.location.pathname).toBe('/projects/p2/research'));
+  });
+
+  it('G I opens it, and it says so when there are no projects', async () => {
+    const { router } = renderAt('/projects');
+    await screen.findByRole('heading', { name: 'Proyectos', level: 1 });
+    act(() => {
+      fireEvent.keyDown(document.body, { key: 'g' });
+      fireEvent.keyDown(document.body, { key: 'i' });
+    });
+    await waitFor(() => expect(router.state.location.pathname).toBe('/research'));
+    expect(await screen.findByText('Aún no hay proyectos')).toBeInTheDocument();
   });
 });
 

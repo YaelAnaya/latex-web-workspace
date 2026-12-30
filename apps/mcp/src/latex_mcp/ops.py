@@ -13,6 +13,7 @@ import json
 from typing import Any
 
 from latexws_client import LatexwsClient
+from latexws_contracts import reading as reading_dto
 from latexws_contracts import reference_proposals as refprop_dto
 from latexws_contracts import research_sessions as sessions_dto
 from pydantic import BaseModel
@@ -179,6 +180,26 @@ def get_reference(client: LatexwsClient, pid: str, citekey: str) -> Envelope:
     return ok(data, untrusted=["*"])
 
 
+def list_collections(client: LatexwsClient, pid: str) -> Envelope:
+    """Flat and with the path of each one: an agent only needs to recognise and name them."""
+    found = {c.id: c for c in client.list_collections().items}
+
+    def path(collection_id: str) -> str:
+        names: list[str] = []
+        at: str | None = collection_id
+        while at is not None and at in found and len(names) <= len(found):
+            names.append(found[at].name)
+            at = found[at].parent_id
+        return " / ".join(reversed(names))
+
+    items = [
+        {"collectionId": c.id, "path": path(c.id), "referenceCount": c.reference_count}
+        for c in found.values()
+    ]
+    items.sort(key=lambda i: str(i["path"]).casefold())
+    return ok({"total": len(items), "items": items}, untrusted=["items[].path"])
+
+
 # -- research (ADR-0013) ---------------------------------------------------------------------
 
 _SESSION_TEXT = ["name", "objective", "inclusionCriteria", "exclusionCriteria", "notes"]
@@ -262,6 +283,70 @@ def propose_reference_import(
         "Check get_import_proposal for the decisions; you cannot accept or reject."
     )
     return ok(data, untrusted=["items[]"])
+
+
+# -- findings (ADR-0018) ---------------------------------------------------------------------
+
+_FINDING_NEXT = (
+    "It waits for the user, who checks it against the source in Pliego (project > Research). "
+    "You cannot decide on it."
+)
+
+
+def list_research_findings(
+    client: LatexwsClient,
+    pid: str,
+    kind: reading_dto.FindingKind | None,
+    status: reading_dto.FindingStatus | None,
+    citekey: str | None,
+    query: str | None,
+    offset: int,
+    limit: int,
+) -> Envelope:
+    terms = (query or "").casefold().split()
+
+    def wanted(f: reading_dto.ResearchFinding) -> bool:
+        text = " ".join((f.statement, f.dimension, f.quote, *f.sections.values())).casefold()
+        return (
+            (kind is None or f.kind == kind)
+            and (status is None or f.status == status)
+            and (citekey is None or (f.citekey or "").casefold() == citekey.casefold())
+            and all(term in text for term in terms)
+        )
+
+    every = client.list_research_findings(pid).items
+    found = [f for f in every if wanted(f)]
+    page = found[offset : offset + limit]
+    end = offset + len(page)
+    data = {
+        "total": len(found),
+        "dimensions": sorted({f.dimension for f in every if f.dimension}),
+        "items": [dump(f) for f in page],
+        "nextOffset": end if end < len(found) else None,
+    }
+    return ok(data, untrusted=["items[]", "dimensions[]"])
+
+
+def _proposed(finding: reading_dto.ResearchFinding) -> Envelope:
+    return ok({**dump(finding), "next": _FINDING_NEXT}, untrusted=["statement", "quote"])
+
+
+def propose_paper_review(
+    client: LatexwsClient, pid: str, review: reading_dto.PaperReviewProposal
+) -> Envelope:
+    return _proposed(client.propose_paper_review(pid, review))
+
+
+def propose_evidence(
+    client: LatexwsClient, pid: str, evidence: reading_dto.EvidenceProposal
+) -> Envelope:
+    return _proposed(client.propose_evidence(pid, evidence))
+
+
+def propose_research_gap(
+    client: LatexwsClient, pid: str, gap: reading_dto.ResearchGapProposal
+) -> Envelope:
+    return _proposed(client.propose_research_gap(pid, gap))
 
 
 def get_build(client: LatexwsClient, pid: str, build_id: str) -> Envelope:

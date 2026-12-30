@@ -44,6 +44,22 @@
   outline: 1px solid rgb(161 98 7 / 0.9);
   border-radius: 0;
 }
+/* Highlights of the reader, under the text so that it can still be selected. */
+.pdf-mark {
+  position: absolute;
+  mix-blend-mode: multiply;
+  pointer-events: none;
+  background: rgb(250 204 21 / 0.45);
+}
+.pdf-mark[data-color='green'] {
+  background: rgb(74 222 128 / 0.4);
+}
+.pdf-mark[data-color='blue'] {
+  background: rgb(96 165 250 / 0.4);
+}
+.pdf-mark[data-color='red'] {
+  background: rgb(248 113 113 / 0.4);
+}
 .pdf-sync-box {
   position: absolute;
   background: var(--sync-highlight);

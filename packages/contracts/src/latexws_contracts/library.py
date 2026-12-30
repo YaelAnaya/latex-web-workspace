@@ -9,7 +9,7 @@ equal.
 from __future__ import annotations
 
 from datetime import datetime
-from typing import Literal
+from typing import Annotated, Literal
 
 from pydantic import Field, field_validator
 
@@ -22,6 +22,10 @@ IMPORT_MAX_BYTES = 5 * 1024 * 1024
 IMPORT_MAX_ENTRIES = 5000
 BATCH_MAX = 500
 
+ORGANISATION_NAME_MAX = 80
+
+ReadingState = Literal["unread", "reading", "read"]
+TagColor = Literal["gray", "red", "orange", "yellow", "green", "teal", "blue", "purple"]
 ImportStatus = Literal["new", "identical", "conflict"]
 ConflictReason = Literal["citekey", "doi"]
 ImportResolution = Literal["skip", "replace"]
@@ -52,6 +56,17 @@ class ProjectSummary(CamelModel):
     display_name: str
 
 
+class CollectionSummary(CamelModel):
+    id: str
+    name: str
+
+
+class TagSummary(CamelModel):
+    id: str
+    name: str
+    color: TagColor
+
+
 class Reference(CamelModel):
     id: str
     citekey: str = Field(max_length=CITEKEY_MAX)
@@ -66,6 +81,10 @@ class Reference(CamelModel):
     project_count: int = Field(ge=0, description="Projects that use this reference")
     projects: list[ProjectSummary] = Field(description="Those projects, by name")
     file: ReferenceFile | None = Field(default=None, description="Its temporary PDF, if any")
+    collections: list[CollectionSummary] = Field(description="Where it is filed, by name")
+    tags: list[TagSummary] = Field(description="By name")
+    favorite: bool = False
+    reading_state: ReadingState = "unread"
     created_at: datetime
     updated_at: datetime
 
@@ -157,6 +176,67 @@ class ReferenceBatchUsageRequest(CamelRequest):
 
 class ReferenceBatchResult(CamelModel):
     items: list[Reference] = Field(description="The references, in request order")
+
+
+# --- organisation (ADR-0016) ------------------------------------------------------------------
+
+OrganisationName = Annotated[str, Field(min_length=1, max_length=ORGANISATION_NAME_MAX)]
+
+
+class Collection(CamelModel):
+    id: str
+    name: str
+    parent_id: str | None = Field(default=None, description="Omitted at the top level")
+    reference_count: int = Field(ge=0, description="Filed in it, without its subcollections")
+
+
+class CollectionList(CamelModel):
+    items: list[Collection]
+
+
+class CollectionCreateRequest(CamelRequest):
+    name: OrganisationName
+    parent_id: str | None = None
+
+
+class CollectionUpdateRequest(CamelRequest):
+    name: OrganisationName | None = None
+    parent_id: str | None = Field(
+        default=None, description="`null` moves it to the top; leave it out to not move it"
+    )
+
+
+class Tag(CamelModel):
+    id: str
+    name: str
+    color: TagColor
+    reference_count: int = Field(ge=0)
+
+
+class TagList(CamelModel):
+    items: list[Tag]
+
+
+class TagCreateRequest(CamelRequest):
+    name: OrganisationName
+    color: TagColor = "gray"
+
+
+class TagUpdateRequest(CamelRequest):
+    name: OrganisationName | None = None
+    color: TagColor | None = None
+
+
+class ReferenceOrganizeRequest(CamelRequest):
+    reference_ids: list[str] = Field(
+        min_length=1, max_length=BATCH_MAX, description="Unique reference ids (1 to 500)"
+    )
+    add_collection_ids: list[str] = Field(default_factory=list, max_length=50)
+    remove_collection_ids: list[str] = Field(default_factory=list, max_length=50)
+    add_tag_ids: list[str] = Field(default_factory=list, max_length=50)
+    remove_tag_ids: list[str] = Field(default_factory=list, max_length=50)
+    favorite: bool | None = None
+    reading_state: ReadingState | None = None
 
 
 class LibraryFileStatus(CamelModel):

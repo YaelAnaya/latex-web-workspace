@@ -33,8 +33,9 @@ import {
 import { beginCandidate, candidateAborted, candidateFailed, candidateLoaded, initialSwapState, needsLoad, type SwapState } from '../lib/pdf-swap';
 import { loadCandidatePdf, type PdfSource } from '../lib/pdfjs';
 import { inverseRequestFromClick } from '../lib/sync';
+import { squash, type TextAnchor } from '../lib/text-anchor';
 import { PdfContextMenu } from './PdfContextMenu';
-import { PdfPage } from './PdfPage';
+import { PdfPage, type PdfMark } from './PdfPage';
 import { PdfThumbnails } from './PdfThumbnails';
 import { PdfToolbar } from './PdfToolbar';
 import { PdfZoomControls } from './PdfZoomControls';
@@ -45,6 +46,8 @@ export interface PdfViewerHandle {
   /** Forward SyncTeX: scroll so the first box is visible. */
   revealBox(box: SyncBox): Promise<void>;
   goToPage(pageNumber: number): void;
+  /** The page a passage is on, looking through the whole document; null when it is not there. */
+  findPage(anchor: TextAnchor): Promise<number | null>;
 }
 
 export interface PdfViewerProps {
@@ -69,10 +72,20 @@ export interface PdfViewerProps {
   overlay?: React.ReactNode;
   /** Status shown in the toolbar (e.g. the deferred "Building · 2.1 s" indicator). */
   activity?: React.ReactNode;
+  /** Whether the PDF comes from LaTeX sources (the menu offers to go to them). */
+  hasSource?: boolean;
+  /** Page to open the first document on. */
+  initialPage?: number;
+  /** The page being read (1-based), once there is a document. */
+  onPageChange?: ((pageNumber: number) => void) | undefined;
+  /** Passages highlighted by the reader (ADR-0017). */
+  marks?: readonly PdfMark[];
+  onMarkLocated?: ((id: string, found: boolean) => void) | undefined;
   ref?: React.Ref<PdfViewerHandle>;
 }
 
 const EMPTY_BOXES: readonly SyncBox[] = [];
+const NO_MARKS: readonly PdfMark[] = [];
 const THUMBNAILS = { MIN: 88, MAX: 200, DEFAULT: 112, COLLAPSE_AT: 64 } as const;
 
 export function PdfViewer({
@@ -88,6 +101,11 @@ export function PdfViewer({
   empty,
   overlay,
   activity,
+  hasSource = true,
+  initialPage = 1,
+  onPageChange,
+  marks = NO_MARKS,
+  onMarkLocated,
   ref,
 }: PdfViewerProps) {
   const { t } = useTranslation();
@@ -116,7 +134,7 @@ export function PdfViewer({
   const [thumbsMounted, setThumbsMounted] = useState(thumbnailsOpen);
   const [menu, setMenu] = useState<{ point: PdfPagePoint | null; text: string }>({ point: null, text: '' });
 
-  const pendingAnchor = useRef<ScrollAnchor | null>(null);
+  const pendingAnchor = useRef<ScrollAnchor | null>(initialPage > 1 ? { pageIndex: initialPage - 1, fraction: 0 } : null);
   /** Pointer-anchored (wheel/pinch) zoom: applied in the layout effect once the new scale is laid out. */
   const zoomAnchor = useRef<ZoomAnchor | null>(null);
   /** Scale requested by wheel events not yet committed (several can arrive per frame). */
@@ -183,6 +201,11 @@ export function PdfViewer({
     };
   }, [sourceKey, sourceUrl, attempt]);
 
+  const reportPage = useEffectEvent((pageNumber: number) => onPageChange?.(pageNumber));
+  useEffect(() => {
+    if (doc) reportPage(currentIndex + 1);
+  }, [doc, currentIndex]);
+
   // Destroy a document once it has been replaced (or on unmount).
   useEffect(() => () => void doc?.destroy(), [doc]);
 
@@ -210,7 +233,7 @@ export function PdfViewer({
       el.scrollTop = target.top;
       zoomAnchor.current = null;
       pendingAnchor.current = null;
-    } else if (el && pendingAnchor.current) {
+    } else if (el && pendingAnchor.current && layout.offsets.length > 0) {
       el.scrollTop = anchorToScrollTop(layout, pendingAnchor.current);
       pendingAnchor.current = null;
     }
@@ -339,6 +362,14 @@ export function PdfViewer({
     ref,
     () => ({
       goToPage: (pageNumber) => goToIndex(pageNumber - 1),
+      findPage: async ({ quote }) => {
+        const wanted = squash(quote);
+        for (let page = 1; doc && page <= doc.numPages; page++) {
+          const { items } = await (await doc.getPage(page)).getTextContent();
+          if (squash(items.map((item) => ('str' in item ? item.str : '')).join('')).includes(wanted)) return page;
+        }
+        return null;
+      },
       revealBox: async (box) => {
         const el = scrollRef.current;
         if (!doc || !el) return;
@@ -352,6 +383,12 @@ export function PdfViewer({
     [doc, goToIndex, scale],
   );
 
+  // Grouped once: a page places its marks again only when they change.
+  const marksByPage = useMemo(() => {
+    const byPage = new Map<number, PdfMark[]>();
+    for (const mark of marks) byPage.set(mark.page, [...(byPage.get(mark.page) ?? []), mark]);
+    return byPage;
+  }, [marks]);
   const numPages = doc?.numPages ?? 0;
   const pages = [];
   if (doc) {
@@ -371,6 +408,8 @@ export function PdfViewer({
             onPageSize={onPageSize}
             onViewport={onViewport}
             onInverseSync={onInverseSync}
+            marks={marksByPage.get(pageNumber)}
+            onMarkLocated={onMarkLocated}
           />
         </div>,
       );
@@ -470,7 +509,7 @@ export function PdfViewer({
           />
         )}
         <PdfContextMenu
-          canGoToSource={menu.point !== null}
+          canGoToSource={hasSource ? menu.point !== null : undefined}
           hasSelection={menu.text.length > 0}
           thumbnailsOpen={thumbnailsOpen}
           hasDownload={!!doc && !!downloadUrl}

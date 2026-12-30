@@ -22,6 +22,7 @@ export function ViewHeader({
   icon: Icon,
   parents = [],
   title,
+  heading,
   titleAddon,
   actions,
   toolbar,
@@ -31,6 +32,8 @@ export function ViewHeader({
   icon?: LucideIcon;
   parents?: ReactNode[];
   title: string;
+  /** What the h1 holds instead of the title: a control that changes it. */
+  heading?: ReactNode;
   titleAddon?: ReactNode;
   actions?: ReactNode;
   toolbar?: ReactNode;
@@ -51,8 +54,8 @@ export function ViewHeader({
               </span>
             </Fragment>
           ))}
-          <h1 className="min-w-0 truncate text-[14px] font-semibold" title={title}>
-            {title}
+          <h1 className={cn('min-w-0 text-[14px] font-semibold', !heading && 'truncate')} title={title}>
+            {heading ?? title}
           </h1>
           {titleAddon}
         </nav>

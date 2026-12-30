@@ -289,7 +289,7 @@ export function useResearchSession(projectId: string, sessionId: string) {
 }
 
 export type ProposalDecision =
-  | { decision: 'accept'; resolution?: 'create' | 'link' | 'replace'; referenceId?: string; useInProject: boolean }
+  | { decision: 'accept'; resolution?: 'create' | 'link' | 'replace'; referenceId?: string; useInProject: boolean; useCollection?: boolean }
   | { decision: 'reject'; reason?: string };
 
 export function useDecideProposal() {
@@ -301,7 +301,7 @@ export function useDecideProposal() {
         choice.decision === 'accept'
           ? await api.typed.POST('/api/v1/library/proposals/{proposalId}/accept', {
               params,
-              body: { resolution: choice.resolution ?? 'create', referenceId: choice.referenceId, useInProject: choice.useInProject },
+              body: { resolution: choice.resolution ?? 'create', referenceId: choice.referenceId, useInProject: choice.useInProject, useCollection: choice.useCollection ?? false },
             })
           : await api.typed.POST('/api/v1/library/proposals/{proposalId}/reject', { params, body: { reason: choice.reason } });
       return data!;
@@ -316,7 +316,7 @@ export function useDecideProposal() {
 export function useDecideProposals() {
   const queryClient = useQueryClient();
   return useMutation({
-    mutationFn: async (body: { decision: 'accept' | 'reject'; proposalIds: string[]; useInProject: boolean; reason?: string }): Promise<ReferenceProposalDecision[]> => {
+    mutationFn: async (body: { decision: 'accept' | 'reject'; proposalIds: string[]; useInProject: boolean; useCollection: boolean; reason?: string }): Promise<ReferenceProposalDecision[]> => {
       const { data } = await api.typed.POST('/api/v1/library/proposals/decisions', { body });
       return data!.items;
     },

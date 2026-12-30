@@ -2,7 +2,7 @@ import { defaultKeymap, history, historyKeymap } from '@codemirror/commands';
 import { EditorState } from '@codemirror/state';
 import { EditorView, keymap, lineNumbers } from '@codemirror/view';
 import { CheckIcon, ChevronDownIcon, ChevronRightIcon, CopyIcon, PencilIcon, WrapTextIcon } from 'lucide-react';
-import { useEffect, useMemo, useRef, useState, type CSSProperties } from 'react';
+import { Fragment, useEffect, useId, useMemo, useRef, useState, type CSSProperties } from 'react';
 import { useTranslation } from 'react-i18next';
 import { IconButton } from '@/components/app/IconButton';
 import { RowContextMenu } from '@/components/app/menu/ActionMenu';
@@ -11,6 +11,7 @@ import { Button } from '@/components/ui/button';
 import { bibtexLanguage } from '@/features/editor/lib/bibtex-language';
 import { editorHighlighting, editorTheme } from '@/features/editor/lib/editor-theme';
 import { cn } from '@/lib/utils';
+import { applyFields, formFields, type FormField } from '../lib/bibtex-fields';
 import { entryFolds, hangOf, highlightBibtex, lineValue, type Token } from '../lib/bibtex-highlight';
 import { errorCode, LIBRARY_ERRORS, useLibraryErrorMessage } from '../use-library-error';
 import './bibtex-viewer.css';
@@ -126,56 +127,45 @@ function Line({ tokens, hang }: { tokens: readonly Token[]; hang: number }) {
   );
 }
 
-/** The editor's own CodeMirror, with its colours and history. ⌘S saves. */
+type EditMode = 'fields' | 'source';
+
+/** The entry as a form or as BibTeX: two views of one draft, saved together. */
 function BibtexEditor({ text, save, onClose }: { text: string; save: BibtexSave; onClose: () => void }) {
   const { t } = useTranslation();
   const errorMessage = useLibraryErrorMessage();
-  const host = useRef<HTMLDivElement>(null);
   /** The text the edit started from: a refresh of the list in the meantime does not touch the draft. */
   const [initial] = useState(text);
   const [draft, setDraft] = useState(text);
-  const dirty = draft !== initial;
+  const [mode, setMode] = useState<EditMode>(() => (formFields(text) ? 'fields' : 'source'));
+  /** A field with unpaired braces: the draft keeps its last valid text. */
+  const [broken, setBroken] = useState(false);
+  const canUseForm = useMemo(() => formFields(draft) !== null, [draft]);
+  const canSave = draft !== initial && draft.trim() !== '' && !broken && !save.pending;
   const submit = () => {
-    if (dirty && draft.trim() && !save.pending) save.run(draft, onClose);
+    if (canSave) save.run(draft, onClose);
   };
-  const latest = useRef({ submit, reset: save.reset });
-  useEffect(() => {
-    latest.current = { submit, reset: save.reset };
-  });
-  useEffect(() => {
-    const view = new EditorView({
-      parent: host.current!,
-      state: EditorState.create({
-        doc: initial,
-        extensions: [
-          history(),
-          keymap.of([{ key: 'Mod-s', preventDefault: true, run: () => (latest.current.submit(), true) }, ...defaultKeymap, ...historyKeymap]),
-          bibtexLanguage,
-          editorHighlighting,
-          editorTheme,
-          EditorView.lineWrapping,
-          lineNumbers(),
-          EditorView.contentAttributes.of({ 'aria-label': 'BibTeX', spellcheck: 'false' }),
-          EditorView.updateListener.of((update) => {
-            if (!update.docChanged) return;
-            latest.current.reset();
-            setDraft(update.state.doc.toString());
-          }),
-        ],
-      }),
-    });
-    view.focus();
-    return () => view.destroy();
-  }, [initial]);
+  const change = (next: string | null) => {
+    save.reset();
+    setBroken(next === null);
+    if (next !== null) setDraft(next);
+  };
 
   const { error } = save;
   const detail = error && typeof error === 'object' && errorCode(error) === LIBRARY_ERRORS.BIBTEX_INVALID && 'detail' in error ? String(error.detail) : null;
   return (
     <>
-      <div ref={host} className="bib-code py-2" />
-      {error != null ? (
+      <div role="radiogroup" aria-label={t('views.library.bibtex.editAs')} className="flex gap-1 border-b border-border px-2 py-1.5">
+        {(['fields', 'source'] as const).map((value) => (
+          <label key={value} className="relative cursor-pointer px-2 py-0.5 text-[12px] text-muted-foreground hover:text-foreground has-checked:bg-muted has-checked:font-medium has-checked:text-foreground has-disabled:cursor-default has-disabled:opacity-50 has-focus-visible:outline-2 has-focus-visible:outline-ring">
+            <input type="radio" name="bibtex-edit-as" value={value} checked={mode === value} disabled={broken || (value === 'fields' && !canUseForm)} onChange={() => setMode(value)} className="absolute inset-0 cursor-pointer opacity-0" />
+            {t(value === 'fields' ? 'views.library.bibtex.fields' : 'views.library.bibtex.source')}
+          </label>
+        ))}
+      </div>
+      {mode === 'fields' ? <FieldsForm text={draft} onChange={change} onSubmit={submit} /> : <SourceEditor text={draft} onChange={change} onSubmit={submit} />}
+      {error != null || broken ? (
         <p role="alert" className="border-t border-border px-3 py-2 text-[12px] text-pretty text-error">
-          {errorMessage(error)}
+          {broken ? t('views.library.bibtex.unbalanced') : errorMessage(error)}
           {detail && <span className="mt-0.5 block font-mono text-[11px] text-muted-foreground">{detail}</span>}
         </p>
       ) : (
@@ -192,12 +182,103 @@ function BibtexEditor({ text, save, onClose }: { text: string; save: BibtexSave;
         >
           {t('common.cancel')}
         </Button>
-        <Button size="sm" disabled={!dirty || !draft.trim() || save.pending} onClick={submit}>
+        <Button size="sm" disabled={!canSave} onClick={submit}>
           {t(save.pending ? 'views.library.bibtex.saving' : 'views.library.bibtex.save')}
         </Button>
       </div>
     </>
   );
+}
+
+interface DraftView {
+  text: string;
+  /** The new text, or null while it cannot be written. */
+  onChange: (text: string | null) => void;
+  onSubmit: () => void;
+}
+
+/** One input per field. Values are LaTeX; the ones with macros are only edited as BibTeX. */
+function FieldsForm({ text, onChange, onSubmit }: DraftView) {
+  const { t } = useTranslation();
+  const id = useId();
+  const [base] = useState(text);
+  const fields = useMemo(() => formFields(base) ?? [], [base]);
+  const [changes, setChanges] = useState<Record<string, string>>({});
+  const first = useRef<HTMLTextAreaElement>(null);
+  useEffect(() => first.current?.focus(), []);
+  const set = (field: FormField, value: string) => {
+    // Typed back to what it was: the text keeps its own delimiters.
+    const next = Object.fromEntries(Object.entries({ ...changes, [field.name]: value }).filter(([name, v]) => name !== field.name || v !== field.value));
+    setChanges(next);
+    onChange(applyFields(base, next));
+  };
+  return (
+    <form
+      className="grid grid-cols-[92px_minmax(0,1fr)] items-start gap-x-3 gap-y-1 p-3"
+      onSubmit={(e) => {
+        e.preventDefault();
+        onSubmit();
+      }}
+    >
+      {fields.map((field, i) => (
+        <Fragment key={field.name}>
+          <label htmlFor={`${id}-${field.name}`} className="pt-1.5 font-mono text-[12px] leading-4 break-words text-muted-foreground">
+            {field.name}
+          </label>
+          <textarea
+            ref={i === 0 ? first : undefined}
+            id={`${id}-${field.name}`}
+            rows={1}
+            value={changes[field.name] ?? field.value}
+            readOnly={field.locked}
+            title={field.locked ? t('views.library.bibtex.locked') : undefined}
+            spellCheck={false}
+            onChange={(e) => set(field, e.target.value.replace(/\n/g, ' '))}
+            onKeyDown={(e) => {
+              if (e.key !== 'Enter' || e.nativeEvent.isComposing) return;
+              e.preventDefault();
+              onSubmit();
+            }}
+            className="field-sizing-content min-h-7 w-full resize-none border border-input bg-background px-2 py-1 text-[13px] leading-[18px] outline-none read-only:border-transparent read-only:text-muted-foreground focus-visible:border-ring"
+          />
+        </Fragment>
+      ))}
+    </form>
+  );
+}
+
+/** The editor's own CodeMirror, with its colours and history. ⌘S saves. */
+function SourceEditor({ text, onChange, onSubmit }: DraftView) {
+  const host = useRef<HTMLDivElement>(null);
+  const [initial] = useState(text);
+  const latest = useRef({ onChange, onSubmit });
+  useEffect(() => {
+    latest.current = { onChange, onSubmit };
+  });
+  useEffect(() => {
+    const view = new EditorView({
+      parent: host.current!,
+      state: EditorState.create({
+        doc: initial,
+        extensions: [
+          history(),
+          keymap.of([{ key: 'Mod-s', preventDefault: true, run: () => (latest.current.onSubmit(), true) }, ...defaultKeymap, ...historyKeymap]),
+          bibtexLanguage,
+          editorHighlighting,
+          editorTheme,
+          EditorView.lineWrapping,
+          lineNumbers(),
+          EditorView.contentAttributes.of({ 'aria-label': 'BibTeX', spellcheck: 'false' }),
+          EditorView.updateListener.of((update) => {
+            if (update.docChanged) latest.current.onChange(update.state.doc.toString());
+          }),
+        ],
+      }),
+    });
+    view.focus();
+    return () => view.destroy();
+  }, [initial]);
+  return <div ref={host} className="bib-code py-2" />;
 }
 
 function useCopy() {

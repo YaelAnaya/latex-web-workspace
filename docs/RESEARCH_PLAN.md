@@ -8,12 +8,13 @@ Milestones of [RESEARCH.md](RESEARCH.md). They are numbered apart from those of
 | R0 Audit and design | done 2026-12-27 |
 | R1 Research with skills and `import.bib` | done (ADR-0012); the search in Chrome needs the owner's check |
 | R2 Inbox, sessions and MCP proposals | implemented and tested 2026-12-27; waits for the owner's review |
-| R3 Library organisation | not started |
-| R4 Academic PDFs | not started |
-| R5 Research intelligence | not started |
-| R6 Citation intelligence | not started |
+| R3 Library organisation | implemented and tested 2026-12-28 ([ADR-0016](adr/ADR-0016-library-organisation.md)); waits for the owner's review |
+| R4 Academic PDFs | implemented and tested 2026-12-29 ([ADR-0017](adr/ADR-0017-reader-annotations.md)); R4-00 and R4-01 replaced by the temporary copies of ADR-0014 |
+| R5 Research intelligence | implemented and tested 2026-12-29 ([ADR-0018](adr/ADR-0018-research-findings.md)); waits for the owner's review |
+| R6 Citation intelligence | implemented and tested 2026-12-29; waits for the owner's review |
 
-**Next step:** the manual test of the [guide](CLAUDE_RESEARCH_GUIDE.md), then R3-01.
+**Next step:** the manual test of the [guide](CLAUDE_RESEARCH_GUIDE.md). Not covered yet: saving a
+highlight of the reader as evidence.
 
 ## Backlog
 

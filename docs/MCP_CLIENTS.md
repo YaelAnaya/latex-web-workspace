@@ -34,12 +34,12 @@ latexws-mcp --project <id|name> [--allow-propose] [--allow-apply] [--allow-build
 
 | Capability | Flag | Tools |
 |---|---|---|
-| read (default) | none | `get_project`, `list_files`, `read_file`, `get_diagnostics`, `get_bibliography`, `search_library`, `get_reference`, `list_research_sessions`, `get_research_session`, `list_research_candidates`, `get_import_proposal`, `get_build`, `get_build_logs`, `get_pdf_metadata` |
+| read (default) | none | `get_project`, `list_files`, `read_file`, `get_diagnostics`, `get_bibliography`, `search_library`, `get_reference`, `list_collections`, `list_research_sessions`, `get_research_session`, `list_research_candidates`, `get_import_proposal`, `list_research_findings`, `get_build`, `get_build_logs`, `get_pdf_metadata` |
 | propose | `--allow-propose` | adds `propose_patch`, `get_proposal` |
 | apply | `--allow-apply` (needs `--allow-propose`) | adds `apply_patch` (approved proposals only) |
 | build | `--allow-build` | adds `start_build`, `cancel_build` (the project must also be trusted by a human) |
 | git read | `--allow-git-read` | adds `get_git_status` |
-| research | `--allow-research` | adds `create_research_session`, `record_search_query`, `update_research_session`, `complete_research_session` (a log: no reference or file changes) |
+| research | `--allow-research` | adds `create_research_session`, `record_search_query`, `update_research_session`, `complete_research_session` (a log: no reference or file changes) and `propose_paper_review`, `propose_evidence`, `propose_research_gap` (a human decides on each in the project's Research page) |
 | library proposals | `--allow-library-proposals` | adds `propose_reference_import` (a human accepts each reference in Library → Proposals) |
 
 There is **no approve, reject, trust, write, commit, fetch or exec tool**, whatever the flags.

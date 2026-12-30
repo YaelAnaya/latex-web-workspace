@@ -11,6 +11,7 @@
 - ``latexws_contracts.lsp``: ``WS …/lsp`` domain RPC + JSON Schema export (``lsp_json_schema``).
 - ``latexws_contracts.proposals``: patch proposals (propose/approve/apply), activity feed.
 - ``latexws_contracts.reference_proposals``: references an agent suggests and their review.
+- ``latexws_contracts.reading``: annotations of PDFs and research findings.
 - ``latexws_contracts.research_sessions``: research sessions and their queries.
 """
 

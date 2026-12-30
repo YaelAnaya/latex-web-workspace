@@ -13,6 +13,7 @@ import type { ReferenceRow } from '../lib/library-row';
 import { useLibraryErrorMessage } from '../use-library-error';
 import { BibtexViewer } from './BibtexViewer';
 import { ArticleFacts, ArticleHeading, Fact, Facts } from './Facts';
+import { ReferenceLabels } from './ReferenceLabels';
 import { ReferencePdf } from './ReferencePdf';
 
 /** A reference of the library: the article, its PDF, the projects that use it and its BibTeX. */
@@ -31,7 +32,8 @@ export function ReferenceDetail({ row }: { row: ReferenceRow }) {
           </time>
         </Fact>
       </Facts>
-      <section aria-label={t('views.library.pdf.section')} className="mt-3 grid grid-cols-[104px_minmax(0,1fr)] gap-x-3 border-t border-border pt-2 text-[13px]">
+      <ReferenceLabels reference={ref} />
+      <section aria-label={t('views.library.pdf.section')} className="mt-2 grid grid-cols-[104px_minmax(0,1fr)] gap-x-3 border-t border-border pt-2 text-[13px]">
         <h4 className="pt-1.5 leading-5 text-muted-foreground">{t('views.library.pdf.section')}</h4>
         <ReferencePdf reference={ref} />
       </section>

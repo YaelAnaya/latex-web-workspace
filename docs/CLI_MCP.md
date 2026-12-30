@@ -65,6 +65,9 @@ Launch: `latexws-mcp --project <id|name> [--allow-propose] [--allow-apply] [--al
 | `list_research_sessions`, `get_research_session` | session_id | default, what was searched for the project |
 | `list_research_candidates`, `get_import_proposal` | session_id?, status? / import_id | default, what was proposed and decided |
 | `create_research_session`, `record_search_query`, `update_research_session`, `complete_research_session` | idempotency_key (the first two) | `--allow-research`, a log |
+| `list_collections` | - | default, where the person files references |
+| `list_research_findings` | - | default, reviews, evidence and gaps with their decision |
+| `propose_paper_review`, `propose_evidence`, `propose_research_gap` | review / evidence / gap | `--allow-research`, pending until a person decides |
 | `propose_reference_import` | idempotency_key, items (≤ 25) | `--allow-library-proposals`, fills the inbox; the library does not change |
 
 Capability to tool mapping: default = read-only tools; `--allow-propose` adds `propose_patch`, `get_proposal`; `--allow-apply` adds `apply_patch`; `--allow-build` adds `start_build`, `cancel_build`; `--allow-git-read` adds `get_git_status`; `--allow-research` and `--allow-library-proposals` add the tools of [RESEARCH.md](RESEARCH.md) §5. There is no approve, reject, trust, write, commit or exec tool, ever; approval happens only in the web UI or with `latexws proposal approve`.

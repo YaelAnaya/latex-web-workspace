@@ -42,6 +42,7 @@ from latexws_contracts import files as files_dto
 from latexws_contracts import git as git_dto
 from latexws_contracts import library as library_dto
 from latexws_contracts import proposals as proposals_dto
+from latexws_contracts import reading as reading_dto
 from latexws_contracts import reference_proposals as refprop_dto
 from latexws_contracts import research as research_dto
 from latexws_contracts import research_sessions as sessions_dto
@@ -894,6 +895,10 @@ class LatexwsClient:
         resp = self._request("GET", f"/library/references/{_seg(reference_id)}")
         return self._model(library_dto.Reference, resp)
 
+    def list_collections(self) -> library_dto.CollectionList:
+        """The collections of the library (read-only here)."""
+        return self._model(library_dto.CollectionList, self._request("GET", "/library/collections"))
+
     def export_library(
         self, *, project_id: str | None = None, reference_ids: list[str] | None = None
     ) -> str:
@@ -980,6 +985,37 @@ class LatexwsClient:
     def get_reference_import(self, project_id: str, import_id: str) -> refprop_dto.ReferenceImport:
         path = f"/projects/{_seg(project_id)}/research/imports/{_seg(import_id)}"
         return self._model(refprop_dto.ReferenceImport, self._request("GET", path))
+
+    def list_research_findings(self, project_id: str) -> reading_dto.ResearchFindingList:
+        """Reviews, evidence and gaps of a project, with what was decided."""
+        resp = self._request("GET", f"/projects/{_seg(project_id)}/research/findings")
+        return self._model(reading_dto.ResearchFindingList, resp)
+
+    def propose_paper_review(
+        self, project_id: str, review: reading_dto.PaperReviewProposal
+    ) -> reading_dto.ResearchFinding:
+        return self._propose_finding(project_id, "reviews", review)
+
+    def propose_evidence(
+        self, project_id: str, evidence: reading_dto.EvidenceProposal
+    ) -> reading_dto.ResearchFinding:
+        return self._propose_finding(project_id, "evidence", evidence)
+
+    def propose_research_gap(
+        self, project_id: str, gap: reading_dto.ResearchGapProposal
+    ) -> reading_dto.ResearchFinding:
+        return self._propose_finding(project_id, "gaps", gap)
+
+    def _propose_finding(
+        self, project_id: str, what: str, body: BaseModel
+    ) -> reading_dto.ResearchFinding:
+        """The same content again returns the same finding; a person decides on it."""
+        resp = self._request(
+            "POST",
+            f"/projects/{_seg(project_id)}/research/findings/{what}",
+            json=body.model_dump(mode="json", by_alias=True),
+        )
+        return self._model(reading_dto.ResearchFinding, resp)
 
     def get_research_credentials(self) -> research_dto.ResearchCredentials:
         """The provider keys set in Settings (never log or return them)."""

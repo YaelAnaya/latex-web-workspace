@@ -248,6 +248,7 @@ def propose_reference_import(
                 full_text=i.full_text,
                 verification=i.verification_status,
                 retrieved_at=i.source.retrieved_at,
+                collection_id=i.collection_id,
             ),
         )
         for i in body.items

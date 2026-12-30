@@ -1,5 +1,5 @@
 import { useNavigate } from '@tanstack/react-router';
-import { ArchiveIcon, ArchiveRestoreIcon, CogIcon, FolderClosedIcon, FolderInputIcon, FolderMinusIcon, Trash2Icon, UndoIcon } from 'lucide-react';
+import { ArchiveIcon, ArchiveRestoreIcon, CogIcon, FolderClosedIcon, FolderInputIcon, FolderMinusIcon, TelescopeIcon, Trash2Icon, UndoIcon } from 'lucide-react';
 import { useTranslation } from 'react-i18next';
 import { withSeparators, type MenuEntry } from '@/components/app/menu/menu-entries';
 import { useMoveProjects, useSpaces } from '@/features/spaces/api';
@@ -28,6 +28,7 @@ export function useProjectMenu({ mode, spaceId, onDelete }: { mode: ProjectViewM
     return withSeparators([
       [
         { type: 'item', id: 'open', label: t('views.actions.open'), icon: FolderClosedIcon, onSelect: () => void navigate({ to: '/projects/$projectId', params: { projectId: project.id } }) },
+        { type: 'item', id: 'research', label: t('research.title'), icon: TelescopeIcon, onSelect: () => void navigate({ to: '/projects/$projectId/research', params: { projectId: project.id } }) },
         { type: 'item', id: 'settings', label: t('views.actions.settings'), icon: CogIcon, onSelect: () => void navigate({ to: '/projects/$projectId/settings', params: { projectId: project.id } }) },
       ],
       [

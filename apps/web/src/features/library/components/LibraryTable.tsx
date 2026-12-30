@@ -1,4 +1,5 @@
-import { DownloadIcon, FileTextIcon, FolderInputIcon, Trash2Icon } from 'lucide-react';
+import { Link } from '@tanstack/react-router';
+import { DownloadIcon, FileTextIcon, FolderInputIcon, StarIcon, Trash2Icon } from 'lucide-react';
 import { useMemo } from 'react';
 import { useTranslation } from 'react-i18next';
 import { DataTable, type DataColumn, type DataTableEmpty } from '@/components/app/DataTable';
@@ -12,9 +13,10 @@ import type { Reference } from '@/lib/api-contract';
 import { formatDateTime, formatNumber, formatRelativeTime } from '@/lib/format';
 import { cn } from '@/lib/utils';
 import type { LibraryRow, LibrarySortKey } from '../lib/library-row';
-import { referenceFileUrl } from '../lib/reference-file';
+import { TAG_DOT } from '../lib/organise';
 import { useEntryType } from '../use-entry-type';
 import { useExportReferences, useUseInProject } from '../use-reference-actions';
+import { OrganisePopover } from './OrganisePopover';
 import type { LibraryState } from './use-library-state';
 
 const STROKE = 1.5;
@@ -45,6 +47,7 @@ export function LibraryBulkActions({ selected, onDone, onDelete }: { selected: R
           )}
         </DropdownMenuContent>
       </DropdownMenu>
+      <OrganisePopover references={selected} className={toolbarButton} />
       <button type="button" onClick={() => exportRefs(selected)} className={toolbarButton}>
         <DownloadIcon aria-hidden strokeWidth={STROKE} className="size-4" />
         {t('views.library.actions.export')}
@@ -60,10 +63,10 @@ export function LibraryBulkActions({ selected, onDone, onDelete }: { selected: R
 const NONE = <span className="text-muted-foreground">—</span>;
 
 /** Same columns for references and proposals; a proposal has no PDF, and names the project it was found for. */
-function useColumns(proposals: boolean, filtered: { project: boolean; type: boolean; years: boolean }): DataColumn<LibraryRow>[] {
+function useColumns(proposals: boolean, tagged: boolean, filtered: { project: boolean; type: boolean; years: boolean; tags: boolean }): DataColumn<LibraryRow>[] {
   const { t, i18n } = useTranslation();
   const typeLabel = useEntryType();
-  const { project, type, years } = filtered;
+  const { project, type, years, tags } = filtered;
   return useMemo(() => {
     const c = (k: 'key' | 'type' | 'authors' | 'year' | 'title' | 'projects' | 'project' | 'added') => t(`views.library.columns.${k}`);
     const text = (value: string | null, className?: string) =>
@@ -76,7 +79,17 @@ function useColumns(proposals: boolean, filtered: { project: boolean; type: bool
       );
     const columns: DataColumn<LibraryRow>[] = [
       { id: 'key', header: c('key'), size: 168, minSize: 88, sortable: true, cell: (r) => text(r.citekey, 'font-mono text-[12px]') },
-      { id: 'title', header: c('title'), size: 220, fill: true, sortable: true, cell: (r) => text(r.title) },
+      { id: 'title', header: c('title'), size: 220, fill: true, sortable: true, cell: (r) =>
+          r.kind === 'reference' && r.reference.favorite ? (
+            <span className="flex min-w-0 items-center gap-1.5">
+              <StarIcon role="img" aria-label={t('views.library.organise.favorite')} strokeWidth={STROKE} className="size-3.5 shrink-0 fill-current text-warning" />
+              <span className="truncate" title={r.title ?? undefined}>
+                {r.title ?? '—'}
+              </span>
+            </span>
+          ) : (
+            text(r.title)
+          ) },
       { id: 'authors', header: c('authors'), size: 168, minSize: 88, sortable: true, yields: 4, cell: (r) => (r.authors ? <span title={r.authors}>{formatAuthors(r.authors)}</span> : NONE) },
       { id: 'year', header: c('year'), size: 72, minSize: 64, align: 'right', sortable: true, yields: 5, filtered: years, cell: (r) => text(r.year, 'tabular-nums') },
       { id: 'type', header: c('type'), size: 128, minSize: 80, sortable: true, yields: 1, filtered: type, cell: (r) => <span className="text-muted-foreground">{typeLabel(r.entryType)}</span> },
@@ -84,6 +97,28 @@ function useColumns(proposals: boolean, filtered: { project: boolean; type: bool
     if (proposals) {
       columns.push({ id: 'projects', header: c('project'), size: 152, minSize: 88, sortable: true, yields: 3, cell: (r) => text(r.projects[0]?.displayName ?? null) });
     } else {
+      if (tagged)
+        columns.push({
+          id: 'tags',
+          header: t('views.library.organise.tags'),
+          size: 136,
+          minSize: 72,
+          yields: 1.5,
+          filtered: tags,
+          cell: (r) =>
+            r.kind === 'reference' && r.reference.tags.length > 0 ? (
+              <span title={r.reference.tags.map((tag) => tag.name).join(', ')}>
+                {r.reference.tags.map((tag) => (
+                  <span key={tag.id} className="mr-2.5 whitespace-nowrap">
+                    <span aria-hidden className={cn('mr-1.5 inline-block size-2 rounded-full', TAG_DOT[tag.color])} />
+                    {tag.name}
+                  </span>
+                ))}
+              </span>
+            ) : (
+              NONE
+            ),
+        });
       columns.push(
         {
           id: 'pdf',
@@ -93,16 +128,15 @@ function useColumns(proposals: boolean, filtered: { project: boolean; type: bool
           yields: 3,
           cell: (r) =>
             r.kind === 'reference' && r.reference.file ? (
-              <a
-                href={referenceFileUrl(r.id)}
-                target="_blank"
-                rel="noreferrer"
+              <Link
+                to="/library/$referenceId/read"
+                params={{ referenceId: r.id }}
                 aria-label={t('views.library.pdf.openOf', { key: r.citekey })}
                 title={t('views.library.pdf.open')}
                 className="inline-flex p-1 align-middle text-foreground/80 hover:text-primary"
               >
                 <FileTextIcon aria-hidden strokeWidth={STROKE} className="size-4" />
-              </a>
+              </Link>
             ) : (
               NONE
             ),
@@ -141,13 +175,13 @@ function useColumns(proposals: boolean, filtered: { project: boolean; type: bool
       ),
     });
     return columns;
-  }, [t, i18n.language, typeLabel, proposals, project, type, years]);
+  }, [t, i18n.language, typeLabel, proposals, tagged, project, type, years, tags]);
 }
 
 export function LibraryTable({ state, menu, loading, empty }: { state: LibraryState; menu: (row: LibraryRow) => MenuEntry[]; loading: boolean; empty: DataTableEmpty }) {
   const { t } = useTranslation();
   const proposals = state.view === 'proposals';
-  const columns = useColumns(proposals, { project: state.filters.values.project.size > 0, type: state.filters.values.type.size > 0, years: state.filters.years !== null });
+  const columns = useColumns(proposals, state.tagged, { tags: state.filters.values.tag.size > 0, project: state.filters.values.project.size > 0, type: state.filters.values.type.size > 0, years: state.filters.years !== null });
   return (
     <DataTable<LibraryRow, LibrarySortKey>
       id={proposals ? 'proposals' : 'library'}

@@ -19,6 +19,7 @@ from typing import Any
 
 from latex_api.domain.errors import Conflict, DomainError, InvalidInput, NotFound, RateLimited
 from latex_api.domain.library import Reference, ReferenceData
+from latex_api.domain.organisation import OrganiseChanges
 from latex_api.domain.ports import Clock, UnitOfWork, UnitOfWorkFactory
 from latex_api.domain.reference_proposals import (
     DECISION_BATCH_MAX,
@@ -159,6 +160,7 @@ class ReferenceProposalService:
             # First, because the proposals name it.
             uow.reference_proposals.add_import(batch)
             index = LibraryIndex(uow.library.all())
+            collections = {None, *(c.id for c in uow.organisation.collections())}
             results: list[dict[str, Any]] = []
             for item in items:
                 origin = replace(
@@ -170,6 +172,8 @@ class ReferenceProposalService:
                 )
                 try:
                     data = self._parse(item)
+                    if item.candidate.collection_id not in collections:
+                        raise NotFound("Collection not found", code="COLLECTION_NOT_FOUND")
                 except DomainError as exc:
                     results.append({"outcome": ProposalOutcome.INVALID.value, "error": exc.detail})
                     continue
@@ -263,13 +267,21 @@ class ReferenceProposalService:
         resolution: AcceptResolution = AcceptResolution.CREATE,
         reference_id: str | None = None,
         use_in_project: bool = False,
+        use_collection: bool = False,
     ) -> ReferenceProposal:
         """Bring the reference to the library and close the proposal, atomically."""
         self._guard.require_human(ctx, action="library.proposal.accept")
         with self._uow(write=True) as uow:
             index = LibraryIndex(uow.library.all())
             affected = self._accept(
-                uow, ctx, index, proposal_id, resolution, reference_id, use_in_project
+                uow,
+                ctx,
+                index,
+                proposal_id,
+                resolution,
+                reference_id,
+                use_in_project,
+                use_collection,
             )
             uow.commit()
             decided = self._get(uow, proposal_id)
@@ -295,6 +307,7 @@ class ReferenceProposalService:
         accept: bool,
         reason: str | None = None,
         use_in_project: bool = False,
+        use_collection: bool = False,
     ) -> list[Decision]:
         """Decide several. One that needs its own review (already in the library, or decided
         elsewhere) is left as it is and says why; the rest are decided."""
@@ -321,6 +334,7 @@ class ReferenceProposalService:
                             AcceptResolution.CREATE,
                             None,
                             use_in_project,
+                            use_collection,
                             refuse_similar=True,
                         )
                     else:
@@ -443,6 +457,7 @@ class ReferenceProposalService:
         resolution: AcceptResolution,
         reference_id: str | None,
         use_in_project: bool,
+        use_collection: bool,
         *,
         refuse_similar: bool = False,
     ) -> list[str]:
@@ -484,6 +499,9 @@ class ReferenceProposalService:
             and self._library.apply_usage(uow, ctx, project_id, reference, used=True)
         ):
             affected.append(project_id)
+        if use_collection and proposal.candidate.collection_id is not None:
+            changes = OrganiseChanges(add_collections=(proposal.candidate.collection_id,))
+            uow.organisation.organise([reference.id], changes)
         uow.reference_proposals.decide(
             proposal_id, ReferenceProposalStatus.ACCEPTED, now, reference_id=reference.id
         )

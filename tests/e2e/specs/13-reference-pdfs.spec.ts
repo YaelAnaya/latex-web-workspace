@@ -38,12 +38,13 @@ test('dropped PDFs are recognised, saved, opened and removed', async ({ page }) 
   await expect(dialog).toBeHidden();
 
   const link = page.getByRole('link', { name: 'Open the PDF of pdfdoi2023' });
-  const href = (await link.getAttribute('href'))!;
+  // The link opens the reader (ADR-0017), which reads the file from the API.
+  const id = /^\/library\/([^/]+)\/read$/.exec((await link.getAttribute('href'))!)![1]!;
   // The page's own request, as Chrome sends it: same origin and with ranges.
   const got = await page.evaluate(async (url) => {
     const res = await fetch(url, { headers: { Range: 'bytes=0-4' } });
     return { status: res.status, text: await res.text() };
-  }, href);
+  }, `/api/v1/library/references/${id}/file`);
   expect(got).toEqual({ status: 206, text: '%PDF-' });
 
   await page.getByRole('cell', { name: 'pdfdoi2023', exact: true }).click();

@@ -64,6 +64,10 @@ interface FakeRef {
   year: string | null;
   doi: string | null;
   projects: string[];
+  collections?: string[];
+  tags?: string[];
+  favorite?: boolean;
+  readingState?: string;
   file?: { originalName: string; sizeBytes: number; addedAt: string; expiresAt: string } | null;
 }
 
@@ -88,9 +92,14 @@ function reference(id: string, citekey: string, over: Partial<FakeRef> = {}): Fa
   };
 }
 
+const LABELS = {
+  collections: [] as { id: string; name: string; parentId?: string; referenceCount: number }[],
+  tags: [] as { id: string; name: string; color: string; referenceCount: number }[],
+};
+
 const dto = (r: FakeRef) => {
-  const { projects, ...rest } = r;
-  return { ...rest, projectCount: projects.length, projects: projects.map((id) => ({ id, displayName: PROJECTS.find((x) => x.id === id)!.displayName })), createdAt: NOW, updatedAt: NOW };
+  const { projects, collections = [], tags = [], ...rest } = r;
+  return { favorite: false, readingState: 'unread', ...rest, collections: collections.map((id) => ({ id, name: LABELS.collections.find((c) => c.id === id)!.name })), tags: tags.map((id) => LABELS.tags.find((x) => x.id === id)!), projectCount: projects.length, projects: projects.map((id) => ({ id, displayName: PROJECTS.find((x) => x.id === id)!.displayName })), createdAt: NOW, updatedAt: NOW };
 };
 
 function renderLibrary(refs: FakeRef[], entry = '/library') {
@@ -138,6 +147,23 @@ function renderLibrary(refs: FakeRef[], entry = '/library') {
         const proposal = proposals.find((x) => x.id === decision[1])!;
         if (decision[2] === 'accept') store.set('r8', reference('r8', proposal.citekey as string));
         return json(Object.assign(proposal, { status: `${decision[2]}ed` }));
+      }
+      if (p === '/api/v1/library/collections' || p === '/api/v1/library/tags') {
+        const list = p.endsWith('tags') ? LABELS.tags : LABELS.collections;
+        if (req.method === 'GET') return json({ items: list });
+        const made = { id: `new-${list.length}`, referenceCount: 0, ...(body as { name: string; color: string }) };
+        list.push(made);
+        return json(made, 201);
+      }
+      if (p === '/api/v1/library/references/batch/organize') {
+        const { referenceIds, addCollectionIds = [], addTagIds = [], removeTagIds = [], ...marks } = body as { referenceIds: string[]; addCollectionIds?: string[]; addTagIds?: string[]; removeTagIds?: string[] };
+        for (const id of referenceIds) {
+          const ref = store.get(id)!;
+          Object.assign(ref, marks);
+          ref.collections = [...(ref.collections ?? []), ...addCollectionIds];
+          ref.tags = [...(ref.tags ?? []), ...addTagIds].filter((x) => !removeTagIds.includes(x));
+        }
+        return json({ items: referenceIds.map((id) => dto(store.get(id)!)) });
       }
       if (p === '/api/v1/library/references/batch/usage') {
         const { referenceIds, projectId } = body as { referenceIds: string[]; projectId: string };
@@ -216,6 +242,8 @@ const SAMPLE = () => [
 ];
 
 beforeEach(() => {
+  LABELS.collections.length = 0;
+  LABELS.tags.length = 0;
   localStorage.clear();
   useShellStore.setState({ sidebarCollapsed: false, sidebarSpaces: 5 });
   useCommandStore.setState({ open: false, newProjectOpen: false, creatingSpace: false });
@@ -268,6 +296,52 @@ describe('/library', () => {
     await user.type(screen.getByRole('searchbox'), 'nada');
     expect(within(t).getByText('Ninguna referencia coincide con «nada».')).toBeInTheDocument();
     expect(screen.getByText(/0 de 0 filas/)).toBeInTheDocument();
+  });
+
+  it('organises a selection: creates a tag, marks some and all, and keeps the filter in the address', async () => {
+    LABELS.collections.push({ id: 'c1', name: 'Métodos', referenceCount: 0 });
+    const { changes, router } = renderLibrary(SAMPLE());
+    const user = userEvent.setup();
+    const t = await table();
+    await user.click(within(rowOf(t, 'smith2020')).getByRole('checkbox'));
+    await user.click(within(rowOf(t, 'doe2019')).getByRole('checkbox'));
+    await user.click(screen.getByRole('button', { name: 'Organizar' }));
+    const panel = within(await screen.findByRole('dialog', { name: 'Organizar' }));
+    await user.click(panel.getByRole('checkbox', { name: 'Métodos' }));
+    await waitFor(() => expect(panel.getByRole('checkbox', { name: 'Métodos' })).toBeChecked());
+    await user.type(panel.getByRole('textbox'), 'TinyML');
+    await user.click(panel.getByRole('button', { name: 'Crear la etiqueta «TinyML»' }));
+    await waitFor(() => expect(panel.getByRole('checkbox', { name: 'TinyML' })).toBeChecked());
+    expect(changes().map((c) => c.body)).toEqual([
+      { referenceIds: ['r2', 'r1'], addCollectionIds: ['c1'] },
+      { name: 'TinyML', color: 'blue' },
+      { referenceIds: ['r2', 'r1'], addTagIds: ['new-0'] },
+    ]);
+    await user.keyboard('{Escape}');
+    await user.click(within(rowOf(t, 'doe2019')).getByRole('checkbox'));
+    await user.click(within(rowOf(t, 'knuth1984')).getByRole('checkbox'));
+    await user.click(screen.getByRole('button', { name: 'Organizar' }));
+    expect(await screen.findByRole('checkbox', { name: 'TinyML' })).toHaveAttribute('aria-checked', 'mixed');
+    await user.keyboard('{Escape}');
+    await user.keyboard('{Escape}');
+
+    const filters = await openFilters(user);
+    await user.click(filters.getByRole('checkbox', { name: /^TinyML/ }));
+    expect(keysOf(t)).toEqual(['doe2019', 'smith2020']);
+    await waitFor(() => expect(router.state.location.search).toEqual({ tag: ['new-0'] }));
+  });
+
+  it('opens on the view and filters of its address, and marks a favourite from the pane', async () => {
+    const { changes } = renderLibrary([...SAMPLE(), reference('r4', 'fav2021', { favorite: true })], '/library?view=favorites');
+    const t = await screen.findByRole('table', { name: 'Biblioteca' });
+    await waitFor(() => expect(keysOf(t)).toEqual(['fav2021']));
+    const user = userEvent.setup();
+    await user.click(within(t).getByText('fav2021'));
+    const pane = await screen.findByRole('complementary', { name: 'Detalle de la referencia' });
+    await user.selectOptions(within(pane).getByRole('combobox', { name: 'Estado de lectura' }), 'read');
+    await user.click(within(pane).getByRole('button', { name: 'Favorita', pressed: true }));
+    await waitFor(() => expect(within(t).queryByText('fav2021')).not.toBeInTheDocument());
+    expect(changes().map((c) => c.body)).toEqual([{ referenceIds: ['r4'], readingState: 'read' }, { referenceIds: ['r4'], favorite: false }]);
   });
 
   it('reviews the references an agent proposes: only accepting adds to the library', async () => {
@@ -327,8 +401,8 @@ describe('/library', () => {
     await user.type(await screen.findByRole('textbox', { name: 'Motivo del descarte' }), 'Fuera de alcance{Enter}');
     expect(await within(t).findByText(/No hay propuestas pendientes/)).toBeInTheDocument();
     expect(changes().map((c) => [c.path, c.body])).toEqual([
-      ['/api/v1/library/proposals/a/accept', { resolution: 'replace', referenceId: 'r1', useInProject: true }],
-      ['/api/v1/library/proposals/decisions', { decision: 'reject', proposalIds: ['b', 'c'], useInProject: true, reason: 'Fuera de alcance' }],
+      ['/api/v1/library/proposals/a/accept', { resolution: 'replace', referenceId: 'r1', useInProject: true, useCollection: false }],
+      ['/api/v1/library/proposals/decisions', { decision: 'reject', proposalIds: ['b', 'c'], useInProject: true, useCollection: true, reason: 'Fuera de alcance' }],
     ]);
   });
 
@@ -370,7 +444,7 @@ describe('/library', () => {
     const pane = await screen.findByRole('complementary', { name: 'Detalle de la propuesta' });
     expect(within(pane).getByText('Motivo: Fuera de alcance')).toBeInTheDocument();
     expect(within(pane).queryByRole('button', { name: 'Añadir a la biblioteca' })).not.toBeInTheDocument();
-    expect(within(pane).queryByRole('button', { name: 'Editar BibTeX' })).not.toBeInTheDocument();
+    expect(within(pane).queryByRole('button', { name: 'Corregir la referencia' })).not.toBeInTheDocument();
   });
 
   it('sorts by a header, walks the rows with the keyboard and hides columns', async () => {
@@ -429,7 +503,7 @@ describe('/library', () => {
       ['PUT', '/api/v1/library/references/r1/file'],
       ['PUT', '/api/v1/library/references/r2/file'],
     ]);
-    expect(await within(t).findByRole('link', { name: 'Abrir el PDF de smith2020' })).toHaveAttribute('href', '/api/v1/library/references/r1/file');
+    expect(await within(t).findByRole('link', { name: 'Abrir el PDF de smith2020' })).toHaveAttribute('href', '/library/r1/read');
     await setView(user, /Sin PDF/);
     expect(within(t).getAllByRole('row')).toHaveLength(2);
     expect(within(t).getByText('zzz1999')).toBeInTheDocument();
@@ -468,7 +542,8 @@ describe('/library', () => {
     expect(await within(inspector).findByRole('link', { name: 'tesis-doctoral' })).toHaveAttribute('href', '/projects/p1');
     const code = within(inspector).getByRole('region', { name: 'BibTeX' });
     expect(code).toHaveTextContent('author = {Ann Smith},');
-    await user.click(within(inspector).getByRole('button', { name: 'Editar BibTeX' }));
+    await user.click(within(inspector).getByRole('button', { name: 'Corregir la referencia' }));
+    await user.click(within(inspector).getByRole('radio', { name: 'BibTeX' }));
     const editor = EditorView.findFromDOM(await within(inspector).findByRole('textbox', { name: 'BibTeX' }))!;
     expect(editor.state.doc.toString()).toBe('@article{smith2020,\n  author = {Ann Smith},\n  title = {Title of smith2020},\n  year = {2020},\n}\n');
     expect(within(inspector).getByRole('button', { name: 'Guardar' })).toBeDisabled();
@@ -482,6 +557,24 @@ describe('/library', () => {
     expect(await within(inspector).findByRole('region', { name: 'BibTeX' })).toHaveTextContent('Nuevo título');
   });
 
+  it('corrects a field in a form, leaving the rest of the entry as it was', async () => {
+    const { writes } = renderLibrary(SAMPLE());
+    const user = userEvent.setup();
+    const t = await table();
+    await user.click(within(rowOf(t, 'smith2020')).getByText('Title of smith2020'));
+    const inspector = await screen.findByRole('complementary', { name: 'Detalle de la referencia' });
+    await user.click(within(inspector).getByRole('button', { name: 'Corregir la referencia' }));
+    const year = within(inspector).getByRole('textbox', { name: 'year' });
+    await user.clear(year);
+    await user.type(within(inspector).getByRole('textbox', { name: 'journal' }), '{{');
+    expect(within(inspector).getByRole('alert')).toHaveTextContent('llaves sin pareja');
+    expect(within(inspector).getByRole('button', { name: 'Guardar' })).toBeDisabled();
+    await user.clear(within(inspector).getByRole('textbox', { name: 'journal' }));
+    await user.type(year, '2021{Enter}');
+    const bibtex = '@article{smith2020,\n  author = {Ann Smith},\n  title = {Title of smith2020},\n  year = {2021},\n}\n';
+    await waitFor(() => expect(writes()).toContainEqual({ method: 'PUT', path: '/api/v1/library/references/r1', body: { bibtex } }));
+  });
+
   it('shows a Spanish message when the new key is taken, and keeps the draft', async () => {
     const { replies } = renderLibrary(SAMPLE());
     replies.put = () => problem(409, 'REFERENCE_CITEKEY_TAKEN', 'Citekey taken');
@@ -489,7 +582,8 @@ describe('/library', () => {
     const t = await table();
     await user.click(within(rowOf(t, 'doe2019')).getByText('Métodos numéricos'));
     const inspector = await screen.findByRole('complementary', { name: 'Detalle de la referencia' });
-    await user.click(within(inspector).getByRole('button', { name: 'Editar BibTeX' }));
+    await user.click(within(inspector).getByRole('button', { name: 'Corregir la referencia' }));
+    await user.click(within(inspector).getByRole('radio', { name: 'BibTeX' }));
     const editor = EditorView.findFromDOM(await within(inspector).findByRole('textbox', { name: 'BibTeX' }))!;
     act(() => editor.dispatch({ changes: { from: 0, to: editor.state.doc.length, insert: '@book{knuth1984, title={x}}' } }));
     await user.click(within(inspector).getByRole('button', { name: 'Guardar' }));
@@ -533,7 +627,7 @@ describe('import', () => {
     await table();
     await user.click(screen.getByRole('button', { name: 'Importar' }));
     const dialog = await screen.findByRole('dialog', { name: 'Importar referencias' });
-    expect(within(dialog).getByRole('textbox', { name: 'Enlace, DOI o BibTeX' })).toHaveFocus();
+    expect(within(dialog).getByRole('textbox', { name: 'Enlace, DOI, BibTeX, RIS o CSL-JSON' })).toHaveFocus();
     // Nothing to import yet: no list, no button.
     expect(within(dialog).queryByRole('button', { name: 'Importar' })).not.toBeInTheDocument();
 
@@ -590,7 +684,7 @@ describe('import', () => {
     await user.click(screen.getByRole('button', { name: 'Importar' }));
     const dialog = await screen.findByRole('dialog', { name: 'Importar referencias' });
     const file = new File(['﻿@misc{subido, title={Desde archivo}}\n\n@misc{roto, title = {x}\n'], 'refs.bib', { type: 'text/x-bibtex' });
-    await user.upload(within(dialog).getByLabelText('Subir un archivo .bib', { selector: 'input' }), file);
+    await user.upload(within(dialog).getByLabelText('Subir un archivo', { selector: 'input' }), file);
     const rows = await within(dialog).findByRole('list', { name: 'Referencias encontradas' });
     await waitFor(() =>
       expect(within(rows).getAllByRole('listitem').map((li) => li.textContent)).toEqual([expect.stringMatching(/^Nueva: Desde archivosubido/), expect.stringContaining('BibTeX mal formadoLínea 4: no se importa.')]),
@@ -610,7 +704,7 @@ describe('import from a link', () => {
     await table();
     await user.click(screen.getByRole('button', { name: 'Importar' }));
     const dialog = await screen.findByRole('dialog', { name: 'Importar referencias' });
-    return { user, dialog, field: within(dialog).getByRole('textbox', { name: 'Enlace, DOI o BibTeX' }) };
+    return { user, dialog, field: within(dialog).getByRole('textbox', { name: 'Enlace, DOI, BibTeX, RIS o CSL-JSON' }) };
   };
   const rowTexts = (dialog: HTMLElement) => within(within(dialog).getByRole('list', { name: 'Referencias encontradas' })).getAllByRole('listitem').map((li) => li.textContent);
 

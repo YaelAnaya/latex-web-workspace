@@ -50,6 +50,7 @@ import { COMPACT_BREAKPOINT, EditorLayout } from '@/features/editor-shell/compon
 import { EditorTopBar } from '@/features/editor-shell/components/EditorTopBar';
 import { useEditorShortcuts } from '@/features/editor-shell/use-editor-shortcuts';
 import type { Project } from '@/lib/api-contract';
+import { ResearchSection } from '@/features/research/components/ResearchSection';
 import { ACTIVITIES, useLayoutStore, type Activity } from '@/stores/layout-store';
 import { useSelectionStore } from '@/stores/selection-store';
 
@@ -242,7 +243,7 @@ function ProjectEditorScreen({ project }: { project: Project }) {
     ) : activity === ACTIVITIES.BIBLIOGRAPHY ? (
       <BibliographyPanel projectId={project.id} />
     ) : activity === ACTIVITIES.PROPOSALS ? (
-      <ProposalsPanel projectId={project.id} />
+      <ProposalsPanel projectId={project.id} research={<ResearchSection projectId={project.id} />} />
     ) : (
       <SourceControlPanel projectId={project.id} />
     );
