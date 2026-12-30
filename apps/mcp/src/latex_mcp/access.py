@@ -1,6 +1,6 @@
 """Lazy, thread-offloaded access to the API through the shared ``latexws_client``.
 
-The MCP process never touches the DB, the filesystem workspace or TeX: every operation is one
+The MCP process never touches the DB, the project files or TeX: every operation is one
 HTTP call. This class only adds (a) running the sync client off the event loop, (b) the
 per-process client identity (``X-Latexws-Client: mcp`` + a random client id + a label), and
 (c) one-time resolution of the project this process is bound to.

@@ -118,7 +118,7 @@ export function ProblemsPanel({ state, activePath, notify }: ProblemsPanelProps)
         {state.problems.length === 0 ? (
           <p className="flex items-center gap-2 px-3 py-2 text-[13px] text-muted-foreground">
             <CircleCheckIcon aria-hidden className="size-4 text-success" />
-            {t('workspace.panel.noProblems')}
+            {t('editor.panel.noProblems')}
           </p>
         ) : visible.length === 0 ? (
           <p className="px-3 py-2 text-[13px] text-muted-foreground">{t('build.problems.filteredOut')}</p>

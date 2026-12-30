@@ -760,13 +760,14 @@ def test_library_read_methods(rec: Recorder, make: Callable[..., LatexwsClient])
         "title": "TeX",
         "year": "1984",
         "projectCount": 1,
+        "projects": [{"id": PID, "displayName": "p"}],
+        "collections": [],
+        "tags": [],
         "createdAt": NOW,
         "updatedAt": NOW,
     }
     rec.on("GET", "/library/references", {"items": [ref], "total": 1, "nextCursor": None})
-    rec.on(
-        "GET", f"/library/references/{RID}", {**ref, "projects": [{"id": PID, "displayName": "p"}]}
-    )
+    rec.on("GET", f"/library/references/{RID}", ref)
     rec.on("GET", "/library/export", httpx.Response(200, text="@book{knuth1984,\n}\n"))
     rec.on(
         "GET",
@@ -795,10 +796,10 @@ def test_workspace_filters_batches_and_projects_root(
     rec: Recorder, make: Callable[..., LatexwsClient]
 ) -> None:
     WS = "44444444-4444-4444-8444-444444444444"
-    member = {**project_json(), "workspaceId": WS}
+    member = {**project_json(), "spaceId": WS}
     rec.on("GET", "/projects", {"items": [member], "nextCursor": None})
     rec.on("POST", "/projects", httpx.Response(201, json=member))
-    rec.on("POST", "/projects/batch/workspace", {"items": [member]})
+    rec.on("POST", "/projects/batch/space", {"items": [member]})
     rec.on("POST", "/projects/batch/lifecycle", {"items": [member]})
     rec.on(
         "GET",
@@ -807,17 +808,17 @@ def test_workspace_filters_batches_and_projects_root(
     )
     client = make()
 
-    page = client.list_projects(status="active", workspace="none")
-    assert page.items[0].workspace_id == WS
+    page = client.list_projects(status="active", space="none")
+    assert page.items[0].space_id == WS
     params = rec.calls("GET", "/projects")[0].url.params
-    assert params["status"] == "active" and params["workspace"] == "none"
+    assert params["status"] == "active" and params["space"] == "none"
 
-    assert client.create_project("paper", workspace_id=WS).workspace_id == WS
-    assert json.loads(rec.calls("POST", "/projects")[0].content)["workspaceId"] == WS
+    assert client.create_project("paper", space_id=WS).space_id == WS
+    assert json.loads(rec.calls("POST", "/projects")[0].content)["spaceId"] == WS
 
-    assert client.set_projects_workspace([PID], None)[0].id == PID
-    sent = json.loads(rec.calls("POST", "/projects/batch/workspace")[0].content)
-    assert sent == {"projectIds": [PID], "workspaceId": None}
+    assert client.set_projects_space([PID], None)[0].id == PID
+    sent = json.loads(rec.calls("POST", "/projects/batch/space")[0].content)
+    assert sent == {"projectIds": [PID], "spaceId": None}
 
     client.set_projects_lifecycle([PID], change="trash", value=True)
     sent = json.loads(rec.calls("POST", "/projects/batch/lifecycle")[0].content)

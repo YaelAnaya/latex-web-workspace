@@ -10,7 +10,7 @@ import { SectionShell } from './SectionShell';
 export function HistorySection({ projectId }: { projectId: string }) {
   const { t } = useTranslation();
   return (
-    <SectionShell title={t('workspace.git.history.title')} defaultOpen={false}>
+    <SectionShell title={t('editor.git.history.title')} defaultOpen={false}>
       <HistoryList projectId={projectId} />
     </SectionShell>
   );
@@ -19,13 +19,13 @@ export function HistorySection({ projectId }: { projectId: string }) {
 function HistoryList({ projectId }: { projectId: string }) {
   const { t, i18n } = useTranslation();
   const log = useGitLog(projectId, true);
-  if (log.isError && !log.data) return <InlineError title={t('workspace.git.history.loadError')} error={log.error} onRetry={() => void log.refetch()} retrying={log.isFetching} />;
+  if (log.isError && !log.data) return <InlineError title={t('editor.git.history.loadError')} error={log.error} onRetry={() => void log.refetch()} retrying={log.isFetching} />;
   if (!log.data) return <PanelSkeleton variant="lines" rows={3} label={t('common.loading')} />;
-  if (log.data.items.length === 0) return <EmptyState size="panel" illustration="history" title={t('workspace.git.history.empty')} />;
+  if (log.data.items.length === 0) return <EmptyState size="panel" illustration="history" title={t('editor.git.history.empty')} />;
   return (
     <>
-      {log.isError && <InlineError title={t('workspace.git.history.loadError')} error={log.error} onRetry={() => void log.refetch()} retrying={log.isFetching} />}
-      <ol aria-label={t('workspace.git.history.title')}>
+      {log.isError && <InlineError title={t('editor.git.history.loadError')} error={log.error} onRetry={() => void log.refetch()} retrying={log.isFetching} />}
+      <ol aria-label={t('editor.git.history.title')}>
         {log.data.items.map((commit) => (
           <li key={commit.hash} className="px-3 py-1.5" title={commit.authorEmail}>
             <p className="truncate text-[13px]" title={commit.subject}>
@@ -34,7 +34,7 @@ function HistoryList({ projectId }: { projectId: string }) {
             <p className="flex items-center gap-1.5 text-[12px] text-muted-foreground">
               <code className="font-mono">{commit.shortHash}</code>
               <span aria-hidden>·</span>
-              <span className="truncate">{t('workspace.git.history.by', { author: commit.authorName })}</span>
+              <span className="truncate">{t('editor.git.history.by', { author: commit.authorName })}</span>
               <span aria-hidden>·</span>
               <time dateTime={commit.authoredAt} title={formatDateTime(commit.authoredAt, i18n.language)} className="shrink-0">
                 {formatRelativeTime(commit.authoredAt, i18n.language)}

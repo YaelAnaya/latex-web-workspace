@@ -28,12 +28,12 @@ const LETTER_TONE: Record<string, string> = {
 export function ChangeSection({ group, actionsDisabled, onOpenDiff, onStage, onUnstage }: ChangeSectionProps) {
   const { t } = useTranslation();
   if (group.count === 0) return null;
-  const title = t(`workspace.git.section.${group.section}`);
+  const title = t(`editor.git.section.${group.section}`);
   const staged = group.section === GIT_SECTION.STAGED;
   const bulk =
     group.section === GIT_SECTION.CONFLICTED ? null : staged ? (
       <IconButton
-        label={t('workspace.git.unstageAll')}
+        label={t('editor.git.unstageAll')}
         size="icon-xs"
         disabled={actionsDisabled}
         onClick={() => onUnstage(group.rows.flatMap(unstagePathsFor))}
@@ -42,7 +42,7 @@ export function ChangeSection({ group, actionsDisabled, onOpenDiff, onStage, onU
       </IconButton>
     ) : (
       <IconButton
-        label={t('workspace.git.stageAll', { section: title })}
+        label={t('editor.git.stageAll', { section: title })}
         size="icon-xs"
         disabled={actionsDisabled}
         onClick={() => onStage(group.rows.map((r) => r.path))}
@@ -69,7 +69,7 @@ interface FileRowProps extends Omit<ChangeSectionProps, 'group'> {
 export function FileRow({ row, actionsDisabled, onOpenDiff, onStage, onUnstage }: FileRowProps) {
   const { t } = useTranslation();
   const letter = kindLetter(row.section, row.kind);
-  const kindLabel = row.section === GIT_SECTION.CONFLICTED ? t(`workspace.git.conflictKind.${row.kind}` as 'workspace.git.conflictKind.bothModified') : t(`workspace.git.kind.${row.kind}` as 'workspace.git.kind.modified');
+  const kindLabel = row.section === GIT_SECTION.CONFLICTED ? t(`editor.git.conflictKind.${row.kind}` as 'editor.git.conflictKind.bothModified') : t(`editor.git.kind.${row.kind}` as 'editor.git.kind.modified');
   const isStaged = row.section === GIT_SECTION.STAGED;
   return (
     <li className="group flex items-center pr-2 hover:bg-muted focus-within:bg-muted">
@@ -83,27 +83,27 @@ export function FileRow({ row, actionsDisabled, onOpenDiff, onStage, onUnstage }
           <span className="text-muted-foreground">{row.dir}</span>
           <span>{row.name}</span>
         </span>
-        {row.origPath && <span className="min-w-0 shrink truncate text-[12px] text-muted-foreground">{t('workspace.git.renamedFrom', { path: row.origPath })}</span>}
+        {row.origPath && <span className="min-w-0 shrink truncate text-[12px] text-muted-foreground">{t('editor.git.renamedFrom', { path: row.origPath })}</span>}
         {row.dirty && (
           <>
             <CircleDotIcon aria-hidden className="size-3 shrink-0 text-warning" />
-            <span className="sr-only">{t('workspace.git.unsaved')}</span>
+            <span className="sr-only">{t('editor.git.unsaved')}</span>
           </>
         )}
         <span aria-hidden className={cn('ml-auto w-4 shrink-0 text-center font-mono text-[12px] font-semibold', LETTER_TONE[letter] ?? 'text-muted-foreground')}>
           {letter}
         </span>
         <span className="sr-only">{kindLabel}</span>
-        {row.origPath && <span className="sr-only">{t('workspace.git.renamedFrom', { path: row.origPath })}</span>}
+        {row.origPath && <span className="sr-only">{t('editor.git.renamedFrom', { path: row.origPath })}</span>}
       </button>
       {row.section !== GIT_SECTION.CONFLICTED && (
         <span className="flex shrink-0 opacity-0 group-focus-within:opacity-100 group-hover:opacity-100">
           {isStaged ? (
-            <IconButton label={t('workspace.git.unstage', { path: row.path })} size="icon-xs" disabled={actionsDisabled} onClick={() => onUnstage(unstagePathsFor(row))}>
+            <IconButton label={t('editor.git.unstage', { path: row.path })} size="icon-xs" disabled={actionsDisabled} onClick={() => onUnstage(unstagePathsFor(row))}>
               <MinusIcon />
             </IconButton>
           ) : (
-            <IconButton label={t('workspace.git.stage', { path: row.path })} size="icon-xs" disabled={actionsDisabled} onClick={() => onStage([row.path])}>
+            <IconButton label={t('editor.git.stage', { path: row.path })} size="icon-xs" disabled={actionsDisabled} onClick={() => onStage([row.path])}>
               <PlusIcon />
             </IconButton>
           )}

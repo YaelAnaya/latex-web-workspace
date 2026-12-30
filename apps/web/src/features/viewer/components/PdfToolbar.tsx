@@ -73,10 +73,10 @@ export function PdfToolbar(props: PdfToolbarProps) {
     <div
       className="flex h-10 shrink-0 items-center gap-1 overflow-hidden border-b border-border bg-surface px-2 text-[13px] whitespace-nowrap"
       role="toolbar"
-      aria-label={t('workspace.pdf.title')}
+      aria-label={t('editor.pdf.title')}
     >
       <IconButton
-        label={t('workspace.pdf.thumbnails')}
+        label={t('editor.pdf.thumbnails')}
         aria-pressed={props.thumbnailsOpen}
         onClick={props.onToggleThumbnails}
         className={cn(BTN, 'size-7 shrink-0 aria-pressed:bg-muted aria-pressed:text-foreground')}
@@ -87,7 +87,7 @@ export function PdfToolbar(props: PdfToolbarProps) {
       {divider}
 
       <IconButton
-        label={t('workspace.pdf.prevPage')}
+        label={t('editor.pdf.prevPage')}
         disabled={!hasDoc || pageIndex <= 0}
         onClick={() => props.onGoToPage(pageIndex)}
         className={cn(BTN, 'size-7 shrink-0')}
@@ -95,7 +95,7 @@ export function PdfToolbar(props: PdfToolbarProps) {
         <ChevronLeftIcon {...ICON} />
       </IconButton>
       <label className="flex shrink-0 items-center gap-1 tabular-nums">
-        <span className="sr-only">{t('workspace.pdf.pageInput')}</span>
+        <span className="sr-only">{t('editor.pdf.pageInput')}</span>
         <input
           inputMode="numeric"
           disabled={!hasDoc}
@@ -111,7 +111,7 @@ export function PdfToolbar(props: PdfToolbarProps) {
         <span className="text-[12px] whitespace-nowrap text-muted-foreground">/ {hasDoc ? numPages : '–'}</span>
       </label>
       <IconButton
-        label={t('workspace.pdf.nextPage')}
+        label={t('editor.pdf.nextPage')}
         disabled={!hasDoc || pageIndex >= numPages - 1}
         onClick={() => props.onGoToPage(pageIndex + 2)}
         className={cn(BTN, 'size-7 shrink-0')}
@@ -123,10 +123,10 @@ export function PdfToolbar(props: PdfToolbarProps) {
 
       {props.activity}
       {stale && (
-        <Badge variant="outline" className="shrink-0 gap-1 border-warning text-warning" title={t('workspace.pdf.staleDescription')}>
+        <Badge variant="outline" className="shrink-0 gap-1 border-warning text-warning" title={t('editor.pdf.staleDescription')}>
           <ClockAlertIcon {...ICON} />
-          {t('workspace.pdf.stale')}
-          <span className="sr-only">: {t('workspace.pdf.staleDescription')}</span>
+          {t('editor.pdf.stale')}
+          <span className="sr-only">: {t('editor.pdf.staleDescription')}</span>
         </Badge>
       )}
       {stale && props.onBuild && (
@@ -137,7 +137,7 @@ export function PdfToolbar(props: PdfToolbarProps) {
       {props.loading && (
         <span role="status" className="flex shrink-0 items-center gap-1 text-[12px] text-muted-foreground">
           <Spinner aria-hidden className="size-3" />
-          <span className="sr-only">{t('workspace.pdf.loading')}</span>
+          <span className="sr-only">{t('editor.pdf.loading')}</span>
         </span>
       )}
 
@@ -152,7 +152,7 @@ export function PdfToolbar(props: PdfToolbarProps) {
         >
           <label className="flex h-7 w-52 min-w-0 shrink items-center gap-1.5 border border-border bg-background px-2 animate-in fade-in-0 slide-in-from-right-1 duration-150 focus-within:border-foreground/50 has-aria-invalid:border-error">
             <SearchIcon {...ICON} className="size-4 shrink-0 text-muted-foreground" />
-            <span className="sr-only">{t('workspace.pdf.search')}</span>
+            <span className="sr-only">{t('editor.pdf.search')}</span>
             <input
               type="search"
               autoFocus
@@ -165,24 +165,24 @@ export function PdfToolbar(props: PdfToolbarProps) {
                   closeSearch();
                 }
               }}
-              placeholder={t('workspace.pdf.search')}
+              placeholder={t('editor.pdf.search')}
               aria-invalid={searchMiss || undefined}
               aria-describedby={searchMiss ? 'pdf-search-miss' : undefined}
               className="min-w-0 flex-1 appearance-none bg-transparent text-[12px] outline-none [&::-webkit-search-cancel-button]:hidden"
             />
             {searchMiss && (
               <span id="pdf-search-miss" role="status" className="shrink-0 text-[11px] text-error">
-                {t('workspace.pdf.noMatches')}
+                {t('editor.pdf.noMatches')}
               </span>
             )}
           </label>
-          <IconButton label={t('workspace.pdf.searchClose')} type="button" onClick={closeSearch} className={cn(BTN, 'size-7 shrink-0')}>
+          <IconButton label={t('editor.pdf.searchClose')} type="button" onClick={closeSearch} className={cn(BTN, 'size-7 shrink-0')}>
             <XIcon {...ICON} />
           </IconButton>
         </form>
       ) : (
         <IconButton
-          label={t('workspace.pdf.search')}
+          label={t('editor.pdf.search')}
           shortcut={PDF_SHORTCUT_LABELS.search()}
           disabled={!hasDoc}
           onClick={() => props.onSearchOpenChange(true)}
@@ -198,18 +198,18 @@ export function PdfToolbar(props: PdfToolbarProps) {
         </IconButton>
       )}
       {props.onInverseSync && (
-        <IconButton label={t('workspace.pdf.inverseSync')} onClick={props.onInverseSync} className={cn(BTN, 'size-7 shrink-0')}>
+        <IconButton label={t('editor.pdf.inverseSync')} onClick={props.onInverseSync} className={cn(BTN, 'size-7 shrink-0')}>
           <CrosshairIcon {...ICON} />
         </IconButton>
       )}
       {downloadUrl ? (
-        <IconButton label={t('workspace.pdf.download')} asChild className={cn(BTN, 'size-7 shrink-0')}>
+        <IconButton label={t('editor.pdf.download')} asChild className={cn(BTN, 'size-7 shrink-0')}>
           <a href={downloadUrl} download>
             <DownloadIcon {...ICON} />
           </a>
         </IconButton>
       ) : (
-        <IconButton label={t('workspace.pdf.download')} disabled className={cn(BTN, 'size-7 shrink-0')}>
+        <IconButton label={t('editor.pdf.download')} disabled className={cn(BTN, 'size-7 shrink-0')}>
           <DownloadIcon {...ICON} />
         </IconButton>
       )}

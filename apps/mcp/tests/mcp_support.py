@@ -45,7 +45,7 @@ class LiveApi:
     base_url: str
     port: int
     settings: ApiSettings
-    workspace: Path
+    projects_root: Path
     server: uvicorn.Server
     thread: threading.Thread
 
@@ -95,7 +95,7 @@ class AutoWorker:
 
 
 def copy_fixture(live_api: LiveApi, name: str, dest: str | None = None) -> Path:
-    target = live_api.workspace / (dest or name)
+    target = live_api.projects_root / (dest or name)
     shutil.copytree(FIXTURES / name, target)
     return target
 
@@ -107,12 +107,26 @@ READ_TOOLS = {
     "get_diagnostics",
     "get_bibliography",
     "search_library",
+    "get_reference",
+    "list_collections",
+    "list_research_sessions",
+    "get_research_session",
+    "list_research_candidates",
+    "get_import_proposal",
+    "list_research_findings",
     "get_build",
     "get_build_logs",
     "get_pdf_metadata",
 }
 #: every capability flag (as ``connect`` keyword arguments)
-FULL: dict[str, bool] = {"propose": True, "apply": True, "build": True, "git_read": True}
+FULL: dict[str, bool] = {
+    "propose": True,
+    "apply": True,
+    "build": True,
+    "git_read": True,
+    "research": True,
+    "library_proposals": True,
+}
 
 
 @asynccontextmanager
@@ -124,6 +138,8 @@ async def connect(
     apply: bool = False,
     build: bool = False,
     git_read: bool = False,
+    research: bool = False,
+    library_proposals: bool = False,
     label: str = "latexws-mcp",
     mode: str = "legacy",
     client_ids: list[str] | None = None,
@@ -142,6 +158,8 @@ async def connect(
         allow_apply=apply,
         allow_build=build,
         allow_git_read=git_read,
+        allow_research=research,
+        allow_library_proposals=library_proposals,
     )
     server = build_server(settings)
     if client_ids is not None:
@@ -161,7 +179,7 @@ def envelope(result: CallToolResult) -> dict[str, Any]:
     return result.structured_content
 
 
-async def call(client: Client, name: str, **arguments: Any) -> dict[str, Any]:
+async def call(client: Client, name: str, /, **arguments: Any) -> dict[str, Any]:
     result = await client.call_tool(name, arguments)
     env = envelope(result)
     assert result.is_error == (env["status"] == "error"), env

@@ -7,7 +7,7 @@ import { insertSnippet } from '@/features/editor/lib/insert-snippet';
 import { offsetsToRange } from '@/features/editor/lib/positions';
 import { citationOptions, formatCitation, styleFromSources, type CiteCommand, type CitationOptions } from './lib/citation';
 import { planLibraryLoad, type LoadPlan } from '@/features/library/lib/load-plan';
-import { planEntryInsertion } from './lib/new-entry';
+import type { Deletion } from './lib/move';
 import { parseBibtex, type Span } from './lib/parser';
 
 export const ACTION_FAILURE = {
@@ -22,11 +22,11 @@ export type ActionFailure = (typeof ACTION_FAILURE)[keyof typeof ACTION_FAILURE]
 
 /** i18n key of each failure, for the panel's status line. */
 export const FAILURE_MESSAGE_KEY = {
-  [ACTION_FAILURE.NO_TEX]: 'workspace.bibliography.status.no-tex',
-  [ACTION_FAILURE.READ_ONLY]: 'workspace.bibliography.status.read-only',
-  [ACTION_FAILURE.STALE]: 'workspace.bibliography.status.stale',
-  [ACTION_FAILURE.OPEN_FAILED]: 'workspace.bibliography.status.open-failed',
-  [ACTION_FAILURE.NO_PLACE]: 'workspace.bibliography.status.no-place',
+  [ACTION_FAILURE.NO_TEX]: 'editor.bibliography.status.no-tex',
+  [ACTION_FAILURE.READ_ONLY]: 'editor.bibliography.status.read-only',
+  [ACTION_FAILURE.STALE]: 'editor.bibliography.status.stale',
+  [ACTION_FAILURE.OPEN_FAILED]: 'editor.bibliography.status.open-failed',
+  [ACTION_FAILURE.NO_PLACE]: 'editor.bibliography.status.no-place',
 } as const satisfies Record<ActionFailure, string>;
 
 export type ActionResult<T = void> = { ok: true; value: T } | { ok: false; reason: ActionFailure };
@@ -40,8 +40,15 @@ export interface BibliographyActions {
   /** Commands for the loaded packages (natbib/biblatex), best first. */
   citeOptions: () => CitationOptions;
   insertCitation: (key: string, command: CiteCommand) => ActionResult<string>;
-  /** Appends `entryText` at the end of `path`'s buffer (opened first if needed) in one transaction. */
-  appendEntry: (path: string, entryText: string) => Promise<ActionResult>;
+  /** The editor refuses edits (recovery, lost session). */
+  isReadOnly: () => boolean;
+  /** The text of `path` as the editor has it (open buffer, else the saved file); `null` when it cannot be read. */
+  readFile: (path: string) => Promise<string | null>;
+  /**
+   * Deletes `ranges` from `path`'s buffer (opened first if needed) in ONE undoable transaction;
+   * the buffer stays unsaved. Refused as stale unless the buffer still reads `expected`.
+   */
+  removeRanges: (path: string, expected: string, ranges: readonly Deletion[]) => Promise<ActionResult>;
   /** Reveals a range of `path` in the editor (opened first if needed). */
   openRange: (path: string, span: Span) => Promise<ActionResult>;
   /** The BibTeX text of the entry `key` of `path` (open buffer, else the saved file); `null` when it is gone. */
@@ -66,6 +73,16 @@ export function useBibliographyActions(projectId: string): BibliographyActions {
       return false;
     }
     return session.getActivePath() === path && session.getActiveView() !== null;
+  };
+
+  const readFile = async (path: string): Promise<string | null> => {
+    const open = session.getText(path);
+    if (open !== null) return open;
+    try {
+      return (await queryClient.fetchQuery({ ...documentQueryOptions(projectId, path), gcTime: 0 })).text.replace(/^\uFEFF/, '');
+    } catch {
+      return null;
+    }
   };
 
   const activeIsLatex = (): boolean => {
@@ -93,20 +110,20 @@ export function useBibliographyActions(projectId: string): BibliographyActions {
       const result = insertSnippet(view, { from: at, to: at, text });
       return result.ok ? ok(text) : fail(ACTION_FAILURE.STALE);
     },
-    appendEntry: async (path, entryText) => {
+    isReadOnly: () => session.isReadOnly(),
+    readFile,
+    removeRanges: async (path, expected, ranges) => {
       if (session.isReadOnly()) return fail(ACTION_FAILURE.READ_ONLY);
       if (!(await ensureActive(path))) return fail(ACTION_FAILURE.OPEN_FAILED);
       const view = session.getActiveView();
-      if (!view || session.getActivePath() !== path) return fail(ACTION_FAILURE.STALE);
-      const doc = view.state.doc;
-      const plan = planEntryInsertion({ length: doc.length, tail: doc.sliceString(Math.max(0, doc.length - 2)) }, entryText);
+      if (!view || session.getActivePath() !== path || view.state.doc.toString() !== expected) return fail(ACTION_FAILURE.STALE);
+      if (ranges.length === 0) return ok(undefined);
       view.dispatch({
-        changes: { from: plan.from, insert: plan.insert },
-        selection: EditorSelection.cursor(plan.entryEnd),
+        changes: ranges.map(({ from, to }) => ({ from, to })),
+        selection: EditorSelection.cursor(Math.min(ranges[0]!.from, view.state.doc.length)),
         scrollIntoView: true,
-        userEvent: 'input.insert',
+        userEvent: 'delete',
       });
-      view.focus();
       return ok(undefined);
     },
     openRange: async (path, span) => {
@@ -118,20 +135,14 @@ export function useBibliographyActions(projectId: string): BibliographyActions {
       const to = Math.min(Math.max(span.end, from), length);
       const range = offsetsToRange(state.doc, from, to);
       if (!(await revealLocation({ path, range }))) {
-        // No workspace reveal handler installed: select the range ourselves.
+        // No editor reveal handler installed: select the range ourselves.
         session.setSelection(path, range.start, range.end, { scroll: 'center', focus: true });
       }
       return ok(undefined);
     },
     entryText: async (path, key, near = 0) => {
-      let text = session.getText(path);
-      if (text === null) {
-        try {
-          text = (await queryClient.fetchQuery({ ...documentQueryOptions(projectId, path), gcTime: 0 })).text.replace(/^\uFEFF/, '');
-        } catch {
-          return null;
-        }
-      }
+      const text = await readFile(path);
+      if (text === null) return null;
       // Re-parse instead of trusting a range from the index: the file may have moved on since.
       const matches = parseBibtex(text).entries.filter((e) => e.key.toLowerCase() === key.toLowerCase());
       const entry = matches.sort((a, b) => Math.abs(a.range.start - near) - Math.abs(b.range.start - near))[0];

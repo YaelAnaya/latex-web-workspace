@@ -1,4 +1,4 @@
-"""Path safety for everything under the workspace root (TRD §3).
+"""Path safety for everything under the projects root (TRD §3).
 
 Reusable by later milestones (files, documents, snapshots). Rules:
 
@@ -13,7 +13,7 @@ Reusable by later milestones (files, documents, snapshots). Rules:
   directory descriptor with ``O_NOFOLLOW`` (``openat``-style traversal), so a symlink swapped
   in after validation cannot redirect the walk outside the root (TOCTOU). As defense in depth
   the resulting path is also checked with ``realpath`` containment.
-* The workspace root itself is configured by the administrator and resolved with ``realpath``
+* The projects root itself is configured by the administrator and resolved with ``realpath``
   once per operation; it is never created implicitly here.
 
 Errors are domain errors with stable codes (``PATH_*``) and messages that never include the
@@ -152,11 +152,11 @@ class SafeRoot:
             st = os.stat(real)
         except FileNotFoundError as exc:
             raise ServiceUnavailable(
-                "Workspace directory is not available", code="WORKSPACE_UNAVAILABLE"
+                "Projects root is not available", code="PROJECTS_ROOT_UNAVAILABLE"
             ) from exc
         if not stat.S_ISDIR(st.st_mode):
             raise ServiceUnavailable(
-                "Workspace directory is not a directory", code="WORKSPACE_UNAVAILABLE"
+                "Projects root is not a directory", code="PROJECTS_ROOT_UNAVAILABLE"
             )
         return real
 
@@ -205,7 +205,7 @@ class SafeRoot:
             # Defense in depth: realpath of the traversed path must stay inside the root.
             candidate = os.path.realpath(os.path.join(real_root, *parts))
             if not is_contained(real_root, candidate):
-                raise _reject("PATH_ESCAPE", "Path escapes the workspace")
+                raise _reject("PATH_ESCAPE", "Path escapes the projects root")
             yield fd
         finally:
             os.close(fd)
@@ -224,7 +224,7 @@ class SafeRoot:
             if stat.S_ISLNK(st.st_mode):
                 raise _reject("PATH_SYMLINK", "Symbolic links are not allowed")
         if not is_contained(real_root, os.path.realpath(current)):
-            raise _reject("PATH_ESCAPE", "Path escapes the workspace")
+            raise _reject("PATH_ESCAPE", "Path escapes the projects root")
         return current
 
     def lstat_child(self, dir_fd: int, name: str) -> os.stat_result | None:

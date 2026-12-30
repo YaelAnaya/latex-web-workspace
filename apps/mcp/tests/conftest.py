@@ -26,13 +26,13 @@ from mcp_support import AutoWorker, LiveApi, copy_fixture
 
 @pytest.fixture
 def live_api(tmp_path: Path) -> Iterator[LiveApi]:
-    workspace = tmp_path / "workspace"
-    workspace.mkdir()
+    projects_root = tmp_path / "workspace"
+    projects_root.mkdir()
     sock = socket.socket()
     sock.bind(("127.0.0.1", 0))
     port = sock.getsockname()[1]
     settings = ApiSettings(
-        projects_root=workspace,
+        projects_root=projects_root,
         state_dir=tmp_path / "state",
         artifacts_dir=tmp_path / "artifacts",
         requests_dir=tmp_path / "requests",
@@ -55,7 +55,7 @@ def live_api(tmp_path: Path) -> Iterator[LiveApi]:
         assert time.monotonic() < deadline, "API did not start"
         time.sleep(0.02)
     try:
-        yield LiveApi(f"http://127.0.0.1:{port}", port, settings, workspace, server, thread)
+        yield LiveApi(f"http://127.0.0.1:{port}", port, settings, projects_root, server, thread)
     finally:
         server.should_exit = True
         thread.join(15)

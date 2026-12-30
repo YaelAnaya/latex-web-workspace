@@ -1,8 +1,8 @@
 import { useNavigate } from '@tanstack/react-router';
-import { ArchiveIcon, ArchiveRestoreIcon, CogIcon, FolderClosedIcon, FolderInputIcon, FolderMinusIcon, Trash2Icon, UndoIcon } from 'lucide-react';
+import { ArchiveIcon, ArchiveRestoreIcon, CogIcon, FolderClosedIcon, FolderInputIcon, FolderMinusIcon, TelescopeIcon, Trash2Icon, UndoIcon } from 'lucide-react';
 import { useTranslation } from 'react-i18next';
 import { withSeparators, type MenuEntry } from '@/components/app/menu/menu-entries';
-import { useMoveProjects, useWorkspaces } from '@/features/workspaces/api';
+import { useMoveProjects, useSpaces } from '@/features/spaces/api';
 import type { Project } from '@/lib/api-contract';
 import { useProjectLifecycle } from './api';
 import type { ProjectViewMode } from './components/use-project-table';
@@ -11,12 +11,12 @@ import type { ProjectViewMode } from './components/use-project-table';
  * Actions of one project row, shared by its ••• menu and its right-click menu (and the sidebar's
  * recent projects), so every place offers the same thing.
  */
-export function useProjectMenu({ mode, workspaceId, onDelete }: { mode: ProjectViewMode; workspaceId?: string; onDelete?: (p: Project[]) => void }) {
+export function useProjectMenu({ mode, spaceId, onDelete }: { mode: ProjectViewMode; spaceId?: string; onDelete?: (p: Project[]) => void }) {
   const { t } = useTranslation();
   const navigate = useNavigate();
   const lifecycle = useProjectLifecycle();
   const move = useMoveProjects();
-  const workspaces = useWorkspaces().data ?? [];
+  const spaces = useSpaces().data ?? [];
   return (project: Project): MenuEntry[] => {
     const ids = [project.id];
     if (mode === 'trashed') {
@@ -28,31 +28,32 @@ export function useProjectMenu({ mode, workspaceId, onDelete }: { mode: ProjectV
     return withSeparators([
       [
         { type: 'item', id: 'open', label: t('views.actions.open'), icon: FolderClosedIcon, onSelect: () => void navigate({ to: '/projects/$projectId', params: { projectId: project.id } }) },
+        { type: 'item', id: 'research', label: t('research.title'), icon: TelescopeIcon, onSelect: () => void navigate({ to: '/projects/$projectId/research', params: { projectId: project.id } }) },
         { type: 'item', id: 'settings', label: t('views.actions.settings'), icon: CogIcon, onSelect: () => void navigate({ to: '/projects/$projectId/settings', params: { projectId: project.id } }) },
       ],
       [
         {
-          // One workspace per project (ADR-0007): a single choice, "No workspace" included.
+          // One space per project (ADR-0007): a single choice, "No space" included.
           type: 'sub',
-          id: 'workspace',
-          label: t('views.actions.moveToWorkspace'),
+          id: 'space',
+          label: t('views.actions.moveToSpace'),
           icon: FolderInputIcon,
-          empty: t('shell.noWorkspaces'),
-          entries: workspaces.length
+          empty: t('shell.noSpaces'),
+          entries: spaces.length
             ? [
-                { type: 'item' as const, id: 'none', label: t('views.tabs.unfiled'), checked: !project.workspaceId, onSelect: () => project.workspaceId && move.mutate({ projectIds: ids, workspaceId: null }) },
-                ...workspaces.map((w) => ({
+                { type: 'item' as const, id: 'none', label: t('views.tabs.unfiled'), checked: !project.spaceId, onSelect: () => project.spaceId && move.mutate({ projectIds: ids, spaceId: null }) },
+                ...spaces.map((w) => ({
                   type: 'item' as const,
                   id: w.id,
                   label: w.name,
-                  checked: project.workspaceId === w.id,
-                  onSelect: () => project.workspaceId !== w.id && move.mutate({ projectIds: ids, workspaceId: w.id }),
+                  checked: project.spaceId === w.id,
+                  onSelect: () => project.spaceId !== w.id && move.mutate({ projectIds: ids, spaceId: w.id }),
                 })),
               ]
             : [],
         },
-        ...(mode === 'workspace' && workspaceId
-          ? [{ type: 'item' as const, id: 'remove', label: t('views.actions.removeFromWorkspace'), icon: FolderMinusIcon, onSelect: () => move.mutate({ projectIds: ids, workspaceId: null }) }]
+        ...(mode === 'space' && spaceId
+          ? [{ type: 'item' as const, id: 'remove', label: t('views.actions.removeFromSpace'), icon: FolderMinusIcon, onSelect: () => move.mutate({ projectIds: ids, spaceId: null }) }]
           : []),
       ],
       [

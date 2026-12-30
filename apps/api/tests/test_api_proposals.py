@@ -30,13 +30,13 @@ def settings(settings):
 
 
 @pytest.fixture
-def thesis(client, workspace: Path) -> dict:
-    return register_thesis(client, workspace)
+def thesis(client, projects_root: Path) -> dict:
+    return register_thesis(client, projects_root)
 
 
 @pytest.fixture
-def root(workspace: Path, thesis) -> Path:
-    return workspace / "thesis"
+def root(projects_root: Path, thesis) -> Path:
+    return projects_root / "thesis"
 
 
 @pytest.fixture
@@ -430,9 +430,9 @@ def test_apply_by_a_different_client_forbidden(client, thesis, doc, mcp, human):
     assert apply_(client, pid, prop, mcp).status_code == 200
 
 
-def test_proposal_ids_are_project_scoped(client, thesis, doc, workspace, mcp):
+def test_proposal_ids_are_project_scoped(client, thesis, doc, projects_root, mcp):
     pid = thesis["id"]
-    other = register_thesis(client, workspace, name="other")
+    other = register_thesis(client, projects_root, name="other")
     mine = propose(client, pid, mcp)
     r = client.get(purl(other["id"], f"proposals/{mine.json()['id']}"), headers=CLI)
     assert_problem(r, 404, "PROPOSAL_NOT_FOUND")
@@ -524,13 +524,13 @@ def test_expired_proposals(client, thesis, doc, mcp, human) -> None:
     assert len(listed.json()["items"]) == 2
 
 
-def test_background_sweep_expires_without_any_access(settings, workspace, human, mcp) -> None:
+def test_background_sweep_expires_without_any_access(settings, projects_root, human, mcp) -> None:
     """A 1.5 s TTL and a 0.1 s sweep: nobody reads the proposals, yet they expire, lose their
     diff text, publish ``proposal.changed`` and leave a system audit row."""
     fast = settings.model_copy(update={"proposal_ttl_seconds": 1.5, "proposal_sweep_seconds": 0.1})
     with TestClient(create_app(fast)) as client:
-        thesis = register_thesis(client, workspace)
-        (workspace / "thesis" / "doc.tex").write_bytes(BASE.encode())
+        thesis = register_thesis(client, projects_root)
+        (projects_root / "thesis" / "doc.tex").write_bytes(BASE.encode())
         pid = thesis["id"]
         pending = propose(client, pid, mcp, key="p").json()
         waiting = approved(client, pid, mcp, human, key="a")

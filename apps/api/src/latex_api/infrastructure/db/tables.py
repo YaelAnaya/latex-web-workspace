@@ -34,10 +34,10 @@ project_settings = Table(
     Column("timeout_seconds", Integer, nullable=False),
 )
 
-# --- workspaces and project lifecycle (0003, single membership since 0004) ------------
+# --- spaces and project lifecycle (0003, single membership since 0004) ------------
 
-workspace = Table(
-    "workspace",
+space = Table(
+    "space",
     metadata,
     Column("id", Text, primary_key=True),
     Column("name", Text, nullable=False),
@@ -45,11 +45,11 @@ workspace = Table(
     Column("updated_at", Text, nullable=False),
 )
 
-# A project is in at most one workspace: ``project_id`` is UNIQUE (idx_workspace_project_project).
-workspace_project = Table(
-    "workspace_project",
+# A project is in at most one space: ``project_id`` is UNIQUE (idx_space_project_project).
+space_project = Table(
+    "space_project",
     metadata,
-    Column("workspace_id", Text, primary_key=True),
+    Column("space_id", Text, primary_key=True),
     Column("project_id", Text, primary_key=True),
     Column("added_at", Text, nullable=False),
 )
@@ -95,6 +95,209 @@ project_library_file = Table(
     Column("path", Text, nullable=False),
     Column("generated_hash", Text),
     Column("generated_at", Text),
+)
+
+# --- temporary PDFs of references (0009) ----------------------------------------------------
+
+reference_file = Table(
+    "reference_file",
+    metadata,
+    Column("reference_id", Text, primary_key=True),
+    Column("original_name", Text, nullable=False),
+    Column("size_bytes", Integer, nullable=False),
+    Column("added_at", Text, nullable=False),
+    Column("expires_at", Text, nullable=False),
+)
+
+# --- organisation of the library (0010) -------------------------------------------------------
+
+collection = Table(
+    "collection",
+    metadata,
+    Column("id", Text, primary_key=True),
+    Column("parent_id", Text),
+    Column("name", Text, nullable=False),
+    Column("name_folded", Text, nullable=False),  # UNIQUE under the same parent
+    Column("created_at", Text, nullable=False),
+    Column("updated_at", Text, nullable=False),
+)
+
+reference_collection = Table(
+    "reference_collection",
+    metadata,
+    Column("reference_id", Text, primary_key=True),
+    Column("collection_id", Text, primary_key=True),
+)
+
+tag = Table(
+    "tag",
+    metadata,
+    Column("id", Text, primary_key=True),
+    Column("name", Text, nullable=False),
+    Column("name_folded", Text, nullable=False),  # UNIQUE
+    Column("color", Text, nullable=False),
+    Column("created_at", Text, nullable=False),
+    Column("updated_at", Text, nullable=False),
+)
+
+reference_tag = Table(
+    "reference_tag",
+    metadata,
+    Column("reference_id", Text, primary_key=True),
+    Column("tag_id", Text, primary_key=True),
+)
+
+reference_mark = Table(
+    "reference_mark",
+    metadata,
+    Column("reference_id", Text, primary_key=True),
+    Column("favorite", Integer, nullable=False),
+    Column("reading_state", Text, nullable=False),
+)
+
+proposal_collection = Table(
+    "proposal_collection",
+    metadata,
+    Column("proposal_id", Text, primary_key=True),
+    Column("collection_id", Text, nullable=False),
+)
+
+# --- annotations and findings (0011) ---------------------------------------------------------
+
+reference_annotation = Table(
+    "reference_annotation",
+    metadata,
+    Column("id", Text, primary_key=True),
+    Column("reference_id", Text, nullable=False),
+    Column("page", Integer, nullable=False),
+    Column("quote", Text, nullable=False),
+    Column("prefix", Text, nullable=False),
+    Column("suffix", Text, nullable=False),
+    Column("comment", Text, nullable=False),
+    Column("color", Text, nullable=False),
+    Column("created_at", Text, nullable=False),
+    Column("updated_at", Text, nullable=False),
+)
+
+research_finding = Table(
+    "research_finding",
+    metadata,
+    Column("id", Text, primary_key=True),
+    Column("project_id", Text, nullable=False),
+    Column("reference_id", Text),
+    Column("kind", Text, nullable=False),
+    Column("dimension", Text, nullable=False),
+    Column("statement", Text, nullable=False),
+    Column("quote", Text, nullable=False),
+    Column("locator", Text, nullable=False),
+    Column("coverage", Text),
+    Column("sections", Text, nullable=False),
+    Column("counter_search", Text, nullable=False),
+    Column("status", Text, nullable=False),
+    Column("client_label", Text),
+    Column("content_hash", Text, nullable=False),
+    Column("created_at", Text, nullable=False),
+    Column("decided_at", Text),
+)
+
+gap_evidence = Table(
+    "gap_evidence",
+    metadata,
+    Column("gap_id", Text, primary_key=True),
+    Column("evidence_id", Text, primary_key=True),
+)
+
+# --- reference proposals (0007) ----------------------------------------------------------
+
+reference_proposal = Table(
+    "reference_proposal",
+    metadata,
+    Column("id", Text, primary_key=True),
+    Column("identity", Text, nullable=False),
+    Column("bibtex", Text, nullable=False),
+    Column("citekey", Text, nullable=False),
+    Column("entry_type", Text, nullable=False),
+    Column("fields", Text, nullable=False),  # JSON [[name, rawValue], …]
+    Column("doi", Text),
+    Column("title", Text),
+    Column("author", Text),
+    Column("year", Text),
+    Column("sources", Text, nullable=False),  # JSON [name, …]
+    Column("source_url", Text),
+    Column("note", Text),
+    Column("client_key", Text, nullable=False),
+    Column("client_label", Text),
+    Column("status", Text, nullable=False),
+    Column("created_at", Text, nullable=False),
+    Column("decided_at", Text),
+    Column("reference_id", Text),
+    Column("project_id", Text),
+    Column("session_id", Text),
+    Column("query_id", Text),
+    Column("import_id", Text),
+    Column("classification", Text),
+    Column("analysis_level", Text),
+    Column("summary", Text),
+    Column("keywords", Text),  # JSON [word, …]
+    Column("full_text", Text),
+    Column("verification", Text),
+    Column("retrieved_at", Text),
+    Column("original_bibtex", Text),
+    Column("decision_reason", Text),
+)
+
+research_session = Table(
+    "research_session",
+    metadata,
+    Column("id", Text, primary_key=True),
+    Column("project_id", Text, nullable=False),
+    Column("name", Text, nullable=False),
+    Column("objective", Text, nullable=False),
+    Column("status", Text, nullable=False),
+    Column("databases", Text, nullable=False),  # JSON [name, …]
+    Column("year_from", Integer),
+    Column("year_to", Integer),
+    Column("inclusion_criteria", Text, nullable=False),
+    Column("exclusion_criteria", Text, nullable=False),
+    Column("notes", Text, nullable=False),
+    Column("client_label", Text),
+    Column("idempotency_key", Text, nullable=False),
+    Column("request_hash", Text, nullable=False),
+    Column("revision", Integer, nullable=False),
+    Column("created_at", Text, nullable=False),
+    Column("updated_at", Text, nullable=False),
+    Column("finished_at", Text),
+)
+
+research_query = Table(
+    "research_query",
+    metadata,
+    Column("id", Text, primary_key=True),
+    Column("session_id", Text, nullable=False),
+    Column("database", Text, nullable=False),
+    Column("query", Text, nullable=False),
+    Column("filters", Text, nullable=False),
+    Column("platform_total", Integer),
+    Column("examined", Integer, nullable=False),
+    Column("note", Text, nullable=False),
+    Column("idempotency_key", Text, nullable=False),
+    Column("request_hash", Text, nullable=False),
+    Column("executed_at", Text, nullable=False),
+)
+
+reference_import = Table(
+    "reference_import",
+    metadata,
+    Column("id", Text, primary_key=True),
+    Column("project_id", Text, nullable=False),
+    Column("session_id", Text),
+    Column("query_id", Text),
+    Column("idempotency_key", Text, nullable=False),
+    Column("request_hash", Text, nullable=False),
+    Column("results", Text, nullable=False),  # JSON, one object per item
+    Column("duplicates", Integer, nullable=False),
+    Column("client_label", Text),
+    Column("created_at", Text, nullable=False),
 )
 
 app_setting = Table(

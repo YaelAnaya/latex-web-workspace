@@ -20,9 +20,9 @@ from latex_api.domain.library import (
     BATCH_MAX,
     IMPORT_MAX_BYTES,
     IMPORT_MAX_ENTRIES,
-    ProjectRef,
     Reference,
     ReferenceData,
+    ReferenceFileStore,
     fold,
 )
 from latex_api.domain.ports import Clock, EventPublisher, UnitOfWork, UnitOfWorkFactory
@@ -48,12 +48,6 @@ class ReferencePage:
     items: list[Reference]
     total: int
     next_cursor: str | None
-
-
-@dataclass(frozen=True, slots=True)
-class ReferenceDetail:
-    reference: Reference
-    projects: list[ProjectRef]
 
 
 @dataclass(frozen=True, slots=True)
@@ -149,6 +143,7 @@ class LibraryService:
         guard: Guard,
         events: EventPublisher,
         files: LibraryFileService,
+        pdfs: ReferenceFileStore,
         parse: Parse,
         serialize: Serialize,
     ) -> None:
@@ -157,6 +152,7 @@ class LibraryService:
         self._guard = guard
         self._events = events
         self._files = files
+        self._pdfs = pdfs
         self._parse = parse
         self._serialize = serialize
 
@@ -187,11 +183,9 @@ class LibraryService:
         next_cursor = _encode_cursor(page[-1].data.folded) if has_more and page else None
         return ReferencePage(page, total, next_cursor)
 
-    def get(self, ctx: CallContext, reference_id: str) -> ReferenceDetail:
+    def get(self, ctx: CallContext, reference_id: str) -> Reference:
         with self._uow() as uow:
-            ref = self._load(uow, reference_id)
-            projects = list(uow.library.project_refs(reference_id))
-        return ReferenceDetail(ref, projects)
+            return self._load(uow, reference_id)
 
     def export(
         self,
@@ -251,11 +245,11 @@ class LibraryService:
             )
             uow.commit()
             reference = self._load(uow, reference_id)
-        self._regenerate(ctx, affected)
+        self.regenerate(ctx, affected)
         return reference
 
     def delete(self, ctx: CallContext, reference_id: str) -> None:
-        """Delete the reference and its usages; affected projects are regenerated."""
+        """Delete the reference, its usages and its PDF; affected projects are regenerated."""
         self._guard.require_human(ctx, action="library.reference.delete")
         with self._uow(write=True) as uow:
             current = self._load(uow, reference_id)
@@ -272,7 +266,8 @@ class LibraryService:
                 },
             )
             uow.commit()
-        self._regenerate(ctx, affected)
+        self._pdfs.delete(reference_id)
+        self.regenerate(ctx, affected)
 
     # -- import --------------------------------------------------------------------------------
 
@@ -321,7 +316,7 @@ class LibraryService:
                 metadata={"created": created, "replaced": replaced, "skipped": skipped},
             )
             uow.commit()
-        self._regenerate(ctx, affected)
+        self.regenerate(ctx, affected)
         return ImportResult(created, replaced, skipped)
 
     # -- usage -----------------------------------------------------------------------------------
@@ -335,11 +330,11 @@ class LibraryService:
         with self._uow(write=True) as uow:
             load_project(uow, project_id)
             ref = self._load(uow, reference_id)
-            changed = self._apply_usage(uow, ctx, project_id, ref, used=used)
+            changed = self.apply_usage(uow, ctx, project_id, ref, used=used)
             uow.commit()
             reference = self._load(uow, reference_id)
         if changed:
-            self._regenerate(ctx, [project_id])
+            self.regenerate(ctx, [project_id])
         return reference
 
     def set_usage_batch(
@@ -364,16 +359,17 @@ class LibraryService:
                 raise NotFound("Reference not found", code="REFERENCE_NOT_FOUND")
             for reference_id in ids:
                 ref = found[reference_id]
-                changed |= self._apply_usage(uow, ctx, project_id, ref, used=used)
+                changed |= self.apply_usage(uow, ctx, project_id, ref, used=used)
             uow.commit()
             fresh = {r.id: r for r in uow.library.get_many(ids)}
         if changed:
-            self._regenerate(ctx, [project_id])
+            self.regenerate(ctx, [project_id])
         return [fresh[i] for i in ids]
 
-    def _apply_usage(
+    def apply_usage(
         self, uow: UnitOfWork, ctx: CallContext, project_id: str, ref: Reference, *, used: bool
     ) -> bool:
+        """Inside the caller's transaction; ``True`` when ``pliego.bib`` has to be regenerated."""
         if used:
             changed = uow.library.add_usage(project_id, ref.id, self._clock.now())
         else:
@@ -388,9 +384,14 @@ class LibraryService:
             )
         return changed
 
+    def parse_entry(self, bibtex: str) -> ReferenceData:
+        """Exactly one valid entry (422 otherwise), as ``create`` would read it."""
+        return self._single(bibtex)
+
     # -- helpers -------------------------------------------------------------------------------
 
-    def _regenerate(self, ctx: CallContext, project_ids: Sequence[str]) -> None:
+    def regenerate(self, ctx: CallContext, project_ids: Sequence[str]) -> None:
+        """Write ``pliego.bib`` of these projects and announce it; call it after the commit."""
         self._files.sync(ctx, project_ids)
         for project_id in dict.fromkeys(project_ids):
             self._events.publish(project_id, "project.changed", {"change": "library"})

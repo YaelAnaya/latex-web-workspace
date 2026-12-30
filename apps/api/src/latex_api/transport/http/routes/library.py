@@ -5,7 +5,8 @@ from __future__ import annotations
 import uuid
 from typing import Annotated
 
-from fastapi import APIRouter, Path, Query, Request, Response, status
+from fastapi import APIRouter, File, Path, Query, Request, Response, UploadFile, status
+from fastapi.responses import FileResponse
 from latexws_contracts import library as dto
 
 from latex_api.application.library_bibtex import BibtexWarning
@@ -16,6 +17,7 @@ from latex_api.domain.library import Reference
 
 from ..deps import Ctx, get_container
 from ..problems import problem_responses
+from .files import content_disposition
 
 router = APIRouter(tags=["library"])
 
@@ -38,7 +40,20 @@ def reference_dto(r: Reference) -> dto.Reference:
         author=d.author,
         title=d.title,
         year=d.year,
-        project_count=r.project_count,
+        project_count=len(r.projects),
+        projects=[dto.ProjectSummary(id=p.id, display_name=p.display_name) for p in r.projects],
+        file=None
+        if r.file is None
+        else dto.ReferenceFile(
+            original_name=r.file.original_name,
+            size_bytes=r.file.size_bytes,
+            added_at=r.file.added_at,
+            expires_at=r.file.expires_at,
+        ),
+        collections=[dto.CollectionSummary(id=c.id, name=c.name) for c in r.collections],
+        tags=[dto.TagSummary(id=t.id, name=t.name, color=t.color) for t in r.tags],
+        favorite=r.favorite,
+        reading_state=r.reading_state,
         created_at=r.created_at,
         updated_at=r.updated_at,
     )
@@ -84,7 +99,7 @@ def file_status_dto(s: LibraryFileStatus) -> dto.LibraryFileStatus:
     )
 
 
-def _uuid(value: str, field: str) -> str:
+def parse_uuid(value: str, field: str) -> str:
     try:
         return str(uuid.UUID(value))
     except ValueError as exc:
@@ -148,8 +163,8 @@ def set_references_usage(
     project's ``pliego.bib``."""
     items = get_container(request).library.set_usage_batch(
         ctx,
-        [_uuid(i, "referenceIds") for i in body.reference_ids],
-        _uuid(body.project_id, "projectId"),
+        [parse_uuid(i, "referenceIds") for i in body.reference_ids],
+        parse_uuid(body.project_id, "projectId"),
         used=body.used,
     )
     return dto.ReferenceBatchResult(items=[reference_dto(r) for r in items])
@@ -158,17 +173,11 @@ def set_references_usage(
 @router.get(
     "/library/references/{referenceId}",
     operation_id="getReference",
-    response_model=dto.ReferenceDetail,
+    response_model=dto.Reference,
     responses=problem_responses(404),
 )
-def get_reference(reference_id: ReferenceId, request: Request, ctx: Ctx) -> dto.ReferenceDetail:
-    detail = get_container(request).library.get(ctx, str(reference_id))
-    return dto.ReferenceDetail(
-        **reference_dto(detail.reference).model_dump(),
-        projects=[
-            dto.ProjectSummary(id=p.id, display_name=p.display_name) for p in detail.projects
-        ],
-    )
+def get_reference(reference_id: ReferenceId, request: Request, ctx: Ctx) -> dto.Reference:
+    return reference_dto(get_container(request).library.get(ctx, str(reference_id)))
 
 
 @router.put(
@@ -194,8 +203,84 @@ def replace_reference(
     responses=problem_responses(403, 404),
 )
 def delete_reference(reference_id: ReferenceId, request: Request, ctx: Ctx) -> Response:
-    """Delete the reference and its usages; the projects that used it are regenerated."""
+    """Delete the reference, its usages and its PDF; the projects that used it are regenerated."""
     get_container(request).library.delete(ctx, str(reference_id))
+    return Response(status_code=status.HTTP_204_NO_CONTENT)
+
+
+# --- temporary PDFs (ADR-0014) ---------------------------------------------------------------
+
+
+@router.put(
+    "/library/references/{referenceId}/file",
+    operation_id="saveReferenceFile",
+    response_model=dto.Reference,
+    responses=problem_responses(403, 404, 413, 422),
+)
+def save_reference_file(
+    reference_id: ReferenceId,
+    request: Request,
+    ctx: Ctx,
+    file: Annotated[UploadFile, File(description="The PDF")],
+) -> dto.Reference:
+    """Attach a PDF (multipart), replacing the one it had. It is a temporary copy: it is deleted
+    30 days after it was last opened."""
+    view = get_container(request).reference_files.save(
+        ctx, str(reference_id), name=file.filename, source=file.file
+    )
+    return reference_dto(view)
+
+
+@router.get(
+    "/library/references/{referenceId}/file",
+    operation_id="getReferenceFile",
+    response_class=Response,
+    responses={
+        200: {
+            "description": "The PDF, inline; supports byte ranges",
+            "content": {"application/pdf": {"schema": {"type": "string", "format": "binary"}}},
+        },
+        **problem_responses(404),
+    },
+)
+def get_reference_file(reference_id: ReferenceId, request: Request, ctx: Ctx) -> Response:
+    """Opening the PDF postpones its expiry. 404 ``REFERENCE_FILE_NOT_FOUND`` without one."""
+    pdf = get_container(request).reference_files.open(ctx, str(reference_id))
+    return FileResponse(
+        pdf.path,
+        media_type="application/pdf",
+        headers={
+            "Cache-Control": "private, no-cache",
+            "Content-Disposition": content_disposition(True, pdf.filename),
+            "Content-Security-Policy": "default-src 'none'",
+            "X-Content-Type-Options": "nosniff",
+        },
+    )
+
+
+@router.delete(
+    "/library/references/{referenceId}/file",
+    operation_id="deleteReferenceFile",
+    status_code=status.HTTP_204_NO_CONTENT,
+    response_class=Response,
+    responses=problem_responses(403, 404),
+)
+def delete_reference_file(reference_id: ReferenceId, request: Request, ctx: Ctx) -> Response:
+    """Delete the PDF and keep the reference (idempotent)."""
+    get_container(request).reference_files.remove(ctx, str(reference_id))
+    return Response(status_code=status.HTTP_204_NO_CONTENT)
+
+
+@router.delete(
+    "/library/files",
+    operation_id="deleteReferenceFiles",
+    status_code=status.HTTP_204_NO_CONTENT,
+    response_class=Response,
+    responses=problem_responses(403),
+)
+def delete_reference_files(request: Request, ctx: Ctx) -> Response:
+    """Delete every temporary PDF of the library; the references stay."""
+    get_container(request).reference_files.remove_all(ctx)
     return Response(status_code=status.HTTP_204_NO_CONTENT)
 
 
@@ -255,7 +340,9 @@ def export_library(
     ] = None,
 ) -> Response:
     """BibTeX of the library (or a subset), sorted by citekey."""
-    reference_ids = [_uuid(i.strip(), "ids") for i in ids.split(",") if i.strip()] if ids else None
+    reference_ids = (
+        [parse_uuid(i.strip(), "ids") for i in ids.split(",") if i.strip()] if ids else None
+    )
     text = get_container(request).library.export(
         ctx,
         project_id=str(project_id) if project_id else None,

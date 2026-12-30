@@ -7,12 +7,17 @@ from dataclasses import dataclass
 from datetime import datetime
 from typing import Any, Protocol, Self
 
+from .annotations import AnnotationRepository
 from .builds import BuildRepository
 from .editor import DraftRepository, LeaseRepository, SessionRepository
+from .findings import FindingRepository
 from .library import LibraryRepository
+from .organisation import OrganisationRepository
 from .projects import Project, ProjectSettings, ProjectStatus
 from .proposals import ActivityRepository, ProposalRepository
-from .workspaces import Workspace
+from .reference_proposals import ReferenceProposalRepository
+from .research_sessions import ResearchSessionRepository
+from .spaces import Space
 
 
 class Clock(Protocol):
@@ -27,7 +32,7 @@ class ProjectRepository(Protocol):
         limit: int,
         after: tuple[datetime, str] | None,
         status: ProjectStatus = ProjectStatus.ALL,
-        workspace_id: str | None = None,
+        space_id: str | None = None,
         unassigned: bool = False,
     ) -> Sequence[Project]: ...
     def get_many(self, project_ids: Sequence[str]) -> Sequence[Project]: ...
@@ -41,20 +46,20 @@ class ProjectRepository(Protocol):
     ) -> None: ...
 
 
-class WorkspaceRepository(Protocol):
-    def list(self) -> Sequence[Workspace]: ...
-    def get(self, workspace_id: str) -> Workspace | None: ...
-    def find_by_name(self, name: str) -> Workspace | None: ...
-    def add(self, workspace: Workspace) -> None: ...
-    def rename(self, workspace_id: str, name: str, at: datetime) -> None: ...
-    def delete(self, workspace_id: str) -> bool: ...
-    def move_project(self, project_id: str, workspace_id: str | None, at: datetime) -> bool:
-        """Put the project in ``workspace_id`` (replacing any membership) or, with ``None``, in
-        no workspace. Returns False when nothing changed (idempotent)."""
+class SpaceRepository(Protocol):
+    def list(self) -> Sequence[Space]: ...
+    def get(self, space_id: str) -> Space | None: ...
+    def find_by_name(self, name: str) -> Space | None: ...
+    def add(self, space: Space) -> None: ...
+    def rename(self, space_id: str, name: str, at: datetime) -> None: ...
+    def delete(self, space_id: str) -> bool: ...
+    def move_project(self, project_id: str, space_id: str | None, at: datetime) -> bool:
+        """Put the project in ``space_id`` (replacing any membership) or, with ``None``, in
+        no space. Returns False when nothing changed (idempotent)."""
         ...
 
-    def remove_project(self, workspace_id: str, project_id: str) -> bool:
-        """Clear the membership only if the project is in ``workspace_id``."""
+    def remove_project(self, space_id: str, project_id: str) -> bool:
+        """Clear the membership only if the project is in ``space_id``."""
         ...
 
 
@@ -75,7 +80,7 @@ class AuditRepository(Protocol):
 
 class UnitOfWork(Protocol):
     projects: ProjectRepository
-    workspaces: WorkspaceRepository
+    spaces: SpaceRepository
     audit: AuditRepository
     builds: BuildRepository
     leases: LeaseRepository
@@ -84,6 +89,11 @@ class UnitOfWork(Protocol):
     proposals: ProposalRepository
     activity: ActivityRepository
     library: LibraryRepository
+    organisation: OrganisationRepository
+    reference_proposals: ReferenceProposalRepository
+    research_sessions: ResearchSessionRepository
+    annotations: AnnotationRepository
+    findings: FindingRepository
 
     def __enter__(self) -> Self: ...
     def __exit__(self, *exc: object) -> None: ...

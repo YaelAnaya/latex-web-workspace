@@ -7,7 +7,7 @@ from fastapi import APIRouter, Path, Query, Request, Response, status
 from latexws_contracts import api as dto
 
 from latex_api.domain.errors import InvalidInput
-from latex_api.domain.projects import NO_WORKSPACE, ProjectStatus
+from latex_api.domain.projects import NO_SPACE, ProjectStatus
 
 from ..deps import Ctx, get_container
 from ..mappers import project_dto
@@ -17,24 +17,22 @@ router = APIRouter(tags=["projects"])
 
 ProjectId = Annotated[uuid.UUID, Path(alias="projectId")]
 
-WORKSPACE_FILTER_PATTERN = r"^(none|[0-9a-fA-F-]{32,36})$"
+SPACE_FILTER_PATTERN = r"^(none|[0-9a-fA-F-]{32,36})$"
 
 
-def _workspace_id(value: str | None) -> str | None:
-    """Normalize a workspace id from a body like the path ids (lowercase UUID)."""
+def _space_id(value: str | None) -> str | None:
+    """Normalize a space id from a body like the path ids (lowercase UUID)."""
     if value is None:
         return None
     try:
         return str(uuid.UUID(value))
     except ValueError as exc:
-        raise InvalidInput(
-            "workspaceId must be a workspace id", code="WORKSPACE_ID_INVALID"
-        ) from exc
+        raise InvalidInput("spaceId must be a space id", code="SPACE_ID_INVALID") from exc
 
 
-def _workspace_filter(value: str | None) -> str | None:
-    """``none`` stays as is; anything else must be a workspace id."""
-    return value if value in (None, NO_WORKSPACE) else _workspace_id(value)
+def _space_filter(value: str | None) -> str | None:
+    """``none`` stays as is; anything else must be a space id."""
+    return value if value in (None, NO_SPACE) else _space_id(value)
 
 
 @router.get(
@@ -78,28 +76,28 @@ def list_projects(
     cursor: Annotated[str | None, Query(max_length=2048)] = None,
     limit: Annotated[int, Query(ge=1, le=200)] = 50,
     status: Annotated[dto.ProjectStatus, Query()] = "all",
-    workspace: Annotated[
+    space: Annotated[
         str | None,
         Query(
-            pattern=WORKSPACE_FILTER_PATTERN,
+            pattern=SPACE_FILTER_PATTERN,
             description=(
-                "Only members of this workspace (id), or `none` for projects that are in no "
-                "workspace. Omit for all projects."
+                "Only members of this space (id), or `none` for projects that are in no "
+                "space. Omit for all projects."
             ),
         ),
     ] = None,
 ) -> dto.ProjectList:
     """Registered projects. ``status=active`` excludes archived and trashed projects.
 
-    ``workspace=<id>`` lists one workspace's members (404 ``WORKSPACE_NOT_FOUND`` if unknown);
-    ``workspace=none`` lists the projects that are in no workspace.
+    ``space=<id>`` lists one space's members (404 ``SPACE_NOT_FOUND`` if unknown);
+    ``space=none`` lists the projects that are in no space.
     """
     views, next_cursor = get_container(request).projects.list_projects(
         ctx,
         cursor=cursor,
         limit=limit,
         status=ProjectStatus(status),
-        workspace_id=_workspace_filter(workspace),
+        space_id=_space_filter(space),
     )
     return dto.ProjectList(items=[project_dto(v) for v in views], next_cursor=next_cursor)
 
@@ -118,25 +116,25 @@ def create_project(body: dto.ProjectCreateRequest, request: Request, ctx: Ctx) -
         root_relative_path=body.root_relative_path,
         display_name=body.display_name,
         template=body.template,
-        workspace_id=_workspace_id(body.workspace_id),
+        space_id=_space_id(body.space_id),
     )
     return project_dto(view)
 
 
 @router.post(
-    "/projects/batch/workspace",
-    operation_id="setProjectsWorkspace",
+    "/projects/batch/space",
+    operation_id="setProjectsSpace",
     response_model=dto.ProjectBatchResult,
     responses=problem_responses(403, 404, 422),
 )
-def set_projects_workspace(
-    body: dto.ProjectBatchWorkspaceRequest, request: Request, ctx: Ctx
+def set_projects_space(
+    body: dto.ProjectBatchSpaceRequest, request: Request, ctx: Ctx
 ) -> dto.ProjectBatchResult:
-    """Move every listed project into a workspace (replacing its current one), or clear their
-    workspace with ``workspaceId: null``. One unit of work: an unknown project
-    (404 ``PROJECT_NOT_FOUND``) or workspace (404 ``WORKSPACE_NOT_FOUND``) changes nothing."""
-    views = get_container(request).projects.set_workspace_batch(
-        ctx, body.project_ids, _workspace_id(body.workspace_id)
+    """Move every listed project into a space (replacing its current one), or clear their
+    space with ``spaceId: null``. One unit of work: an unknown project
+    (404 ``PROJECT_NOT_FOUND``) or space (404 ``SPACE_NOT_FOUND``) changes nothing."""
+    views = get_container(request).projects.set_space_batch(
+        ctx, body.project_ids, _space_id(body.space_id)
     )
     return dto.ProjectBatchResult(items=[project_dto(v) for v in views])
 

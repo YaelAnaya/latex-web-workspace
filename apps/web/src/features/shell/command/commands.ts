@@ -1,15 +1,15 @@
 import { useNavigate } from '@tanstack/react-router';
-import { ArchiveIcon, FolderClosedIcon, FolderPlusIcon, LibraryBigIcon, PlusIcon, Settings2Icon, Trash2Icon, type LucideIcon } from 'lucide-react';
+import { ArchiveIcon, FolderClosedIcon, FolderPlusIcon, LibraryBigIcon, PlusIcon, Settings2Icon, TelescopeIcon, Trash2Icon, type LucideIcon } from 'lucide-react';
 import { useEffect, useEffectEvent, useRef } from 'react';
 import { useCommandStore } from '@/stores/command-store';
 import { useShellStore } from '@/stores/shell-store';
 import { VIEW_FILTER_ID } from '../ViewHeader';
 
-export const VIEW_ROUTES = ['/projects', '/library', '/archive', '/trash', '/config'] as const;
+export const VIEW_ROUTES = ['/projects', '/library', '/research', '/archive', '/trash', '/config'] as const;
 export type ViewRoute = (typeof VIEW_ROUTES)[number];
 
 export interface ViewCommand {
-  id: 'projects' | 'library' | 'archive' | 'trash' | 'config';
+  id: 'projects' | 'library' | 'research' | 'archive' | 'trash' | 'config';
   to: ViewRoute;
   icon: LucideIcon;
   /** Two-key sequence, e.g. G P. */
@@ -20,20 +20,21 @@ export interface ViewCommand {
 export const VIEW_COMMANDS: ViewCommand[] = [
   { id: 'projects', to: '/projects', icon: FolderClosedIcon, keys: ['G', 'P'] },
   { id: 'library', to: '/library', icon: LibraryBigIcon, keys: ['G', 'B'] },
+  { id: 'research', to: '/research', icon: TelescopeIcon, keys: ['G', 'I'] },
   { id: 'archive', to: '/archive', icon: ArchiveIcon, keys: ['G', 'A'] },
   { id: 'trash', to: '/trash', icon: Trash2Icon, keys: ['G', 'T'] },
   { id: 'config', to: '/config', icon: Settings2Icon, keys: ['G', 'C'] },
 ];
 
 export interface ActionCommand {
-  id: 'newProject' | 'newWorkspace';
+  id: 'newProject' | 'newSpace';
   icon: LucideIcon;
   keys: [string, string];
 }
 
 export const ACTION_COMMANDS: ActionCommand[] = [
   { id: 'newProject', icon: PlusIcon, keys: ['N', 'P'] },
-  { id: 'newWorkspace', icon: FolderPlusIcon, keys: ['N', 'E'] },
+  { id: 'newSpace', icon: FolderPlusIcon, keys: ['N', 'E'] },
 ];
 
 /** Runs a command; shared by the command menu and the global key sequences. */
@@ -44,12 +45,12 @@ export function useRunCommand() {
     if (view) return void navigate({ to: view.to });
     const store = useCommandStore.getState();
     if (id === 'newProject') return store.setNewProjectOpen(true);
-    if (id === 'newWorkspace') {
+    if (id === 'newSpace') {
       // The inline creation row lives in the sidebar of the root views; open it there.
       const shell = useShellStore.getState();
       if (shell.sidebarCollapsed) shell.toggleSidebar();
-      if (!/^\/(projects|library|archive|trash|config|workspaces)(\/|$)/.test(window.location.pathname) || /^\/projects\/[^/]+$/.test(window.location.pathname)) void navigate({ to: '/projects' });
-      store.setCreatingWorkspace(true);
+      if (!/^\/(projects|library|research|archive|trash|config|spaces)(\/|$)/.test(window.location.pathname) || /^\/projects\/[^/]+$/.test(window.location.pathname)) void navigate({ to: '/projects' });
+      store.setCreatingSpace(true);
     }
   };
 }
@@ -57,7 +58,7 @@ export function useRunCommand() {
 const SEQUENCE_MS = 900;
 
 /**
- * App-wide keys: ⌘K toggles the command menu; `/` focuses the view filter; G P / G B / G A / G T / G C go to a view and N P / N E
+ * App-wide keys: ⌘K toggles the command menu; `/` focuses the view filter; G P / G B / G I / G A / G T / G C go to a view and N P / N E
  * create, when focus is not in a text field (the editor is contenteditable, so typing there is safe).
  */
 export function useGlobalCommandKeys() {

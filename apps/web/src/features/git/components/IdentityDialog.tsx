@@ -32,7 +32,7 @@ function IdentityForm({ pending, error, onSubmit, onCancel }: { pending: boolean
   const [remember, setRemember] = useState(true);
   const [submitted, setSubmitted] = useState(false);
   const validation = validateIdentity({ name, email });
-  const errorText = (code: IdentityError | null) => (code && submitted ? t(`workspace.git.identity.errors.${code}`) : null);
+  const errorText = (code: IdentityError | null) => (code && submitted ? t(`editor.git.identity.errors.${code}`) : null);
   const nameError = errorText(validation.nameError);
   const emailError = errorText(validation.emailError);
 
@@ -47,12 +47,12 @@ function IdentityForm({ pending, error, onSubmit, onCancel }: { pending: boolean
       }}
     >
       <DialogHeader>
-        <DialogTitle>{t('workspace.git.identity.title')}</DialogTitle>
-        <DialogDescription>{t('workspace.git.identity.description')}</DialogDescription>
+        <DialogTitle>{t('editor.git.identity.title')}</DialogTitle>
+        <DialogDescription>{t('editor.git.identity.description')}</DialogDescription>
       </DialogHeader>
       <div className="grid gap-1.5">
         <label htmlFor="git-identity-name" className="text-[13px] font-medium">
-          {t('workspace.git.identity.name')}
+          {t('editor.git.identity.name')}
         </label>
         <Input id="git-identity-name" autoComplete="name" autoFocus value={name} onChange={(e) => setName(e.target.value)} aria-invalid={nameError ? true : undefined} aria-describedby={nameError ? 'git-identity-name-error' : undefined} />
         {nameError && (
@@ -63,7 +63,7 @@ function IdentityForm({ pending, error, onSubmit, onCancel }: { pending: boolean
       </div>
       <div className="grid gap-1.5">
         <label htmlFor="git-identity-email" className="text-[13px] font-medium">
-          {t('workspace.git.identity.email')}
+          {t('editor.git.identity.email')}
         </label>
         <Input id="git-identity-email" type="email" autoComplete="email" value={email} onChange={(e) => setEmail(e.target.value)} aria-invalid={emailError ? true : undefined} aria-describedby={emailError ? 'git-identity-email-error' : undefined} />
         {emailError && (
@@ -74,7 +74,7 @@ function IdentityForm({ pending, error, onSubmit, onCancel }: { pending: boolean
       </div>
       <label className="flex items-center gap-2 text-[13px]">
         <input type="checkbox" checked={remember} onChange={(e) => setRemember(e.target.checked)} className="size-4 accent-primary" />
-        {t('workspace.git.identity.remember')}
+        {t('editor.git.identity.remember')}
       </label>
       {error && (
         <p role="alert" className="text-[12px] text-error">
@@ -83,11 +83,11 @@ function IdentityForm({ pending, error, onSubmit, onCancel }: { pending: boolean
       )}
       <DialogFooter>
         <Button type="button" variant="outline" onClick={onCancel}>
-          {t('workspace.git.identity.cancel')}
+          {t('editor.git.identity.cancel')}
         </Button>
         <Button type="submit" disabled={pending}>
           {pending && <Spinner data-icon="inline-start" />}
-          {t('workspace.git.identity.submit')}
+          {t('editor.git.identity.submit')}
         </Button>
       </DialogFooter>
     </form>

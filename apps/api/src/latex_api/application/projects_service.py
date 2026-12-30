@@ -21,7 +21,7 @@ from latex_api.domain.ports import (
 )
 from latex_api.domain.projects import (
     DEBOUNCE_RANGE,
-    NO_WORKSPACE,
+    NO_SPACE,
     TIMEOUT_RANGE,
     Engine,
     Project,
@@ -121,9 +121,9 @@ class ProjectService:
         cursor: str | None,
         limit: int,
         status: ProjectStatus = ProjectStatus.ALL,
-        workspace_id: str | None = None,
+        space_id: str | None = None,
     ) -> tuple[list[ProjectView], str | None]:
-        """``workspace_id`` is a workspace id or :data:`NO_WORKSPACE` (projects in none)."""
+        """``space_id`` is a space id or :data:`NO_SPACE` (projects in none)."""
         after: tuple[datetime, str] | None = None
         if cursor:
             decoded = _decode_cursor(cursor)
@@ -132,18 +132,18 @@ class ProjectService:
             except (TypeError, ValueError, IndexError, KeyError) as exc:
                 raise InvalidInput("Invalid cursor", code="CURSOR_INVALID") from exc
         limit = max(1, min(limit, MAX_PAGE))
-        unassigned = workspace_id == NO_WORKSPACE
+        unassigned = space_id == NO_SPACE
         if unassigned:
-            workspace_id = None
+            space_id = None
         with self._uow() as uow:
-            if workspace_id is not None:
-                self._require_workspace(uow, workspace_id)
+            if space_id is not None:
+                self._require_space(uow, space_id)
             rows = list(
                 uow.projects.list(
                     limit=limit + 1,
                     after=after,
                     status=status,
-                    workspace_id=workspace_id,
+                    space_id=space_id,
                     unassigned=unassigned,
                 )
             )
@@ -171,10 +171,10 @@ class ProjectService:
         root_relative_path: str,
         display_name: str | None,
         template: str | None,
-        workspace_id: str | None = None,
+        space_id: str | None = None,
     ) -> ProjectView:
-        """Create or register a project; with ``workspace_id`` it joins that workspace in the
-        same unit of work (an unknown workspace means the project is not created)."""
+        """Create or register a project; with ``space_id`` it joins that space in the
+        same unit of work (an unknown space means the project is not created)."""
         self._guard.require_human(ctx, action="project.create")
         if template is not None and template not in TEMPLATES:
             raise InvalidInput("Unknown template", code="TEMPLATE_UNKNOWN")
@@ -187,8 +187,8 @@ class ProjectService:
 
         with self._registry_lock:
             with self._uow() as uow:
-                if workspace_id is not None:
-                    self._require_workspace(uow, workspace_id)  # before touching the disk
+                if space_id is not None:
+                    self._require_space(uow, space_id)  # before touching the disk
                 self._check_overlap(key, uow.projects.all_root_keys())
 
             created_dir = False
@@ -217,15 +217,15 @@ class ProjectService:
             change = "created" if template else "registered"
             try:
                 with self._uow(write=True) as uow:
-                    if workspace_id is not None:
-                        self._require_workspace(uow, workspace_id)
+                    if space_id is not None:
+                        self._require_space(uow, space_id)
                     self._check_overlap(key, uow.projects.all_root_keys())
                     uow.projects.add(project)
                     metadata: dict[str, Any] = {"rootRelativePath": rel, "template": template}
-                    if workspace_id is not None:
-                        uow.workspaces.move_project(project.id, workspace_id, now)
-                        metadata["workspaceId"] = workspace_id
-                        project = replace(project, workspace_id=workspace_id)
+                    if space_id is not None:
+                        uow.spaces.move_project(project.id, space_id, now)
+                        metadata["spaceId"] = space_id
+                        project = replace(project, space_id=space_id)
                     self._guard.record(
                         uow,
                         ctx,
@@ -341,39 +341,39 @@ class ProjectService:
 
     # -- batch commands (one unit of work, all or nothing) -----------------------------
 
-    def set_workspace_batch(
+    def set_space_batch(
         self,
         ctx: CallContext,
         project_ids: Sequence[str],
-        workspace_id: str | None,
+        space_id: str | None,
     ) -> list[ProjectView]:
-        """Move every project into ``workspace_id`` (replacing its workspace), or clear their
-        workspace with ``None``. An unknown project or workspace changes nothing."""
+        """Move every project into ``space_id`` (replacing its space), or clear their
+        space with ``None``. An unknown project or space changes nothing."""
         self._guard.require_human(
             ctx,
-            action="workspace.add_project" if workspace_id else "workspace.remove_project",
+            action="space.add_project" if space_id else "space.remove_project",
         )
         ids = self._valid_batch(project_ids)
         now = self._clock.now()
         changed: list[str] = []
         with self._uow(write=True) as uow:
-            if workspace_id is not None:
-                self._require_workspace(uow, workspace_id)
+            if space_id is not None:
+                self._require_space(uow, space_id)
             for current in self._load_all(uow, ids):
-                previous = current.workspace_id
-                if not uow.workspaces.move_project(current.id, workspace_id, now):
+                previous = current.space_id
+                if not uow.spaces.move_project(current.id, space_id, now):
                     continue
                 changed.append(current.id)
                 self._guard.record(
                     uow,
                     ctx,
-                    action="workspace.add_project" if workspace_id else "workspace.remove_project",
+                    action="space.add_project" if space_id else "space.remove_project",
                     project_id=current.id,
-                    metadata={"id": workspace_id or previous, "from": previous},
+                    metadata={"id": space_id or previous, "from": previous},
                 )
             uow.commit()
         for project_id in changed:
-            self._events.publish(project_id, "project.changed", {"change": "workspaces"})
+            self._events.publish(project_id, "project.changed", {"change": "spaces"})
         return self._views(ids)
 
     def set_lifecycle_batch(
@@ -432,9 +432,9 @@ class ProjectService:
         return project
 
     @staticmethod
-    def _require_workspace(uow: UnitOfWork, workspace_id: str) -> None:
-        if uow.workspaces.get(workspace_id) is None:
-            raise NotFound("Workspace not found", code="WORKSPACE_NOT_FOUND")
+    def _require_space(uow: UnitOfWork, space_id: str) -> None:
+        if uow.spaces.get(space_id) is None:
+            raise NotFound("Space not found", code="SPACE_NOT_FOUND")
 
     @staticmethod
     def _valid_batch(project_ids: Sequence[str]) -> list[str]:

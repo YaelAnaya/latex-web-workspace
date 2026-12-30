@@ -9,7 +9,9 @@
 #    not allow eval() of strings.
 #  * worker-src blob:: pdf.js and CodeMirror may start module workers from blob URLs.
 #  * connect-src lists ws:// origins explicitly because not every browser maps 'self' to ws.
-add_header Content-Security-Policy "default-src 'self'; script-src 'self' 'wasm-unsafe-eval'; style-src 'self' 'unsafe-inline'; img-src 'self' data: blob:; font-src 'self' data:; worker-src 'self' blob:; connect-src 'self' ws://127.0.0.1:${WEB_PORT} ws://localhost:${WEB_PORT}; object-src 'none'; base-uri 'none'; form-action 'self'; frame-ancestors 'none'" always;
+#  * connect-src also allows the two DOI registries the library asks from the browser to turn a
+#    link into a citation (ADR-0009). The API itself keeps no route to the Internet.
+add_header Content-Security-Policy "default-src 'self'; script-src 'self' 'wasm-unsafe-eval'; style-src 'self' 'unsafe-inline'; img-src 'self' data: blob:; font-src 'self' data:; worker-src 'self' blob:; connect-src 'self' ws://127.0.0.1:${WEB_PORT} ws://localhost:${WEB_PORT} https://api.crossref.org https://api.datacite.org; object-src 'none'; base-uri 'none'; form-action 'self'; frame-ancestors 'none'" always;
 add_header X-Content-Type-Options "nosniff" always;
 add_header Referrer-Policy "no-referrer" always;
 add_header X-Frame-Options "DENY" always;

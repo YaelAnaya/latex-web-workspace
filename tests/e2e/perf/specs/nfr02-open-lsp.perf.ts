@@ -1,5 +1,5 @@
 /**
- * NFR-02: open a 1,000-file workspace p95 ≤ 2 s (excluding LSP initialisation); LSP ready
+ * NFR-02: open a 1,000-file project p95 ≤ 2 s (excluding LSP initialisation); LSP ready
  * p95 ≤ 5 s after launch; completion/hover ≤ 500 ms p95 warm.
  *
  * Open = the explorer shows the root listing. Two measurements per fixture:
@@ -16,7 +16,7 @@
  */
 import type { Page } from '@playwright/test';
 import { fixtureProject } from '../../support/api';
-import { expect, openFile, openWorkspace, placeCursor, setPreferences, test, treeItem, withEditorView } from '../../support/fixtures';
+import { expect, openFile, openEditor, placeCursor, setPreferences, test, treeItem, withEditorView } from '../../support/fixtures';
 import { API_ORIGIN } from '../../support/stack';
 import { writeFlatFiles, writeManyFiles } from '../fixtures';
 import { installProbes, perfState, waitMark } from '../probes';
@@ -104,7 +104,7 @@ async function apiListMs(projectId: string, samples = 20): Promise<ReturnType<ty
   return summarize(times);
 }
 
-test('NFR-02 open a 1,000-file workspace (nested and flat)', async ({ page, browser }) => {
+test('NFR-02 open a 1,000-file project (nested and flat)', async ({ page, browser }) => {
   const nested = await generatedProject('perf-many', (dir) => writeManyFiles(dir, 1000));
   const flat = await generatedProject('perf-flat', (dir) => writeFlatFiles(dir, 1000));
 
@@ -115,7 +115,7 @@ test('NFR-02 open a 1,000-file workspace (nested and flat)', async ({ page, brow
   for (let i = 0; i < 10; i++) {
     const tab = await page.context().newPage();
     await setPreferences(tab);
-    await openWorkspace(tab, nested.project.id);
+    await openEditor(tab, nested.project.id);
     await expect(treeItem(tab, 'figures')).toBeVisible();
     expand.push(await timeUntil(tab, () => treeItem(tab, 'figures').click(), '[role="tree"] [role="treeitem"]', 6 + 400));
     await tab.close();
@@ -126,7 +126,7 @@ test('NFR-02 open a 1,000-file workspace (nested and flat)', async ({ page, brow
   record(
     'NFR-02-open',
     {
-      target: 'open 1,000-file workspace p95 ≤ 2,000 ms (excluding LSP init)',
+      target: 'open 1,000-file project p95 ≤ 2,000 ms (excluding LSP init)',
       nested: { files: 1000, rootEntries: 6, ...nestedOpen, expandFigures400Ms: summarize(expand), apiRootListMs: await apiListMs(nested.project.id) },
       flat: { files: 1000, rootEntries: 1000, ...flatOpen, apiRootListMs: await apiListMs(flat.project.id) },
     },
@@ -181,7 +181,7 @@ test('NFR-02 TexLab ready after launch (thesis fixture and 1,000-file project)',
 test('NFR-02 completion and hover latency, warm (thesis fixture)', async ({ page, browser }) => {
   const { project } = await fixtureProject('thesis', { trusted: true });
   await installProbes(page);
-  await openWorkspace(page, project.id);
+  await openEditor(page, project.id);
   await openFile(page, 'main.tex');
   await waitTexlabReady(page);
 

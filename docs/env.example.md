@@ -53,6 +53,8 @@ LATEXWS_BUILD_LOG_MAX_BYTES=4194304
 # sweep that expires overdue ones (diff text purged, proposal.changed published)
 LATEXWS_PROPOSAL_TTL_SECONDS=900
 LATEXWS_PROPOSAL_SWEEP_SECONDS=30
+# Temporary PDFs of the library: days since a PDF was last opened until it is deleted
+LATEXWS_REFERENCE_FILE_TTL_DAYS=30
 ```
 
 The API reads these `LATEXWS_*` settings from its own environment. The directory with your

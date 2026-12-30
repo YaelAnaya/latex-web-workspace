@@ -116,8 +116,12 @@ concatenation, and text outside entries, which it treats as comments. Both token
 covered by `languages.test.ts`.
 
 **Limits and revisit conditions.** A stream tokenizer produces no syntax tree, so there is no
-structural folding and no tree-based outline. The outline will come from TexLab document
-symbols (FR-10). User-defined verbatim environments and `\verb|…|` are not handled yet. We will
+structural folding and no tree-based outline. The outline (FR-10) is a table of contents built
+by a small local parser (`features/outline/lib/document-toc.ts`, on top of `document-structure.ts`):
+headings numbered like LaTeX, plus figures/tables by caption. TexLab's document symbols were the
+first source, but they list macro definitions, list items and equations as entries; the local
+parser follows unsaved edits and works without TexLab and in untrusted projects (scope: one
+document, headings on one line). User-defined verbatim environments and `\verb|…|` are not handled yet. We will
 revisit if a permissively licensed Lezer LaTeX grammar matures, or if a fixture shows
 highlighting that is wrong in a way that matters.
 

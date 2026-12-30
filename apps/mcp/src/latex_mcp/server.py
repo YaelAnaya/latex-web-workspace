@@ -1,7 +1,8 @@
 """The ``latexws-mcp`` stdio server (official MCP Python SDK, ``mcp.server.mcpserver``).
 
 Usage: ``latexws-mcp --project <id|name> [--allow-propose] [--allow-apply] [--allow-build]
-[--allow-git-read] [--label NAME] [--profile NAME] [--base-url URL]``.
+[--allow-git-read] [--allow-research] [--allow-library-proposals] [--label NAME]
+[--profile NAME] [--base-url URL]``.
 
 The process is bound to one project and exposes only the tools its flags allow (see
 :mod:`latex_mcp.tools`); the others are not registered at all. There is no authentication
@@ -58,8 +59,21 @@ def build_instructions(settings: Settings) -> str:
             parts.append("After approval, apply_patch writes it (only this process can apply it).")
         else:
             parts.append("This server cannot apply patches.")
+    elif settings.allow_research or settings.allow_library_proposals:
+        parts.append("Project files are read-only: this server cannot propose or apply changes.")
     else:
         parts.append("This server is read-only: it cannot propose or apply changes.")
+    if settings.allow_research:
+        parts.append(
+            "Record a literature search with create_research_session and record_search_query, "
+            "with the exact queries, so that it can be resumed; check list_research_sessions "
+            "first."
+        )
+    if settings.allow_library_proposals:
+        parts.append(
+            "propose_reference_import leaves references in the user's inbox; only the user adds "
+            "them to the library. Never write pliego.bib."
+        )
     if settings.allow_build:
         parts.append("start_build/cancel_build need a project trusted by a human.")
     parts.append(
@@ -185,6 +199,16 @@ def parse_args(argv: list[str] | None = None) -> argparse.Namespace:
     )
     parser.add_argument("--allow-git-read", action="store_true", help="add get_git_status")
     parser.add_argument(
+        "--allow-research",
+        action="store_true",
+        help="add the tools that record research sessions and their queries",
+    )
+    parser.add_argument(
+        "--allow-library-proposals",
+        action="store_true",
+        help="add propose_reference_import (a human accepts each reference in the web UI)",
+    )
+    parser.add_argument(
         "--label",
         default=DEFAULT_LABEL,
         help=f"label shown in the activity log and proposals (default: {DEFAULT_LABEL}; "
@@ -229,6 +253,8 @@ def main(argv: list[str] | None = None) -> None:
             allow_apply=args.allow_apply,
             allow_build=args.allow_build,
             allow_git_read=args.allow_git_read,
+            allow_research=args.allow_research,
+            allow_library_proposals=args.allow_library_proposals,
             timeout=args.timeout,
         )
     except ConfigError as exc:

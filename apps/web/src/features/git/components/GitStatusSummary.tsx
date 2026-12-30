@@ -10,21 +10,21 @@ export function GitStatusSummary({ projectId }: { projectId: string }) {
   const status = useGitStatus(projectId);
   const data = status.data;
 
-  let text = t('workspace.git.statusBar.unavailable');
+  let text = t('editor.git.statusBar.unavailable');
   let title: string | undefined;
   if (data) {
     if (!data.repository) {
-      text = t('workspace.git.statusBar.none');
+      text = t('editor.git.statusBar.none');
     } else {
       const label = branchLabel(data);
       const count = (data.staged?.length ?? 0) + (data.unstaged?.length ?? 0) + (data.untracked?.length ?? 0) + (data.conflicted?.length ?? 0);
       if (label.kind === 'detached') {
-        text = t('workspace.git.statusBar.detached', { id: label.name ?? 'HEAD' });
+        text = t('editor.git.statusBar.detached', { id: label.name ?? 'HEAD' });
       } else {
-        const branch = label.name ?? t('workspace.git.noBranch');
-        text = count > 0 ? t('workspace.git.statusBar.branchChanges', { branch, count }) : t('workspace.git.statusBar.branch', { branch });
+        const branch = label.name ?? t('editor.git.noBranch');
+        text = count > 0 ? t('editor.git.statusBar.branchChanges', { branch, count }) : t('editor.git.statusBar.branch', { branch });
       }
-      if (count > 0) title = t('workspace.git.statusBar.changes', { count });
+      if (count > 0) title = t('editor.git.statusBar.changes', { count });
     }
   }
   return (

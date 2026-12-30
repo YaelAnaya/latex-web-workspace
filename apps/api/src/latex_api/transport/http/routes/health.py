@@ -34,7 +34,7 @@ def get_health(request: Request) -> JSONResponse:
     responses=problem_responses(),
 )
 def get_doctor(request: Request) -> dto.DoctorResponse:
-    """Diagnostics: database, directories, workspace mount, worker and toolchain (no secrets)."""
+    """Diagnostics: database, directories, projects root, worker and toolchain (no secrets)."""
     report = get_container(request).health.doctor()
     return dto.DoctorResponse(
         status=report.status,  # type: ignore[arg-type]

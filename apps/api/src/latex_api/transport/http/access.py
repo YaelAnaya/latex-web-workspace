@@ -20,7 +20,7 @@ local API against *web pages* the user visits (CSRF, cross-origin reads, DNS reb
   responses.
 
 Requests without ``Origin`` and ``Sec-Fetch-Site`` (the CLI, the MCP adapter, curl) are allowed:
-any local process of the user can use the API, exactly as it can read the workspace files.
+any local process of the user can use the API, exactly as it can read the project files.
 
 The middleware also resolves the self-declared :class:`~latex_api.domain.clients.Client`
 (``X-Latexws-Client``/``-Label``/``-Id``) into ``scope["state"]["client"]``; it is used for

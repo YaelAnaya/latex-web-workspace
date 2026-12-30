@@ -3,7 +3,7 @@
 The root is the ``realpath`` of the project directory. Every URI coming back from the
 language server is mapped to a validated project-relative path or dropped (``None``):
 non-``file`` schemes, remote hosts, paths outside the root (hence also outside the
-workspace), reserved/invalid components and paths that traverse a symbolic link.
+projects root), reserved/invalid components and paths that traverse a symbolic link.
 """
 
 from __future__ import annotations

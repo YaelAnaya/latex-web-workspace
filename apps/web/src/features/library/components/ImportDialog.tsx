@@ -1,383 +1,250 @@
+/**
+ * Import into the library (ADR-0009, ADR-0010): one field takes links, DOIs, arXiv ids and BibTeX
+ * (pasted, typed, dropped or uploaded). Each link becomes a row at once and resolves into its article;
+ * each BibTeX entry is a row; the server's preview says what each would do (new, already in the
+ * library, in conflict: skip or replace). One all-or-nothing request imports them, and the field then
+ * becomes a project search to use them in one or more projects.
+ *
+ * Changes morph with view transitions (`morph`): rows arrive and leave, the panel grows and shrinks,
+ * and the field turns into the search, instead of jumping.
+ */
 import type { TFunction } from 'i18next';
-import { ChevronDownIcon, ChevronRightIcon, CircleCheckIcon, FileUpIcon, TriangleAlertIcon } from 'lucide-react';
-import { useId, useMemo, useRef, useState } from 'react';
+import { FileUpIcon, LinkIcon, LoaderCircleIcon } from 'lucide-react';
+import { useId, useMemo, useRef, useState, type KeyboardEvent } from 'react';
 import { useTranslation } from 'react-i18next';
 import { Button } from '@/components/ui/button';
-import { Dialog, DialogContent, DialogDescription, DialogFooter, DialogHeader, DialogTitle } from '@/components/ui/dialog';
-import type { ImportItem, ImportPreview, ImportResolution, ImportResult, ImportWarning } from '@/lib/api-contract';
-import { formatNumber } from '@/lib/format';
+import { Dialog, DialogContent, DialogDescription, DialogTitle } from '@/components/ui/dialog';
+import { Kbd } from '@/components/ui/kbd';
+import { Tooltip, TooltipContent, TooltipTrigger } from '@/components/ui/tooltip';
 import { cn } from '@/lib/utils';
-import { useImportLibrary, usePreviewImport } from '../api';
+import { morph, vtName } from '@/lib/view-transition';
+import { useLibrary } from '../api';
 import { useLibraryErrorMessage } from '../use-library-error';
+import './import-dialog.css';
+import { ImportProjects, type UsedProject } from './ImportProjects';
+import { ImportRow, InfoTip, ROW_GRID, RowList, STROKE } from './ImportRows';
+import { useImportDraft, type ImportDraft } from './use-import-draft';
 
-const STROKE = 1.5;
-/** The API's limit (`IMPORT_MAX_BYTES`): checked here first so a huge paste fails fast. */
-export const IMPORT_MAX_BYTES = 5 * 1024 * 1024;
+export { IMPORT_MAX_BYTES } from './use-import-draft';
 
-type Step = { kind: 'input' } | { kind: 'review'; preview: ImportPreview } | { kind: 'done'; result: ImportResult };
+const and = (names: string[], t: TFunction) => (names.length > 1 ? t('views.library.import.announce.list', { items: names.slice(0, -1).join(', '), last: names[names.length - 1] }) : (names[0] ?? ''));
 
-const utf8Bytes = (text: string) => new TextEncoder().encode(text).length;
-
-/** The file as UTF-8 text (FileReader: also available where `Blob.text()` is not, e.g. jsdom). */
-function readText(file: Blob): Promise<string> {
-  return new Promise((resolve, reject) => {
-    const reader = new FileReader();
-    reader.onload = () => resolve(String(reader.result ?? ''));
-    reader.onerror = () => reject(reader.error ?? new Error('read failed'));
-    reader.readAsText(file, 'utf-8');
-  });
+/** What the live region says: the state a sighted user reads off the rows and the footer. */
+function announcement(draft: ImportDraft, used: UsedProject[], t: TFunction): string {
+  const k = 'views.library.import.announce';
+  if (draft.result) {
+    const { created, replaced, skipped } = draft.result;
+    const main = t(`${k}.imported`, { count: created + replaced });
+    const rest = skipped > 0 ? `, ${t('views.library.import.skipped', { count: skipped })}` : '';
+    return `${main}${rest}.${used.length > 0 ? ` ${t(`${k}.inUse`, { projects: and(used.map((p) => p.displayName), t) })}` : ''}`;
+  }
+  if (draft.looking > 0) return t(`${k}.looking`, { count: draft.looking });
+  if (draft.rows.length === 0 || draft.checking) return '';
+  const parts = [
+    draft.toImport > 0 ? t(`${k}.ready`, { count: draft.toImport }) : t(`${k}.nothing`),
+    draft.counts.identical > 0 ? t(`${k}.identical`, { count: draft.counts.identical }) : null,
+    draft.counts.conflict > 0 ? t(`${k}.conflict`, { count: draft.counts.conflict }) : null,
+    draft.counts.failed > 0 ? t(`${k}.failed`, { count: draft.counts.failed }) : null,
+  ].filter(Boolean);
+  return `${parts.join('; ')}.`;
 }
 
-/** A conflict the user can resolve: it names the library reference it would replace. */
-const resolvable = (item: ImportItem) => item.status === 'conflict' && !!item.existingId;
-
-function formatSize(bytes: number, language: string): string {
-  if (bytes < 1024) return `${formatNumber(bytes, language)} B`;
-  if (bytes < 1024 * 1024) return `${formatNumber(Math.round(bytes / 102.4) / 10, language)} KB`;
-  return `${formatNumber(Math.round(bytes / (1024 * 102.4)) / 10, language)} MB`;
-}
-
-/**
- * Import BibTeX into the library: paste or upload → preview (new / identical / conflict, each
- * conflict skip or replace) → apply in one all-or-nothing request → result.
- */
-export function ImportDialog({ onClose }: { onClose: () => void }) {
+export function ImportDialog({ onClose, initialLink }: { onClose: () => void; /** Looked up on open (the `?add=` deep link). */ initialLink?: string }) {
   const { t } = useTranslation();
-  const [step, setStep] = useState<Step>({ kind: 'input' });
-  const [text, setText] = useState('');
-  const [resolutions, setResolutions] = useState<Record<string, ImportResolution>>({});
-  const preview = usePreviewImport();
-  const apply = useImportLibrary();
-
-  const review = () => {
-    preview.mutate(text, {
-      onSuccess: (result) => {
-        setResolutions(Object.fromEntries(result.items.filter(resolvable).map((i) => [i.citekey, 'skip' as const])));
-        setStep({ kind: 'review', preview: result });
-      },
-    });
-  };
+  const draft = useImportDraft({ animate: morph, initialLink });
+  const [used, setUsed] = useState<UsedProject[]>([]);
+  const library = useLibrary().data;
+  const existing = useMemo(() => new Map((library ?? []).map((r) => [r.id, r])), [library]);
+  const done = draft.phase === 'done' && draft.imported;
 
   return (
     <Dialog open onOpenChange={(open) => !open && onClose()}>
-      <DialogContent className="flex max-h-[calc(100dvh-2rem)] flex-col gap-4 sm:max-w-[640px]">
-        <DialogHeader>
-          <DialogTitle>{step.kind === 'done' ? t('views.library.import.doneTitle') : t('views.library.import.title')}</DialogTitle>
-          {step.kind !== 'done' && <DialogDescription>{t('views.library.import.description')}</DialogDescription>}
-        </DialogHeader>
-        {step.kind === 'input' && (
-          <InputStep
-            text={text}
-            onText={(next) => {
-              preview.reset();
-              setText(next);
-            }}
-            error={preview.error}
-            pending={preview.isPending}
-            onReview={review}
-            onCancel={onClose}
-          />
+      <DialogContent
+        showCloseButton={false}
+        onKeyDown={(e: KeyboardEvent) => {
+          if (e.key === 'Enter' && (e.metaKey || e.ctrlKey)) {
+            e.preventDefault();
+            draft.apply();
+          }
+        }}
+        style={vtName('import-panel', 'import-panel')}
+        className="top-[14vh] max-h-[calc(100dvh-16vh)] translate-y-0 gap-0 overflow-hidden p-0 sm:max-w-[600px]"
+      >
+        <DialogTitle className="sr-only">{t('views.library.import.title')}</DialogTitle>
+        <DialogDescription className="sr-only">{t('views.library.import.description')}</DialogDescription>
+        {done ? (
+          <ImportProjects imported={draft.imported!} used={used} onUsed={setUsed} onDone={onClose} />
+        ) : (
+          <>
+            <Field draft={draft} />
+            {draft.rows.length > 0 && (
+              <RowList aria-label={t('views.library.import.found')}>
+                {draft.rows.map((row) => (
+                  <ImportRow key={row.uid} row={row} draft={draft} existing={existing} />
+                ))}
+              </RowList>
+            )}
+            {draft.rows.length > 0 && <Footer draft={draft} />}
+          </>
         )}
-        {step.kind === 'review' && (
-          <ReviewStep
-            preview={step.preview}
-            resolutions={resolutions}
-            onResolve={(key, value) => setResolutions((r) => ({ ...r, [key]: value }))}
-            onResolveAll={(value) => setResolutions((r) => Object.fromEntries(Object.keys(r).map((k) => [k, value])))}
-            error={apply.error}
-            pending={apply.isPending}
-            onBack={() => {
-              apply.reset();
-              setStep({ kind: 'input' });
-            }}
-            onApply={() => apply.mutate({ bibtex: text, resolutions }, { onSuccess: (result) => setStep({ kind: 'done', result }) })}
-          />
-        )}
-        {step.kind === 'done' && <DoneStep result={step.result} onClose={onClose} />}
+        {/* One polite region, rendered from the start, for every change a screen reader would miss. */}
+        <p role="status" className="sr-only">
+          {announcement(draft, used, t)}
+        </p>
       </DialogContent>
     </Dialog>
   );
 }
 
-function InputStep({ text, onText, error, pending, onReview, onCancel }: { text: string; onText: (t: string) => void; error: unknown; pending: boolean; onReview: () => void; onCancel: () => void }) {
-  const { t, i18n } = useTranslation();
-  const errorMessage = useLibraryErrorMessage();
-  const fileRef = useRef<HTMLInputElement>(null);
-  const id = useId();
-  const [file, setFile] = useState<{ name: string; size: number } | null>(null);
-  const [readError, setReadError] = useState(false);
-  const bytes = useMemo(() => utf8Bytes(text), [text]);
-  const tooLarge = bytes > IMPORT_MAX_BYTES;
+type Lead = 'link' | 'busy';
 
-  const load = async (picked: File | undefined) => {
-    if (!picked) return;
-    setReadError(false);
-    if (picked.size > IMPORT_MAX_BYTES) {
-      setFile({ name: picked.name, size: picked.size });
-      onText('');
-      setReadError(false);
-      return;
-    }
-    try {
-      onText((await readText(picked)).replace(/^\uFEFF/, ''));
-      setFile({ name: picked.name, size: picked.size });
-    } catch {
-      setReadError(true);
-    }
-  };
-  const fileTooLarge = file !== null && file.size > IMPORT_MAX_BYTES;
-  const message = tooLarge || fileTooLarge ? t('views.library.import.tooLarge') : readError ? t('views.library.import.readFailed') : error ? errorMessage(error) : null;
-
+/** Two glyphs in one 16px box, crossfaded so the swap never shifts the row. */
+function LeadIcon({ state }: { state: Lead }) {
+  const glyph = (name: Lead) =>
+    cn(
+      'absolute inset-0 size-4 text-muted-foreground transition-[opacity,scale,filter] duration-200 ease-[cubic-bezier(0.2,0,0,1)] motion-reduce:transition-opacity',
+      state === name ? 'scale-100 opacity-100 blur-0' : 'scale-[0.25] opacity-0 blur-[4px]',
+    );
   return (
-    <form
-      className="flex min-h-0 flex-col gap-3"
-      onSubmit={(e) => {
-        e.preventDefault();
-        if (text.trim() && !tooLarge && !pending) onReview();
-      }}
-    >
-      <div className="flex items-center justify-between gap-3">
-        <label htmlFor={`${id}-text`} className="text-[13px] font-medium">
-          {t('views.library.import.bibtex')}
-        </label>
-        <span className="flex min-w-0 items-center gap-2 text-[12px] text-muted-foreground">
-          {file && <span className="truncate">{t('views.library.import.fileLoaded', { name: file.name, size: formatSize(file.size, i18n.language) })}</span>}
-          <Button type="button" size="sm" variant="outline" onClick={() => fileRef.current?.click()}>
-            <FileUpIcon data-icon="inline-start" strokeWidth={STROKE} />
-            {t('views.library.import.chooseFile')}
-          </Button>
-          <input
-            ref={fileRef}
-            type="file"
-            accept=".bib,text/x-bibtex,text/plain"
-            className="sr-only"
-            tabIndex={-1}
-            aria-label={t('views.library.import.chooseFile')}
-            onChange={(e) => {
-              void load(e.target.files?.[0]);
-              e.target.value = '';
-            }}
-          />
-        </span>
-      </div>
-      <textarea
-        id={`${id}-text`}
-        autoFocus
-        value={text}
-        onChange={(e) => {
-          setFile(null);
-          onText(e.target.value);
-        }}
-        onDragOver={(e) => e.preventDefault()}
-        onDrop={(e) => {
-          const dropped = e.dataTransfer.files?.[0];
-          if (!dropped) return;
-          e.preventDefault();
-          void load(dropped);
-        }}
-        spellCheck={false}
-        placeholder={t('views.library.import.placeholder')}
-        aria-invalid={message ? true : undefined}
-        aria-describedby={`${id}-hint`}
-        className="h-64 min-h-32 w-full resize-y border border-border bg-surface px-2.5 py-2 font-mono text-[12px] leading-[1.55] outline-none placeholder:text-muted-foreground/70 focus-visible:border-ring aria-[invalid]:border-error"
-      />
-      <p id={`${id}-hint`} role={message ? 'alert' : undefined} className={cn('text-[12px] text-pretty', message ? 'text-error' : 'text-muted-foreground')}>
-        {message ?? `${t('views.library.import.dropHint')} · ${formatSize(bytes, i18n.language)} / 5 MB`}
-      </p>
-      <DialogFooter>
-        <Button type="button" variant="outline" onClick={onCancel}>
-          {t('common.cancel')}
-        </Button>
-        <Button type="submit" disabled={!text.trim() || tooLarge || pending}>
-          {pending ? t('views.library.import.reviewing') : t('views.library.import.review')}
-        </Button>
-      </DialogFooter>
-    </form>
-  );
-}
-
-const STATUS_CLASS: Record<ImportItem['status'], string> = {
-  new: 'border-primary/40 text-primary',
-  identical: 'border-border text-muted-foreground',
-  conflict: 'border-warning/50 text-warning',
-};
-
-function ReviewStep({
-  preview,
-  resolutions,
-  onResolve,
-  onResolveAll,
-  error,
-  pending,
-  onBack,
-  onApply,
-}: {
-  preview: ImportPreview;
-  resolutions: Record<string, ImportResolution>;
-  onResolve: (key: string, value: ImportResolution) => void;
-  onResolveAll: (value: ImportResolution) => void;
-  error: unknown;
-  pending: boolean;
-  onBack: () => void;
-  onApply: () => void;
-}) {
-  const { t } = useTranslation();
-  const errorMessage = useLibraryErrorMessage();
-  const [warningsOpen, setWarningsOpen] = useState(false);
-  const count = (status: ImportItem['status']) => preview.items.filter((i) => i.status === status).length;
-  const conflicts = preview.items.filter(resolvable);
-  const replacing = Object.values(resolutions).filter((r) => r === 'replace').length;
-  const toApply = count('new') + replacing;
-  return (
-    <div className="flex min-h-0 flex-col gap-3">
-      <p className="flex flex-wrap items-center gap-x-3 gap-y-1 text-[13px]" aria-live="polite">
-        <span className="font-medium text-primary">{t('views.library.import.summary.new', { count: count('new') })}</span>
-        <span className="text-muted-foreground">{t('views.library.import.summary.identical', { count: count('identical') })}</span>
-        <span className={cn(count('conflict') > 0 ? 'text-warning' : 'text-muted-foreground')}>{t('views.library.import.summary.conflict', { count: count('conflict') })}</span>
-        {conflicts.length > 1 && (
-          <span className="ml-auto flex gap-1">
-            <Button type="button" size="xs" variant="ghost" onClick={() => onResolveAll('skip')}>
-              {t('views.library.import.skipAll')}
-            </Button>
-            <Button type="button" size="xs" variant="ghost" onClick={() => onResolveAll('replace')}>
-              {t('views.library.import.replaceAll')}
-            </Button>
-          </span>
-        )}
-      </p>
-      <ul aria-label={t('views.library.import.items')} className="min-h-0 flex-1 overflow-y-auto border border-border">
-        {preview.items.map((item, index) => (
-          <ItemRow key={`${item.citekey}:${index}`} item={item} resolution={resolutions[item.citekey]} onResolve={(value) => onResolve(item.citekey, value)} />
-        ))}
-      </ul>
-      {preview.warnings.length > 0 && <Warnings warnings={preview.warnings} open={warningsOpen} onToggle={() => setWarningsOpen((o) => !o)} />}
-      {error != null && (
-        <p role="alert" className="text-[12px] text-error">
-          {errorMessage(error)}
-        </p>
-      )}
-      <p className="text-[12px] text-muted-foreground">{toApply === 0 ? t('views.library.import.nothing') : t('views.library.import.allOrNothing')}</p>
-      <DialogFooter>
-        <Button type="button" variant="outline" onClick={onBack} disabled={pending}>
-          {t('views.library.import.back')}
-        </Button>
-        <Button type="button" onClick={onApply} disabled={toApply === 0 || pending}>
-          {pending ? t('views.library.import.applying') : t('views.library.import.apply', { count: toApply })}
-        </Button>
-      </DialogFooter>
-    </div>
-  );
-}
-
-function ItemRow({ item, resolution, onResolve }: { item: ImportItem; resolution: ImportResolution | undefined; onResolve: (value: ImportResolution) => void }) {
-  const { t } = useTranslation();
-  const hint =
-    item.status === 'identical'
-      ? t('views.library.import.identicalHint')
-      : item.status === 'conflict'
-        ? item.existingId
-          ? t(item.reason === 'doi' ? 'views.library.import.reason.doi' : 'views.library.import.reason.citekey')
-          : t('views.library.import.reason.repeated')
-        : null;
-  return (
-    <li className="flex min-h-10 items-center gap-3 border-b border-border/70 px-3 py-1.5 text-[13px] last:border-b-0">
-      <span className={cn('w-20 shrink-0 border px-1.5 py-px text-center text-[11px]', STATUS_CLASS[item.status])}>{t(`views.library.import.status.${item.status}`)}</span>
-      <span className="min-w-0 flex-1">
-        <span className="block truncate font-mono text-[12px] font-medium" title={item.citekey}>
-          {item.citekey}
-        </span>
-        <span className="block truncate text-[12px] text-muted-foreground" title={item.title ?? undefined}>
-          {hint ?? item.title ?? item.entryType}
-        </span>
-      </span>
-      {resolvable(item) && resolution && <Resolution citekey={item.citekey} value={resolution} onChange={onResolve} />}
-    </li>
-  );
-}
-
-/** Skip / Replace as a two-option radiogroup of square segments. */
-function Resolution({ citekey, value, onChange }: { citekey: string; value: ImportResolution; onChange: (value: ImportResolution) => void }) {
-  const { t } = useTranslation();
-  const options: ImportResolution[] = ['skip', 'replace'];
-  return (
-    <span
-      role="radiogroup"
-      aria-label={t('views.library.import.resolution', { key: citekey })}
-      className="flex shrink-0 border border-border"
-      onKeyDown={(e) => {
-        if (!['ArrowLeft', 'ArrowRight', 'ArrowUp', 'ArrowDown'].includes(e.key)) return;
-        e.preventDefault();
-        const next = value === 'skip' ? 'replace' : 'skip';
-        onChange(next);
-        (e.currentTarget.querySelector(`[data-value="${next}"]`) as HTMLElement | null)?.focus();
-      }}
-    >
-      {options.map((option) => (
-        <button
-          key={option}
-          type="button"
-          role="radio"
-          data-value={option}
-          aria-checked={value === option}
-          tabIndex={value === option ? 0 : -1}
-          onClick={() => onChange(option)}
-          className={cn(
-            'h-6 px-2 text-[12px] outline-none focus-visible:ring-2 focus-visible:ring-ring/50 focus-visible:ring-inset',
-            value === option ? (option === 'replace' ? 'bg-foreground text-background' : 'bg-muted text-foreground') : 'text-muted-foreground hover:text-foreground',
-          )}
-        >
-          {t(`views.library.import.${option}`)}
-        </button>
-      ))}
+    <span aria-hidden className="relative size-4">
+      <LinkIcon strokeWidth={STROKE} className={glyph('link')} />
+      <LoaderCircleIcon strokeWidth={STROKE} className={cn(glyph('busy'), state === 'busy' && 'animate-spin')} />
     </span>
   );
 }
 
-function warningText(w: ImportWarning, t: TFunction): string {
-  if (w.kind === 'malformed') return t('views.library.import.warning.malformed', { line: w.line ?? '?' });
-  if (w.kind === 'invalid') return t('views.library.import.warning.invalid', { key: w.key ?? '' });
-  return t('views.library.import.warning.duplicate-key', { key: w.key ?? '' });
-}
-
-function Warnings({ warnings, open, onToggle }: { warnings: readonly ImportWarning[]; open: boolean; onToggle: () => void }) {
+/** The one field: a small label above the input (a placeholder is never the label), formats and upload on the trailing edge. */
+function Field({ draft }: { draft: ImportDraft }) {
   const { t } = useTranslation();
+  const id = useId();
+  const [value, setValue] = useState('');
+  const fileRef = useRef<HTMLInputElement>(null);
+  const take = (text: string) => {
+    if (!text.trim()) return;
+    draft.addText(text);
+    setValue('');
+  };
   return (
-    <div>
-      <button type="button" aria-expanded={open} onClick={onToggle} className="flex items-center gap-1 text-[12px] text-warning outline-none focus-visible:underline">
-        {open ? <ChevronDownIcon aria-hidden strokeWidth={STROKE} className="size-3.5" /> : <ChevronRightIcon aria-hidden strokeWidth={STROKE} className="size-3.5" />}
-        <TriangleAlertIcon aria-hidden strokeWidth={STROKE} className="size-3.5" />
-        {t('views.library.import.warnings', { count: warnings.length })}
-      </button>
-      {open && (
-        <ul className="mt-1 max-h-28 overflow-y-auto pl-5 text-[12px] text-muted-foreground">
-          {warnings.map((w, i) => (
-            <li key={i}>{warningText(w, t)}</li>
-          ))}
-        </ul>
-      )}
+    <div
+      style={vtName('import-field', 'import-morph')}
+      className={cn(ROW_GRID, 'h-16')}
+      onDragOver={(e) => e.preventDefault()}
+      onDrop={(e) => {
+        const file = e.dataTransfer.files?.[0];
+        const text = e.dataTransfer.getData('text');
+        if (!file && !text) return;
+        e.preventDefault();
+        if (file) draft.addFile(file);
+        else take(text);
+      }}
+    >
+      <LeadIcon state={draft.looking > 0 ? 'busy' : 'link'} />
+      <span className="flex min-w-0 flex-col justify-center gap-0.5">
+        <label htmlFor={`${id}-input`} className="text-[12px] leading-4 text-muted-foreground">
+          {t('views.library.import.field.label')}
+        </label>
+        <input
+          id={`${id}-input`}
+          autoFocus
+          type="text"
+          inputMode="url"
+          autoComplete="off"
+          spellCheck={false}
+          placeholder={t('views.library.import.field.placeholder')}
+          value={value}
+          onChange={(e) => setValue(e.target.value)}
+          onPaste={(e) => {
+            const pasted = e.clipboardData.getData('text');
+            if (!pasted.trim()) return;
+            e.preventDefault();
+            take(pasted);
+          }}
+          onKeyDown={(e) => {
+            if (e.key !== 'Enter' || e.metaKey || e.ctrlKey) return;
+            e.preventDefault();
+            take(value);
+          }}
+          className="h-6 min-w-0 bg-transparent text-[15px] outline-none placeholder:text-muted-foreground"
+        />
+      </span>
+      <span className="-mr-1.5 flex items-center gap-0.5">
+        <InfoTip side="bottom" tool label={t('views.library.import.field.infoLabel')}>
+          {t('views.library.import.field.info')}
+        </InfoTip>
+        <Tooltip>
+          <TooltipTrigger asChild>
+            <Button type="button" variant="ghost" size="icon-sm" aria-label={t('views.library.import.field.upload')} onClick={() => fileRef.current?.click()} className="text-muted-foreground">
+              <FileUpIcon strokeWidth={STROKE} />
+            </Button>
+          </TooltipTrigger>
+          <TooltipContent side="bottom" sideOffset={6}>
+            {t('views.library.import.field.upload')}
+          </TooltipContent>
+        </Tooltip>
+        <input
+          ref={fileRef}
+          type="file"
+          accept=".bib,.ris,.json,text/x-bibtex,application/x-research-info-systems,application/json,text/plain"
+          className="sr-only"
+          tabIndex={-1}
+          aria-label={t('views.library.import.field.upload')}
+          onChange={(e) => {
+            const file = e.target.files?.[0];
+            e.target.value = '';
+            if (file) draft.addFile(file);
+          }}
+        />
+      </span>
     </div>
   );
 }
 
-function DoneStep({ result, onClose }: { result: ImportResult; onClose: () => void }) {
+/**
+ * The footer: the rows already say how each stands, so it speaks only when the button cannot act
+ * (nothing new, too large, an error). The primary action's width is reserved for its longest state;
+ * the shortcut and the spinner share one slot, so pressing it never resizes it. The shortcut is visual
+ * only (aria-hidden); assistive technology gets it from aria-keyshortcuts.
+ */
+function Footer({ draft }: { draft: ImportDraft }) {
   const { t } = useTranslation();
+  const errorMessage = useLibraryErrorMessage();
+  const busy = draft.phase === 'applying';
+  const error = draft.applyError ?? draft.previewError;
+  const message = draft.tooLarge
+    ? t('views.library.import.tooLarge')
+    : error
+      ? errorMessage(error)
+      : !draft.checking && draft.looking === 0 && draft.toImport === 0
+        ? t('views.library.import.nothing')
+        : null;
+  const isError = draft.tooLarge || !!error;
   return (
-    <div className="flex flex-col gap-4">
-      <p role="status" className="flex items-start gap-2.5 text-[13px]">
-        <CircleCheckIcon aria-hidden strokeWidth={STROKE} className="mt-0.5 size-4 shrink-0 text-success" />
-        <span>
-          {[
-            t('views.library.import.created', { count: result.created }),
-            t('views.library.import.replaced', { count: result.replaced }),
-            t('views.library.import.skipped', { count: result.skipped }),
-          ].join(' · ')}
-        </span>
+    <div style={vtName('import-footer', 'import-morph')} className={cn(ROW_GRID, 'h-12 border-t border-border bg-muted/50')}>
+      <span aria-hidden />
+      <p role={isError ? 'alert' : undefined} title={message ?? undefined} className={cn('truncate text-[12px]', isError ? 'text-error' : 'text-muted-foreground')}>
+        {message}
       </p>
-      <DialogFooter>
-        <Button type="button" autoFocus onClick={onClose}>
-          {t('common.close')}
-        </Button>
-      </DialogFooter>
+      <Button
+        type="button"
+        disabled={!draft.canApply && !busy}
+        aria-disabled={busy || undefined}
+        aria-keyshortcuts="Meta+Enter"
+        onClick={() => draft.apply()}
+        style={vtName('import-primary', 'import-morph')}
+        className="min-w-32 justify-between"
+      >
+        {/* The count is in the rows already; the button only names the action. */}
+        <span>{t('views.library.import.importButton')}</span>
+        <span className="relative flex h-5 w-8 items-center justify-end">
+          {busy ? (
+            <LoaderCircleIcon aria-label={t('views.library.import.applying')} strokeWidth={STROKE} className="size-3.5 animate-spin" />
+          ) : (
+            <Kbd aria-hidden className="bg-primary-foreground/15 text-primary-foreground">
+              ⌘↵
+            </Kbd>
+          )}
+        </span>
+      </Button>
     </div>
   );
 }

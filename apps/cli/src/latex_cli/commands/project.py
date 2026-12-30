@@ -64,7 +64,7 @@ def list_projects(st: State) -> None:
 @command(app, "create", help="Create a project from the minimal template, or register one.")
 def create(
     st: State,
-    path: Annotated[str, typer.Option("--path", help="Directory relative to the workspace root.")],
+    path: Annotated[str, typer.Option("--path", help="Directory relative to the projects root.")],
     name: Annotated[str | None, typer.Option("--name", help="Display name.")] = None,
     register: Annotated[
         bool,

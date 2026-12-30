@@ -1,0 +1,31 @@
+.cm-citation-card {
+  max-width: 26rem;
+  font-size: 12.5px;
+  line-height: 1.45;
+  text-wrap: pretty;
+  overflow-wrap: anywhere;
+}
+.cm-citation-title {
+  font-weight: 600;
+}
+.cm-citation-muted {
+  color: var(--muted-foreground);
+}
+.cm-citation-heading {
+  margin-top: 8px;
+  color: var(--muted-foreground);
+}
+.cm-citation-list {
+  margin: 0;
+  padding-left: 1.1em;
+  list-style: disc;
+}
+.cm-citation-link {
+  display: inline-block;
+  margin-top: 8px;
+  color: var(--primary);
+}
+.cm-citation-link:hover,
+.cm-citation-link:focus-visible {
+  text-decoration: underline;
+}

@@ -3,7 +3,7 @@
 from __future__ import annotations
 
 import json
-from collections.abc import Sequence
+from collections.abc import Mapping, Sequence
 from datetime import datetime
 from typing import Any
 
@@ -11,10 +11,12 @@ from sqlalchemy import Connection, delete, exists, func, insert, select, update
 from sqlalchemy.dialects.sqlite import insert as sqlite_insert
 
 from latex_api.domain.library import (
+    LabelRef,
     LibraryFileRecord,
     ProjectRef,
     Reference,
     ReferenceData,
+    ReferenceFile,
     fold,
 )
 
@@ -24,6 +26,9 @@ from .timefmt import from_db, opt_from_db, to_db
 
 _R = t.reference
 _PR = t.project_reference
+_P = t.project
+_RF = t.reference_file
+_M = t.reference_mark
 
 
 def _row_values(data: ReferenceData) -> dict[str, Any]:
@@ -39,23 +44,67 @@ def _row_values(data: ReferenceData) -> dict[str, Any]:
     }
 
 
+def _labels(raw: str) -> tuple[LabelRef, ...]:
+    return tuple(
+        sorted((LabelRef(*x) for x in json.loads(raw)), key=lambda x: (fold(x.name), x.id))
+    )
+
+
 class SqlLibraryRepository:
     def __init__(self, conn: Connection) -> None:
         self._c = conn
 
     def _query(self):  # type: ignore[no-untyped-def]
-        count = (
-            select(func.count())
-            .where(_PR.c.reference_id == _R.c.id)
+        # The names travel with each row, so listing the library stays one query.
+        projects = (
+            select(func.json_group_array(func.json_array(_P.c.id, _P.c.display_name)))
+            .where(_PR.c.reference_id == _R.c.id, _P.c.id == _PR.c.project_id)
+            .correlate(_R)
             .scalar_subquery()
-            .label("project_count")
+            .label("projects")
         )
-        return select(_R, count)
+        collections = (
+            select(func.json_group_array(func.json_array(t.collection.c.id, t.collection.c.name)))
+            .where(
+                t.reference_collection.c.reference_id == _R.c.id,
+                t.collection.c.id == t.reference_collection.c.collection_id,
+            )
+            .correlate(_R)
+            .scalar_subquery()
+            .label("collections")
+        )
+        tags = (
+            select(func.json_group_array(func.json_array(t.tag.c.id, t.tag.c.name, t.tag.c.color)))
+            .where(
+                t.reference_tag.c.reference_id == _R.c.id,
+                t.tag.c.id == t.reference_tag.c.tag_id,
+            )
+            .correlate(_R)
+            .scalar_subquery()
+            .label("tags")
+        )
+        return select(
+            _R,
+            projects,
+            collections,
+            tags,
+            _M.c.favorite,
+            _M.c.reading_state,
+            _RF.c.original_name.label("file_name"),
+            _RF.c.size_bytes.label("file_size"),
+            _RF.c.added_at.label("file_added_at"),
+            _RF.c.expires_at.label("file_expires_at"),
+        ).select_from(
+            _R.outerjoin(_RF, _RF.c.reference_id == _R.c.id).outerjoin(
+                _M, _M.c.reference_id == _R.c.id
+            )
+        )
 
     @staticmethod
     def _to_entity(row: Any) -> Reference:
         m = row._mapping
         fields = tuple((str(n), str(v)) for n, v in json.loads(m["fields"]))
+        projects = [ProjectRef(id_, name) for id_, name in json.loads(m["projects"])]
         return Reference(
             id=m["id"],
             data=ReferenceData(
@@ -69,7 +118,19 @@ class SqlLibraryRepository:
             ),
             created_at=from_db(m["created_at"]),
             updated_at=from_db(m["updated_at"]),
-            project_count=int(m["project_count"] or 0),
+            projects=tuple(sorted(projects, key=lambda p: (p.display_name.lower(), p.id))),
+            file=None
+            if m["file_name"] is None
+            else ReferenceFile(
+                original_name=m["file_name"],
+                size_bytes=int(m["file_size"]),
+                added_at=from_db(m["file_added_at"]),
+                expires_at=from_db(m["file_expires_at"]),
+            ),
+            collections=_labels(m["collections"]),
+            tags=_labels(m["tags"]),
+            favorite=bool(m["favorite"]),
+            reading_state=m["reading_state"] or "unread",
         )
 
     def _many(self, q: Any) -> list[Reference]:
@@ -159,16 +220,6 @@ class SqlLibraryRepository:
             found.update(r.project_id for r in rows)
         return sorted(found)
 
-    def project_refs(self, reference_id: str) -> Sequence[ProjectRef]:
-        p = t.project
-        rows = self._c.execute(
-            select(p.c.id, p.c.display_name)
-            .join(_PR, _PR.c.project_id == p.c.id)
-            .where(_PR.c.reference_id == reference_id)
-            .order_by(func.lower(p.c.display_name), p.c.id)
-        )
-        return [ProjectRef(r.id, r.display_name) for r in rows]
-
     def usage_count(self, project_id: str) -> int:
         q = select(func.count()).where(_PR.c.project_id == project_id)
         return int(self._c.execute(q).scalar_one())
@@ -209,6 +260,37 @@ class SqlLibraryRepository:
             delete(_PR).where(_PR.c.project_id == project_id, _PR.c.reference_id == reference_id)
         )
         return res.rowcount == 1
+
+    # -- temporary PDFs ------------------------------------------------------------------------
+
+    def save_file(self, reference_id: str, file: ReferenceFile) -> None:
+        values = {
+            "original_name": file.original_name,
+            "size_bytes": file.size_bytes,
+            "added_at": to_db(file.added_at),
+            "expires_at": to_db(file.expires_at),
+        }
+        stmt = sqlite_insert(_RF).values(reference_id=reference_id, **values)
+        self._c.execute(stmt.on_conflict_do_update(index_elements=["reference_id"], set_=values))
+
+    def renew_file(self, reference_id: str, expires_at: datetime) -> None:
+        self._c.execute(
+            update(_RF)
+            .where(_RF.c.reference_id == reference_id)
+            .values(expires_at=to_db(expires_at))
+        )
+
+    def delete_files(self, reference_ids: Sequence[str] | None) -> None:
+        if reference_ids is None:
+            self._c.execute(delete(_RF))
+            return
+        for i in range(0, len(reference_ids), 500):
+            chunk = list(reference_ids[i : i + 500])
+            self._c.execute(delete(_RF).where(_RF.c.reference_id.in_(chunk)))
+
+    def file_expirations(self) -> Mapping[str, datetime]:
+        rows = self._c.execute(select(_RF.c.reference_id, _RF.c.expires_at))
+        return {r.reference_id: from_db(r.expires_at) for r in rows}
 
     # -- generated file ownership ------------------------------------------------------------
 

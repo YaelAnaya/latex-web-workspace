@@ -264,6 +264,8 @@ async def test_idle_stop_and_transparent_restart_with_replay(fake: Fake) -> None
         assert not first.running and sup.running_projects() == []
         await sup.ensure(target)
         assert sup.state(target.project_id) == "ready" and sup.starts == 2
+        # A notification has no answer: the server can record it after `ensure` returns.
+        await _until(lambda: len(fake.events("textDocument/didOpen")) >= 2)
         texts = [e["text"] for e in fake.events("textDocument/didOpen")]
         assert texts == ["replayed", "replayed"]  # replayed after each start
     finally:

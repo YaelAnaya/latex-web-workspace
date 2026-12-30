@@ -35,9 +35,9 @@ export { expect };
 
 export const mod = 'ControlOrMeta';
 
-/* ----------------------------- workspace ----------------------------- */
+/* ----------------------------- editor ----------------------------- */
 
-export async function openWorkspace(page: Page, projectId: string): Promise<void> {
+export async function openEditor(page: Page, projectId: string): Promise<void> {
   await page.goto(`/projects/${projectId}`);
   await expect(page.getByRole('tree', { name: 'Explorer' })).toBeVisible();
 }
@@ -70,7 +70,7 @@ export function editorContent(page: Page): Locator {
 
 /* eslint-disable @typescript-eslint/no-explicit-any */
 /**
- * Runs `body(view, arg)` in the page against the workspace's CodeMirror EditorView
+ * Runs `body(view, arg)` in the page against the editor's CodeMirror EditorView
  * (found the way EditorView.findFromDOM does: `.cm-content`.cmTile.root.view).
  */
 export async function withEditorView<R, A = undefined>(page: Page, body: (view: any, arg: A) => R, arg?: A): Promise<R> {

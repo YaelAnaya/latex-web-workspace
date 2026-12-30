@@ -1,4 +1,4 @@
--- SQLite reference DDL at Alembic head (0005_library); tests/test_api_migrations.py
+-- SQLite reference DDL at Alembic head (0007_reference_proposals); tests/test_api_migrations.py
 -- checks the migrated sqlite_master against this file. No credentials are stored (ADR-0006).
 PRAGMA foreign_keys = ON;
 CREATE TABLE project (
@@ -132,20 +132,20 @@ CREATE TABLE audit_event (
 );
 CREATE INDEX idx_audit_project ON audit_event(project_id, created_at DESC);
 CREATE INDEX idx_proposal_pending ON patch_proposal(project_id, status, expires_at);
-CREATE TABLE workspace (
+CREATE TABLE space (
   id TEXT PRIMARY KEY NOT NULL,
   name TEXT NOT NULL CHECK (length(trim(name)) BETWEEN 1 AND 80),
   created_at TEXT NOT NULL,
   updated_at TEXT NOT NULL
 );
-CREATE UNIQUE INDEX idx_workspace_name ON workspace(name COLLATE NOCASE);
-CREATE TABLE workspace_project (
-  workspace_id TEXT NOT NULL REFERENCES workspace(id) ON DELETE CASCADE,
+CREATE UNIQUE INDEX idx_space_name ON space(name COLLATE NOCASE);
+CREATE TABLE space_project (
+  space_id TEXT NOT NULL REFERENCES space(id) ON DELETE CASCADE,
   project_id TEXT NOT NULL REFERENCES project(id) ON DELETE CASCADE,
   added_at TEXT NOT NULL,
-  PRIMARY KEY (workspace_id, project_id)
+  PRIMARY KEY (space_id, project_id)
 );
-CREATE UNIQUE INDEX idx_workspace_project_project ON workspace_project(project_id);
+CREATE UNIQUE INDEX idx_space_project_project ON space_project(project_id);
 CREATE TABLE project_lifecycle (
   project_id TEXT PRIMARY KEY REFERENCES project(id) ON DELETE CASCADE,
   archived_at TEXT,
@@ -172,9 +172,181 @@ CREATE TABLE project_reference (
   PRIMARY KEY (project_id, reference_id)
 );
 CREATE INDEX idx_project_reference_reference ON project_reference(reference_id);
+CREATE TABLE research_session (
+  id TEXT PRIMARY KEY NOT NULL,
+  project_id TEXT NOT NULL REFERENCES project(id) ON DELETE CASCADE,
+  name TEXT NOT NULL,
+  objective TEXT NOT NULL,
+  status TEXT NOT NULL CHECK (status IN ('draft','running','paused','completed','cancelled')),
+  databases TEXT NOT NULL CHECK (json_valid(databases)),
+  year_from INTEGER,
+  year_to INTEGER,
+  inclusion_criteria TEXT NOT NULL,
+  exclusion_criteria TEXT NOT NULL,
+  notes TEXT NOT NULL,
+  client_label TEXT,
+  idempotency_key TEXT NOT NULL,
+  request_hash TEXT NOT NULL,
+  revision INTEGER NOT NULL,
+  created_at TEXT NOT NULL,
+  updated_at TEXT NOT NULL,
+  finished_at TEXT,
+  UNIQUE (project_id, idempotency_key)
+);
+CREATE TABLE research_query (
+  id TEXT PRIMARY KEY NOT NULL,
+  session_id TEXT NOT NULL REFERENCES research_session(id) ON DELETE CASCADE,
+  database TEXT NOT NULL,
+  query TEXT NOT NULL,
+  filters TEXT NOT NULL,
+  platform_total INTEGER CHECK (platform_total >= 0),
+  examined INTEGER NOT NULL CHECK (examined >= 0),
+  note TEXT NOT NULL,
+  idempotency_key TEXT NOT NULL,
+  request_hash TEXT NOT NULL,
+  executed_at TEXT NOT NULL,
+  UNIQUE (session_id, idempotency_key)
+);
+CREATE TABLE reference_import (
+  id TEXT PRIMARY KEY NOT NULL,
+  project_id TEXT NOT NULL REFERENCES project(id) ON DELETE CASCADE,
+  session_id TEXT REFERENCES research_session(id) ON DELETE SET NULL,
+  query_id TEXT REFERENCES research_query(id) ON DELETE SET NULL,
+  idempotency_key TEXT NOT NULL,
+  request_hash TEXT NOT NULL,
+  results TEXT NOT NULL CHECK (json_valid(results)),
+  duplicates INTEGER NOT NULL,
+  client_label TEXT,
+  created_at TEXT NOT NULL,
+  UNIQUE (project_id, idempotency_key)
+);
+CREATE INDEX idx_research_session_project ON research_session(project_id, updated_at DESC);
+CREATE TABLE reference_proposal (
+  id TEXT PRIMARY KEY NOT NULL,
+  identity TEXT NOT NULL,
+  bibtex TEXT NOT NULL,
+  citekey TEXT NOT NULL,
+  entry_type TEXT NOT NULL,
+  fields TEXT NOT NULL CHECK (json_valid(fields)),
+  doi TEXT,
+  title TEXT,
+  author TEXT,
+  year TEXT,
+  sources TEXT NOT NULL CHECK (json_valid(sources)),
+  source_url TEXT,
+  note TEXT,
+  client_key TEXT NOT NULL,
+  client_label TEXT,
+  status TEXT NOT NULL CHECK (status IN ('pending','accepted','rejected')),
+  created_at TEXT NOT NULL,
+  decided_at TEXT,
+  reference_id TEXT REFERENCES reference(id) ON DELETE SET NULL,
+  project_id TEXT REFERENCES project(id) ON DELETE SET NULL,
+  session_id TEXT REFERENCES research_session(id) ON DELETE SET NULL,
+  query_id TEXT REFERENCES research_query(id) ON DELETE SET NULL,
+  import_id TEXT REFERENCES reference_import(id) ON DELETE SET NULL,
+  classification TEXT,
+  analysis_level TEXT,
+  summary TEXT,
+  keywords TEXT,
+  full_text TEXT,
+  verification TEXT,
+  retrieved_at TEXT,
+  original_bibtex TEXT,
+  decision_reason TEXT);
+CREATE UNIQUE INDEX idx_reference_proposal_pending ON reference_proposal(identity) WHERE status = 'pending';
+CREATE INDEX idx_reference_proposal_status ON reference_proposal(status, created_at DESC);
+CREATE INDEX idx_reference_proposal_session ON reference_proposal(session_id);
+CREATE INDEX idx_reference_proposal_import ON reference_proposal(import_id);
 CREATE TABLE project_library_file (
   project_id TEXT PRIMARY KEY NOT NULL REFERENCES project(id) ON DELETE CASCADE,
   path TEXT NOT NULL DEFAULT 'pliego.bib',
   generated_hash TEXT,
   generated_at TEXT
 );
+CREATE TABLE reference_file (
+  reference_id TEXT PRIMARY KEY NOT NULL REFERENCES reference(id) ON DELETE CASCADE,
+  original_name TEXT NOT NULL,
+  size_bytes INTEGER NOT NULL CHECK (size_bytes > 0),
+  added_at TEXT NOT NULL,
+  expires_at TEXT NOT NULL
+);
+CREATE TABLE collection (
+  id TEXT PRIMARY KEY NOT NULL,
+  parent_id TEXT REFERENCES collection(id) ON DELETE CASCADE,
+  name TEXT NOT NULL,
+  name_folded TEXT NOT NULL,
+  created_at TEXT NOT NULL,
+  updated_at TEXT NOT NULL
+);
+CREATE TABLE reference_collection (
+  reference_id TEXT NOT NULL REFERENCES reference(id) ON DELETE CASCADE,
+  collection_id TEXT NOT NULL REFERENCES collection(id) ON DELETE CASCADE,
+  PRIMARY KEY (reference_id, collection_id)
+);
+CREATE TABLE tag (
+  id TEXT PRIMARY KEY NOT NULL,
+  name TEXT NOT NULL,
+  name_folded TEXT NOT NULL UNIQUE,
+  color TEXT NOT NULL,
+  created_at TEXT NOT NULL,
+  updated_at TEXT NOT NULL
+);
+CREATE TABLE reference_tag (
+  reference_id TEXT NOT NULL REFERENCES reference(id) ON DELETE CASCADE,
+  tag_id TEXT NOT NULL REFERENCES tag(id) ON DELETE CASCADE,
+  PRIMARY KEY (reference_id, tag_id)
+);
+CREATE TABLE reference_mark (
+  reference_id TEXT PRIMARY KEY NOT NULL REFERENCES reference(id) ON DELETE CASCADE,
+  favorite INTEGER NOT NULL CHECK (favorite IN (0,1)),
+  reading_state TEXT NOT NULL CHECK (reading_state IN ('unread','reading','read'))
+);
+CREATE TABLE proposal_collection (
+  proposal_id TEXT PRIMARY KEY NOT NULL REFERENCES reference_proposal(id) ON DELETE CASCADE,
+  collection_id TEXT NOT NULL REFERENCES collection(id) ON DELETE CASCADE
+);
+CREATE UNIQUE INDEX idx_collection_name ON collection(COALESCE(parent_id, ''), name_folded);
+CREATE INDEX idx_reference_collection_collection ON reference_collection(collection_id);
+CREATE INDEX idx_reference_tag_tag ON reference_tag(tag_id);
+CREATE TABLE reference_annotation (
+  id TEXT PRIMARY KEY NOT NULL,
+  reference_id TEXT NOT NULL REFERENCES reference(id) ON DELETE CASCADE,
+  page INTEGER NOT NULL CHECK (page >= 1),
+  quote TEXT NOT NULL,
+  prefix TEXT NOT NULL,
+  suffix TEXT NOT NULL,
+  comment TEXT NOT NULL,
+  color TEXT NOT NULL,
+  created_at TEXT NOT NULL,
+  updated_at TEXT NOT NULL
+);
+CREATE TABLE research_finding (
+  id TEXT PRIMARY KEY NOT NULL,
+  project_id TEXT NOT NULL REFERENCES project(id) ON DELETE CASCADE,
+  reference_id TEXT REFERENCES reference(id) ON DELETE CASCADE,
+  kind TEXT NOT NULL CHECK (kind IN ('review','source','interpretation','hypothesis','gap')),
+  dimension TEXT NOT NULL,
+  statement TEXT NOT NULL,
+  quote TEXT NOT NULL,
+  locator TEXT NOT NULL,
+  coverage TEXT CHECK (coverage IN ('abstract','partial','full_text')),
+  sections TEXT NOT NULL,
+  counter_search TEXT NOT NULL,
+  status TEXT NOT NULL CHECK (status IN ('pending','accepted','rejected')),
+  client_label TEXT,
+  content_hash TEXT NOT NULL,
+  created_at TEXT NOT NULL,
+  decided_at TEXT,
+  CHECK ((kind = 'gap') = (reference_id IS NULL)),
+  CHECK ((kind = 'review') = (coverage IS NOT NULL)),
+  UNIQUE (project_id, content_hash)
+);
+CREATE TABLE gap_evidence (
+  gap_id TEXT NOT NULL REFERENCES research_finding(id) ON DELETE CASCADE,
+  evidence_id TEXT NOT NULL REFERENCES research_finding(id) ON DELETE CASCADE,
+  PRIMARY KEY (gap_id, evidence_id)
+);
+CREATE INDEX idx_reference_annotation_reference ON reference_annotation(reference_id, page);
+CREATE INDEX idx_research_finding_reference ON research_finding(reference_id);
+CREATE INDEX idx_gap_evidence_evidence ON gap_evidence(evidence_id);

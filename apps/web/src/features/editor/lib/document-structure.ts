@@ -1,8 +1,8 @@
 import type { Text } from '@codemirror/state';
 
 /**
- * Local, synchronous view of a LaTeX document's structure for the editor
- * breadcrumb and the sticky section header. Independent of the LSP (works
+ * Local, synchronous view of a LaTeX document's structure for the sticky
+ * section header. Independent of the LSP (works
  * offline and for untrusted projects); the Outline panel keeps using
  * texlab's symbols. Comments and verbatim-like environments are skipped.
  */
@@ -74,36 +74,6 @@ export function sectionPathAt(headings: readonly SectionHeading[], pos: number):
     path.push(heading);
   }
   return path;
-}
-
-/** Environments open at `pos` (outermost first), excluding `document`. Scans up to `pos`. */
-export function environmentsAt(doc: Text, pos: number): string[] {
-  const stack: string[] = [];
-  const end = doc.lineAt(pos);
-  let lineNumber = 0;
-  for (const raw of doc.iterLines(1, end.number + 1)) {
-    lineNumber++;
-    const isLast = lineNumber === end.number;
-    let text = isLast ? raw.slice(0, pos - end.from) : raw;
-    const top = stack[stack.length - 1];
-    if (!top || !VERBATIM.has(top)) text = stripComment(text);
-    for (const m of text.matchAll(/\\(begin|end)\{([^}]*)\}/g)) {
-      const current = stack[stack.length - 1];
-      if (current && VERBATIM.has(current) && !(m[1] === 'end' && m[2] === current)) continue;
-      if (m[1] === 'begin') stack.push(m[2]!);
-      else {
-        const index = stack.lastIndexOf(m[2]!);
-        if (index >= 0) stack.length = index;
-      }
-    }
-  }
-  return stack.filter((env) => env !== 'document');
-}
-
-/** Whether `pos` is before `\begin{document}` (only meaningful for a root file). */
-export function inPreamble(doc: Text, pos: number): boolean {
-  const before = doc.sliceString(0, pos);
-  return /\\documentclass/.test(before) && !/\\begin\{document\}/.test(before);
 }
 
 const headingCache = new WeakMap<Text, SectionHeading[]>();

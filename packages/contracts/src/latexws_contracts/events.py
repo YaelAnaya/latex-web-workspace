@@ -51,7 +51,7 @@ ProjectChange = Literal[
     "trust",
     "unregistered",
     "lifecycle",
-    "workspaces",
+    "spaces",
     "library",
 ]
 

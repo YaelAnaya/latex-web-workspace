@@ -23,14 +23,14 @@ import {
   texProcessesUnder,
   toastRegion,
 } from '../support/build';
-import { editorCursor, editorTab, editorText, expect, mod, openFile, openWorkspace, buildStatus, test } from '../support/fixtures';
+import { editorCursor, editorTab, editorText, expect, mod, openFile, openEditor, buildStatus, test } from '../support/fixtures';
 
-/** Trusted thesis with one successful build already done through the API, workspace open with the PDF shown. */
+/** Trusted thesis with one successful build already done through the API, editor open with the PDF shown. */
 async function openBuiltThesis(page: import('@playwright/test').Page, settings: Record<string, unknown> = {}) {
   const fx = await fixtureProject('thesis', { trusted: true, settings });
   const first = await waitForBuild(fx.project.id, (await startBuild(fx.project.id)).id, 110_000);
   expect(first.status, JSON.stringify(first)).toBe('succeeded');
-  await openWorkspace(page, fx.project.id);
+  await openEditor(page, fx.project.id);
   await expectPdfRendered(page, 2);
   return { ...fx, first };
 }
@@ -39,7 +39,7 @@ test.describe('build and PDF', () => {
   test('untrusted project: Build asks for trust, then builds and renders a multi-page PDF', async ({ page }) => {
     const { project } = await fixtureProject('thesis');
     expect(project.trusted).toBe(false);
-    await openWorkspace(page, project.id);
+    await openEditor(page, project.id);
 
     await buildButton(page).click();
     const dialog = page.getByRole('alertdialog', { name: 'Trust this project?' });
@@ -146,7 +146,7 @@ test.describe('build and PDF', () => {
       '\\section{Spin}\n\\newcount\\spin\n\\loop\\advance\\spin by 1 \\ifnum\\spin<2000000000 \\repeat\nDone.\n',
     );
     const root = process.env.E2E_ROOT!;
-    await openWorkspace(page, project.id);
+    await openEditor(page, project.id);
 
     await buildButton(page).click();
     // The build is really compiling: a TeX process of this stack exists.

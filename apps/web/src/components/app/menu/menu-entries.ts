@@ -13,7 +13,7 @@ export type MenuEntry =
       onSelect: () => void;
       destructive?: boolean;
       disabled?: boolean;
-      /** Toggle-like items (e.g. workspace membership): shows a check and keeps the menu open. */
+      /** Toggle-like items (e.g. space membership): shows a check and keeps the menu open. */
       checked?: boolean;
     }
   | { type: 'sub'; id: string; label: string; icon?: LucideIcon; entries: MenuEntry[]; empty?: string }

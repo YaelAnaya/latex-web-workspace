@@ -334,7 +334,7 @@ def _attempt_snapshot(
         with scanner.open_root(root_parts) as root_fd:
             return _copy_tree(scanner, root_fd, project_root, root_tex, root_pdf, dest, limits)
     except DomainError as exc:
-        raise SnapshotError("PROJECT_ROOT_UNAVAILABLE", "Project root is not available") from exc
+        raise SnapshotError("PROJECT_FOLDER_UNAVAILABLE", "Project root is not available") from exc
 
 
 def _copy_tree(

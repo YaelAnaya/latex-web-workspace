@@ -33,7 +33,7 @@ export interface paths {
         };
         /**
          * Get Doctor
-         * @description Diagnostics: database, directories, workspace mount, worker and toolchain (no secrets).
+         * @description Diagnostics: database, directories, projects root, worker and toolchain (no secrets).
          */
         get: operations["getDoctor"];
         put?: never;
@@ -75,8 +75,8 @@ export interface paths {
          * List Projects
          * @description Registered projects. ``status=active`` excludes archived and trashed projects.
          *
-         *     ``workspace=<id>`` lists one workspace's members (404 ``WORKSPACE_NOT_FOUND`` if unknown);
-         *     ``workspace=none`` lists the projects that are in no workspace.
+         *     ``space=<id>`` lists one space's members (404 ``SPACE_NOT_FOUND`` if unknown);
+         *     ``space=none`` lists the projects that are in no space.
          */
         get: operations["listProjects"];
         put?: never;
@@ -91,7 +91,7 @@ export interface paths {
         patch?: never;
         trace?: never;
     };
-    "/api/v1/projects/batch/workspace": {
+    "/api/v1/projects/batch/space": {
         parameters: {
             query?: never;
             header?: never;
@@ -101,12 +101,12 @@ export interface paths {
         get?: never;
         put?: never;
         /**
-         * Set Projects Workspace
-         * @description Move every listed project into a workspace (replacing its current one), or clear their
-         *     workspace with ``workspaceId: null``. One unit of work: an unknown project
-         *     (404 ``PROJECT_NOT_FOUND``) or workspace (404 ``WORKSPACE_NOT_FOUND``) changes nothing.
+         * Set Projects Space
+         * @description Move every listed project into a space (replacing its current one), or clear their
+         *     space with ``spaceId: null``. One unit of work: an unknown project
+         *     (404 ``PROJECT_NOT_FOUND``) or space (404 ``SPACE_NOT_FOUND``) changes nothing.
          */
-        post: operations["setProjectsWorkspace"];
+        post: operations["setProjectsSpace"];
         delete?: never;
         options?: never;
         head?: never;
@@ -958,7 +958,7 @@ export interface paths {
         patch?: never;
         trace?: never;
     };
-    "/api/v1/workspaces": {
+    "/api/v1/spaces": {
         parameters: {
             query?: never;
             header?: never;
@@ -966,42 +966,42 @@ export interface paths {
             cookie?: never;
         };
         /**
-         * List Workspaces
-         * @description Every workspace, sorted by name (case-insensitive).
+         * List Spaces
+         * @description Every space, sorted by name (case-insensitive).
          */
-        get: operations["listWorkspaces"];
+        get: operations["listSpaces"];
         put?: never;
-        /** Create Workspace */
-        post: operations["createWorkspace"];
+        /** Create Space */
+        post: operations["createSpace"];
         delete?: never;
         options?: never;
         head?: never;
         patch?: never;
         trace?: never;
     };
-    "/api/v1/workspaces/{workspaceId}": {
+    "/api/v1/spaces/{spaceId}": {
         parameters: {
             query?: never;
             header?: never;
             path?: never;
             cookie?: never;
         };
-        /** Get Workspace */
-        get: operations["getWorkspace"];
+        /** Get Space */
+        get: operations["getSpace"];
         put?: never;
         post?: never;
         /**
-         * Delete Workspace
+         * Delete Space
          * @description Delete the group only; its projects stay registered and on disk.
          */
-        delete: operations["deleteWorkspace"];
+        delete: operations["deleteSpace"];
         options?: never;
         head?: never;
-        /** Rename Workspace */
-        patch: operations["renameWorkspace"];
+        /** Rename Space */
+        patch: operations["renameSpace"];
         trace?: never;
     };
-    "/api/v1/workspaces/{workspaceId}/projects/{projectId}": {
+    "/api/v1/spaces/{spaceId}/projects/{projectId}": {
         parameters: {
             query?: never;
             header?: never;
@@ -1011,15 +1011,15 @@ export interface paths {
         get?: never;
         /**
          * Add Project
-         * @description Moves the project into this workspace (replacing its current one). Idempotent.
+         * @description Moves the project into this space (replacing its current one). Idempotent.
          */
-        put: operations["addProjectToWorkspace"];
+        put: operations["addProjectToSpace"];
         post?: never;
         /**
          * Remove Project
-         * @description Clears the project's workspace only if it is this one. Idempotent: otherwise a no-op.
+         * @description Clears the project's space only if it is this one. Idempotent: otherwise a no-op.
          */
-        delete: operations["removeProjectFromWorkspace"];
+        delete: operations["removeProjectFromSpace"];
         options?: never;
         head?: never;
         patch?: never;
@@ -1089,9 +1089,58 @@ export interface paths {
         post?: never;
         /**
          * Delete Reference
-         * @description Delete the reference and its usages; the projects that used it are regenerated.
+         * @description Delete the reference, its usages and its PDF; the projects that used it are regenerated.
          */
         delete: operations["deleteReference"];
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
+    "/api/v1/library/references/{referenceId}/file": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        /**
+         * Get Reference File
+         * @description Opening the PDF postpones its expiry. 404 ``REFERENCE_FILE_NOT_FOUND`` without one.
+         */
+        get: operations["getReferenceFile"];
+        /**
+         * Save Reference File
+         * @description Attach a PDF (multipart), replacing the one it had. It is a temporary copy: it is deleted
+         *     30 days after it was last opened.
+         */
+        put: operations["saveReferenceFile"];
+        post?: never;
+        /**
+         * Delete Reference File
+         * @description Delete the PDF and keep the reference (idempotent).
+         */
+        delete: operations["deleteReferenceFile"];
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
+    "/api/v1/library/files": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        get?: never;
+        put?: never;
+        post?: never;
+        /**
+         * Delete Reference Files
+         * @description Delete every temporary PDF of the library; the references stay.
+         */
+        delete: operations["deleteReferenceFiles"];
         options?: never;
         head?: never;
         patch?: never;
@@ -1264,6 +1313,564 @@ export interface paths {
         patch?: never;
         trace?: never;
     };
+    "/api/v1/library/collections": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        /**
+         * List Collections
+         * @description Every collection by name; `parentId` makes the tree.
+         */
+        get: operations["listCollections"];
+        put?: never;
+        /** Create Collection */
+        post: operations["createCollection"];
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
+    "/api/v1/library/collections/{collectionId}": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        get?: never;
+        put?: never;
+        post?: never;
+        /**
+         * Delete Collection
+         * @description Delete it with its subcollections. Their references stay in the library.
+         */
+        delete: operations["deleteCollection"];
+        options?: never;
+        head?: never;
+        /**
+         * Update Collection
+         * @description Rename it or move it: `parentId: null` moves it to the top, leaving it out does not move
+         *     it. `409 COLLECTION_CYCLE` inside itself.
+         */
+        patch: operations["updateCollection"];
+        trace?: never;
+    };
+    "/api/v1/library/tags": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        /** List Tags */
+        get: operations["listTags"];
+        put?: never;
+        /**
+         * Create Tag
+         * @description `409 TAG_EXISTS` (with `existingId`) when only the case or the spaces differ.
+         */
+        post: operations["createTag"];
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
+    "/api/v1/library/tags/{tagId}": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        get?: never;
+        put?: never;
+        post?: never;
+        /**
+         * Delete Tag
+         * @description Delete the tag; its references stay in the library.
+         */
+        delete: operations["deleteTag"];
+        options?: never;
+        head?: never;
+        /** Update Tag */
+        patch: operations["updateTag"];
+        trace?: never;
+    };
+    "/api/v1/library/references/batch/organize": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        get?: never;
+        put?: never;
+        /**
+         * Organize References
+         * @description File, tag and mark several references; all or nothing. What is left out stays as it is.
+         */
+        post: operations["organizeReferences"];
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
+    "/api/v1/library/references/{referenceId}/annotations": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        /** List Annotations */
+        get: operations["listAnnotations"];
+        put?: never;
+        /**
+         * Create Annotation
+         * @description Kept with the reference: the temporary PDF can expire or change.
+         */
+        post: operations["createAnnotation"];
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
+    "/api/v1/library/annotations/{annotationId}": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        get?: never;
+        put?: never;
+        post?: never;
+        /** Delete Annotation */
+        delete: operations["deleteAnnotation"];
+        options?: never;
+        head?: never;
+        /** Update Annotation */
+        patch: operations["updateAnnotation"];
+        trace?: never;
+    };
+    "/api/v1/research/summary": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        /**
+         * Get Research Summary
+         * @description The projects that have research, with how much waits for a person.
+         */
+        get: operations["getResearchSummary"];
+        put?: never;
+        post?: never;
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
+    "/api/v1/projects/{projectId}/research/findings": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        /**
+         * List Research Findings
+         * @description Every review, evidence and gap of the project, oldest first.
+         */
+        get: operations["listResearchFindings"];
+        put?: never;
+        post?: never;
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
+    "/api/v1/projects/{projectId}/research/findings/reviews": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        get?: never;
+        put?: never;
+        /**
+         * Propose Paper Review
+         * @description The same content again returns the same finding, with its decision.
+         */
+        post: operations["proposePaperReview"];
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
+    "/api/v1/projects/{projectId}/research/findings/evidence": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        get?: never;
+        put?: never;
+        /**
+         * Propose Evidence
+         * @description `422 EVIDENCE_WITHOUT_SOURCE`: what the paper says needs its words and their place.
+         */
+        post: operations["proposeEvidence"];
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
+    "/api/v1/projects/{projectId}/research/findings/gaps": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        get?: never;
+        put?: never;
+        /** Propose Research Gap */
+        post: operations["proposeResearchGap"];
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
+    "/api/v1/projects/{projectId}/research/findings/{findingId}/decision": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        get?: never;
+        /**
+         * Decide Research Finding
+         * @description Human-only. `409 GAP_UNTESTED` when no search tried to refute the gap.
+         */
+        put: operations["decideResearchFinding"];
+        post?: never;
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
+    "/api/v1/library/proposals": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        /**
+         * List Reference Proposals
+         * @description References suggested by agents. An agent sees only its own.
+         */
+        get: operations["listReferenceProposals"];
+        put?: never;
+        /**
+         * Propose References
+         * @description Suggest references. The library does not change until a person accepts each one.
+         */
+        post: operations["proposeReferences"];
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
+    "/api/v1/library/proposals/{proposalId}/accept": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        get?: never;
+        put?: never;
+        /**
+         * Accept Reference Proposal
+         * @description Human only: create the reference in the library under a free key, or resolve the match
+         *     with an existing one. `409` when the library changed since it was reviewed.
+         */
+        post: operations["acceptReferenceProposal"];
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
+    "/api/v1/library/proposals/{proposalId}/reject": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        get?: never;
+        put?: never;
+        /**
+         * Reject Reference Proposal
+         * @description Human only: dismiss it. The same article is not suggested again.
+         */
+        post: operations["rejectReferenceProposal"];
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
+    "/api/v1/library/proposals/{proposalId}": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        get?: never;
+        /**
+         * Update Reference Proposal
+         * @description Human only: correct a pending entry. What the agent sent stays in `originalBibtex`.
+         */
+        put: operations["updateReferenceProposal"];
+        post?: never;
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
+    "/api/v1/library/proposals/decisions": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        get?: never;
+        put?: never;
+        /**
+         * Decide Reference Proposals
+         * @description Human only: decide several. Those that match a library reference, or were decided
+         *     elsewhere, are left as they are with a `code`.
+         */
+        post: operations["decideReferenceProposals"];
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
+    "/api/v1/research/providers": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        /**
+         * List Research Providers
+         * @description Which providers are enabled and have a key. Never the keys.
+         */
+        get: operations["listResearchProviders"];
+        put?: never;
+        post?: never;
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
+    "/api/v1/research/providers/{provider}": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        get?: never;
+        /**
+         * Update Research Provider
+         * @description Human only. Enabling needs a key (422 ``RESEARCH_KEY_REQUIRED``).
+         */
+        put: operations["updateResearchProvider"];
+        post?: never;
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
+    "/api/v1/research/credentials": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        /**
+         * Get Research Credentials
+         * @description For ``pliego-research-mcp`` on this machine; refused to the web UI. The keys of a provider
+         *     that is off are not included.
+         */
+        get: operations["getResearchCredentials"];
+        put?: never;
+        post?: never;
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
+    "/api/v1/projects/{projectId}/research/sessions": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        /** List Research Sessions */
+        get: operations["listResearchSessions"];
+        put?: never;
+        /**
+         * Create Research Session
+         * @description The same `idempotencyKey` and content return the same session.
+         */
+        post: operations["createResearchSession"];
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
+    "/api/v1/projects/{projectId}/research/sessions/{sessionId}": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        /**
+         * Get Research Session
+         * @description The session with its queries as they were run.
+         */
+        get: operations["getResearchSession"];
+        put?: never;
+        post?: never;
+        delete?: never;
+        options?: never;
+        head?: never;
+        /**
+         * Update Research Session
+         * @description `completed` and `cancelled` close the session to new queries and imports; `running` reopens
+         *     it.
+         */
+        patch: operations["updateResearchSession"];
+        trace?: never;
+    };
+    "/api/v1/projects/{projectId}/research/sessions/{sessionId}/queries": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        get?: never;
+        put?: never;
+        /**
+         * Record Research Query
+         * @description The same `idempotencyKey` and content return the same query.
+         */
+        post: operations["recordResearchQuery"];
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
+    "/api/v1/projects/{projectId}/research/candidates": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        /**
+         * List Research Candidates
+         * @description What was proposed for this project, by any agent, and what was decided.
+         */
+        get: operations["listResearchCandidates"];
+        put?: never;
+        post?: never;
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
+    "/api/v1/projects/{projectId}/research/imports": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        get?: never;
+        put?: never;
+        /**
+         * Propose Reference Import
+         * @description Propose references found for this project. The library does not change until a person
+         *     accepts them; the same `idempotencyKey` and content return the first result.
+         */
+        post: operations["proposeReferenceImport"];
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
+    "/api/v1/projects/{projectId}/research/imports/{importId}": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        /**
+         * Get Reference Import
+         * @description The result of an import with what a person has decided so far.
+         */
+        get: operations["getReferenceImport"];
+        put?: never;
+        post?: never;
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
 }
 export type webhooks = Record<string, never>;
 export interface components {
@@ -1325,6 +1932,89 @@ export interface components {
              */
             removed: string[];
             file: components["schemas"]["LibraryFileStatus"];
+        };
+        /** Annotation */
+        Annotation: {
+            /** Id */
+            id: string;
+            /** Referenceid */
+            referenceId: string;
+            /** Page */
+            page: number;
+            /** Quote */
+            quote: string;
+            /** Prefix */
+            prefix: string;
+            /** Suffix */
+            suffix: string;
+            /** Comment */
+            comment: string;
+            /**
+             * Color
+             * @enum {string}
+             */
+            color: "yellow" | "green" | "blue" | "red";
+            /**
+             * Createdat
+             * Format: date-time
+             */
+            createdAt: string;
+            /**
+             * Updatedat
+             * Format: date-time
+             */
+            updatedAt: string;
+        };
+        /** AnnotationCreate */
+        AnnotationCreate: {
+            /** Page */
+            page: number;
+            /**
+             * Quote
+             * @description The highlighted text; empty marks the page
+             * @default
+             */
+            quote: string;
+            /**
+             * Prefix
+             * @description Text just before the quote
+             * @default
+             */
+            prefix: string;
+            /**
+             * Suffix
+             * @description Text just after the quote
+             * @default
+             */
+            suffix: string;
+            /**
+             * Comment
+             * @default
+             */
+            comment: string;
+            /**
+             * Color
+             * @default yellow
+             * @enum {string}
+             */
+            color: "yellow" | "green" | "blue" | "red";
+        };
+        /** AnnotationList */
+        AnnotationList: {
+            /** Items */
+            items: components["schemas"]["Annotation"][];
+        };
+        /**
+         * AnnotationUpdate
+         * @description Omitted fields are unchanged. The quote never changes; its page may, in another copy.
+         */
+        AnnotationUpdate: {
+            /** Page */
+            page?: number | null;
+            /** Comment */
+            comment?: string | null;
+            /** Color */
+            color?: ("yellow" | "green" | "blue" | "red") | null;
         };
         /** Artifact */
         Artifact: {
@@ -1482,6 +2172,15 @@ export interface components {
              */
             generation?: string | null;
         };
+        /** Body_saveReferenceFile */
+        Body_saveReferenceFile: {
+            /**
+             * File
+             * Format: binary
+             * @description The PDF
+             */
+            file: string;
+        };
         /** Build */
         Build: {
             /** Id */
@@ -1567,6 +2266,52 @@ export interface components {
             /** Nextcursor */
             nextCursor?: string | null;
             worker: components["schemas"]["WorkerStatus"];
+        };
+        /** Collection */
+        Collection: {
+            /** Id */
+            id: string;
+            /** Name */
+            name: string;
+            /**
+             * Parentid
+             * @description Omitted at the top level
+             */
+            parentId?: string | null;
+            /**
+             * Referencecount
+             * @description Filed in it, without its subcollections
+             */
+            referenceCount: number;
+        };
+        /** CollectionCreateRequest */
+        CollectionCreateRequest: {
+            /** Name */
+            name: string;
+            /** Parentid */
+            parentId?: string | null;
+        };
+        /** CollectionList */
+        CollectionList: {
+            /** Items */
+            items: components["schemas"]["Collection"][];
+        };
+        /** CollectionSummary */
+        CollectionSummary: {
+            /** Id */
+            id: string;
+            /** Name */
+            name: string;
+        };
+        /** CollectionUpdateRequest */
+        CollectionUpdateRequest: {
+            /** Name */
+            name?: string | null;
+            /**
+             * Parentid
+             * @description `null` moves it to the top; leave it out to not move it
+             */
+            parentId?: string | null;
         };
         /** CursorPosition */
         CursorPosition: {
@@ -1789,6 +2534,36 @@ export interface components {
             bufferVersion: number;
             supersede?: components["schemas"]["DraftSupersede"] | null;
         };
+        /** EvidenceProposal */
+        EvidenceProposal: {
+            /** Citekey */
+            citekey: string;
+            /**
+             * Kind
+             * @description `source` is what the paper says and needs `quote` and `locator`
+             * @enum {string}
+             */
+            kind: "source" | "interpretation" | "hypothesis";
+            /**
+             * Dimension
+             * @description Column of the comparison matrix, e.g. `Latency`; reuse the existing ones
+             */
+            dimension: string;
+            /** Statement */
+            statement: string;
+            /**
+             * Quote
+             * @description A short literal passage
+             * @default
+             */
+            quote: string;
+            /**
+             * Locator
+             * @description Page, section or table
+             * @default
+             */
+            locator: string;
+        };
         /** FileEntry */
         FileEntry: {
             /** Name */
@@ -1869,6 +2644,15 @@ export interface components {
              * @description Editor lease generation (browser editor; required while a lease is active)
              */
             generation?: string | null;
+        };
+        /** FindingDecision */
+        FindingDecision: {
+            /**
+             * Status
+             * @description `pending` takes the decision back
+             * @enum {string}
+             */
+            status: "pending" | "accepted" | "rejected";
         };
         /** ForwardSyncRequest */
         ForwardSyncRequest: {
@@ -2338,6 +3122,20 @@ export interface components {
              */
             truncated: boolean;
         };
+        /** PaperReviewProposal */
+        PaperReviewProposal: {
+            /** Citekey */
+            citekey: string;
+            /**
+             * Coverage
+             * @description How much of the paper was really read
+             * @enum {string}
+             */
+            coverage: "abstract" | "partial" | "full_text";
+            /** Summary */
+            summary: string;
+            sections?: components["schemas"]["ReviewSections"];
+        };
         /** Position */
         Position: {
             /** Line */
@@ -2382,10 +3180,10 @@ export interface components {
              */
             trashedAt?: string | null;
             /**
-             * Workspaceid
-             * @description The workspace it belongs to (at most one); null for none
+             * Spaceid
+             * @description The space it belongs to (at most one); null for none
              */
-            workspaceId?: string | null;
+            spaceId?: string | null;
         };
         /** ProjectArchiveRequest */
         ProjectArchiveRequest: {
@@ -2419,18 +3217,18 @@ export interface components {
              */
             items: components["schemas"]["Project"][];
         };
-        /** ProjectBatchWorkspaceRequest */
-        ProjectBatchWorkspaceRequest: {
+        /** ProjectBatchSpaceRequest */
+        ProjectBatchSpaceRequest: {
             /**
              * Projectids
              * @description Unique project ids (1 to 500)
              */
             projectIds: string[];
             /**
-             * Workspaceid
-             * @description Workspace to move every listed project into (replacing its current one); null clears their workspace. Required: send null explicitly.
+             * Spaceid
+             * @description Space to move every listed project into (replacing its current one); null clears their space. Required: send null explicitly.
              */
-            workspaceId: string | null;
+            spaceId: string | null;
         };
         /** ProjectCreateRequest */
         ProjectCreateRequest: {
@@ -2444,10 +3242,10 @@ export interface components {
              */
             template?: "minimal" | null;
             /**
-             * Workspaceid
-             * @description Put the new project in this workspace, in the same unit of work as its creation (an unknown workspace means the project is not created: 404 WORKSPACE_NOT_FOUND)
+             * Spaceid
+             * @description Put the new project in this space, in the same unit of work as its creation (an unknown space means the project is not created: 404 SPACE_NOT_FOUND)
              */
-            workspaceId?: string | null;
+            spaceId?: string | null;
         };
         /** ProjectList */
         ProjectList: {
@@ -2455,6 +3253,20 @@ export interface components {
             items: components["schemas"]["Project"][];
             /** Nextcursor */
             nextCursor?: string | null;
+        };
+        /** ProjectResearchTotals */
+        ProjectResearchTotals: {
+            /** Projectid */
+            projectId: string;
+            /** Findings */
+            findings: number;
+            /**
+             * Pending
+             * @description Findings that wait for a person
+             */
+            pending: number;
+            /** Sessions */
+            sessions: number;
         };
         /** ProjectSettings */
         ProjectSettings: {
@@ -2731,6 +3543,34 @@ export interface components {
              */
             projectCount: number;
             /**
+             * Projects
+             * @description Those projects, by name
+             */
+            projects: components["schemas"]["ProjectSummary"][];
+            /** @description Its temporary PDF, if any */
+            file?: components["schemas"]["ReferenceFile"] | null;
+            /**
+             * Collections
+             * @description Where it is filed, by name
+             */
+            collections: components["schemas"]["CollectionSummary"][];
+            /**
+             * Tags
+             * @description By name
+             */
+            tags: components["schemas"]["TagSummary"][];
+            /**
+             * Favorite
+             * @default false
+             */
+            favorite: boolean;
+            /**
+             * Readingstate
+             * @default unread
+             * @enum {string}
+             */
+            readingState: "unread" | "reading" | "read";
+            /**
              * Createdat
              * Format: date-time
              */
@@ -2764,56 +3604,44 @@ export interface components {
              */
             used: boolean;
         };
-        /** ReferenceDetail */
-        ReferenceDetail: {
-            /** Id */
-            id: string;
-            /** Citekey */
-            citekey: string;
+        /** ReferenceCandidateInput */
+        ReferenceCandidateInput: {
             /**
-             * Entrytype
-             * @description Lowercased entry type, e.g. `article`
+             * Bibtex
+             * @description Exactly one BibTeX entry
              */
-            entryType: string;
+            bibtex: string;
+            source: components["schemas"]["ReferenceSource"];
+            /** Classification */
+            classification?: string | null;
+            /** Relevancereason */
+            relevanceReason?: string | null;
+            /** Analysislevel */
+            analysisLevel?: ("title" | "abstract" | "full-text") | null;
             /**
-             * Fields
-             * @description In source order
+             * Verificationstatus
+             * @default pending
+             * @enum {string}
              */
-            fields: components["schemas"]["ReferenceField"][];
+            verificationStatus: "pending" | "verified";
             /**
-             * Doi
-             * @description Normalised: lowercase, without the doi.org or `doi:` prefix
+             * Summary
+             * @description In the agent's own words, not the publisher's abstract
              */
-            doi?: string | null;
+            summary?: string | null;
+            /** Keywords */
+            keywords?: string[];
             /**
-             * Author
-             * @description Plain text (braces removed)
+             * Fulltext
+             * @default unknown
+             * @enum {string}
              */
-            author?: string | null;
-            /** Title */
-            title?: string | null;
-            /** Year */
-            year?: string | null;
+            fullText: "open" | "subscription" | "unavailable" | "unknown";
             /**
-             * Projectcount
-             * @description Projects that use this reference
+             * Collectionid
+             * @description An existing collection to suggest for it
              */
-            projectCount: number;
-            /**
-             * Createdat
-             * Format: date-time
-             */
-            createdAt: string;
-            /**
-             * Updatedat
-             * Format: date-time
-             */
-            updatedAt: string;
-            /**
-             * Projects
-             * @description Projects that use this reference
-             */
-            projects: components["schemas"]["ProjectSummary"][];
+            collectionId?: string | null;
         };
         /** ReferenceField */
         ReferenceField: {
@@ -2828,6 +3656,121 @@ export interface components {
              */
             value: string;
         };
+        /**
+         * ReferenceFile
+         * @description The temporary PDF of a reference (ADR-0014).
+         */
+        ReferenceFile: {
+            /**
+             * Originalname
+             * @description Name of the uploaded file
+             */
+            originalName: string;
+            /** Sizebytes */
+            sizeBytes: number;
+            /**
+             * Addedat
+             * Format: date-time
+             */
+            addedAt: string;
+            /**
+             * Expiresat
+             * Format: date-time
+             * @description When the copy may be deleted; opening the PDF postpones it
+             */
+            expiresAt: string;
+        };
+        /** ReferenceImport */
+        ReferenceImport: {
+            /** Id */
+            id: string;
+            /** Projectid */
+            projectId: string;
+            /** Sessionid */
+            sessionId?: string | null;
+            /** Queryid */
+            queryId?: string | null;
+            /**
+             * Createdat
+             * Format: date-time
+             */
+            createdAt: string;
+            /**
+             * Status
+             * @description `pending` while a person has candidates of this import to decide
+             * @enum {string}
+             */
+            status: "pending" | "resolved";
+            /**
+             * Candidates
+             * @description Items waiting for a person when it was created
+             */
+            candidates: number;
+            /**
+             * Known
+             * @description Already pending, in the library or rejected before
+             */
+            known: number;
+            /**
+             * Conflicts
+             * @description Candidates whose title is already in the library
+             */
+            conflicts: number;
+            /** Invalid */
+            invalid: number;
+            /**
+             * Items
+             * @description In request order
+             */
+            items: components["schemas"]["ReferenceImportItem"][];
+        };
+        /** ReferenceImportItem */
+        ReferenceImportItem: {
+            /**
+             * Outcome
+             * @enum {string}
+             */
+            outcome: "proposed" | "already_pending" | "in_library" | "rejected_before" | "invalid";
+            /** Citekey */
+            citekey?: string | null;
+            /** Title */
+            title?: string | null;
+            /** Doi */
+            doi?: string | null;
+            /** Proposalid */
+            proposalId?: string | null;
+            /** Referenceid */
+            referenceId?: string | null;
+            /**
+             * Similarto
+             * @description Citation key of a library reference with the same title
+             */
+            similarTo?: string | null;
+            /**
+             * Error
+             * @description Why an `invalid` item was refused
+             */
+            error?: string | null;
+            /**
+             * Status
+             * @description What a person has decided so far
+             */
+            status?: ("pending" | "accepted" | "rejected") | null;
+        };
+        /** ReferenceImportRequest */
+        ReferenceImportRequest: {
+            /** Sessionid */
+            sessionId?: string | null;
+            /**
+             * Queryid
+             * @description A query of that session
+             */
+            queryId?: string | null;
+            /** Idempotencykey */
+            idempotencyKey: string;
+            /** Items */
+            items: components["schemas"]["ReferenceCandidateInput"][];
+        };
         /** ReferenceList */
         ReferenceList: {
             /** Items */
@@ -2839,6 +3782,743 @@ export interface components {
             total: number;
             /** Nextcursor */
             nextCursor?: string | null;
+        };
+        /**
+         * ReferenceMatch
+         * @description The library reference a proposal collides with, computed when it is read.
+         */
+        ReferenceMatch: {
+            /**
+             * Kind
+             * @description `same`: the article is registered (same DOI, or same key and title); `similar`: only the title matches, e.g. a preprint and its published version. A person decides
+             * @enum {string}
+             */
+            kind: "same" | "similar";
+            /** Referenceid */
+            referenceId: string;
+            /** Citekey */
+            citekey: string;
+            /** Title */
+            title?: string | null;
+            /** Year */
+            year?: string | null;
+            /** Doi */
+            doi?: string | null;
+        };
+        /** ReferenceOrganizeRequest */
+        ReferenceOrganizeRequest: {
+            /**
+             * Referenceids
+             * @description Unique reference ids (1 to 500)
+             */
+            referenceIds: string[];
+            /** Addcollectionids */
+            addCollectionIds?: string[];
+            /** Removecollectionids */
+            removeCollectionIds?: string[];
+            /** Addtagids */
+            addTagIds?: string[];
+            /** Removetagids */
+            removeTagIds?: string[];
+            /** Favorite */
+            favorite?: boolean | null;
+            /** Readingstate */
+            readingState?: ("unread" | "reading" | "read") | null;
+        };
+        /** ReferenceProposal */
+        ReferenceProposal: {
+            /** Id */
+            id: string;
+            /** Citekey */
+            citekey: string;
+            /** Entrytype */
+            entryType: string;
+            /** Doi */
+            doi?: string | null;
+            /** Title */
+            title?: string | null;
+            /** Author */
+            author?: string | null;
+            /** Year */
+            year?: string | null;
+            /** Bibtex */
+            bibtex: string;
+            /** Sources */
+            sources: string[];
+            /** Sourceurl */
+            sourceUrl?: string | null;
+            /** Note */
+            note?: string | null;
+            /** Clientlabel */
+            clientLabel?: string | null;
+            /**
+             * Status
+             * @enum {string}
+             */
+            status: "pending" | "accepted" | "rejected";
+            /**
+             * Createdat
+             * Format: date-time
+             */
+            createdAt: string;
+            /** Decidedat */
+            decidedAt?: string | null;
+            /**
+             * Referenceid
+             * @description The library reference an accepted proposal created or updated
+             */
+            referenceId?: string | null;
+            /**
+             * Projectid
+             * @description The project it was found for
+             */
+            projectId?: string | null;
+            /** Projectname */
+            projectName?: string | null;
+            /** Sessionid */
+            sessionId?: string | null;
+            /** Sessionname */
+            sessionName?: string | null;
+            /** Queryid */
+            queryId?: string | null;
+            /** Importid */
+            importId?: string | null;
+            /** Classification */
+            classification?: string | null;
+            /** Analysislevel */
+            analysisLevel?: ("title" | "abstract" | "full-text") | null;
+            /** Summary */
+            summary?: string | null;
+            /** Keywords */
+            keywords?: string[];
+            /** Fulltext */
+            fullText?: ("open" | "subscription" | "unavailable" | "unknown") | null;
+            /**
+             * Verification
+             * @description Whether the agent says it checked the metadata at the source
+             */
+            verification?: ("pending" | "verified") | null;
+            /** Retrievedat */
+            retrievedAt?: string | null;
+            /**
+             * Originalbibtex
+             * @description What the agent sent, when a person corrected it
+             */
+            originalBibtex?: string | null;
+            /** Decisionreason */
+            decisionReason?: string | null;
+            /**
+             * Collectionid
+             * @description The collection the agent suggests for it
+             */
+            collectionId?: string | null;
+            /** Collectionname */
+            collectionName?: string | null;
+            /** @description Only while it is pending */
+            match?: components["schemas"]["ReferenceMatch"] | null;
+        };
+        /** ReferenceProposalAccept */
+        ReferenceProposalAccept: {
+            /**
+             * Resolution
+             * @description `create`: a new reference (refused when the article is registered); `link`: keep the library's reference as it is; `replace`: update it, keeping its citation key
+             * @default create
+             * @enum {string}
+             */
+            resolution: "create" | "link" | "replace";
+            /**
+             * Referenceid
+             * @description The reviewed match; required by `link` and `replace`
+             */
+            referenceId?: string | null;
+            /**
+             * Useinproject
+             * @description Also use it in the project it was found for
+             * @default false
+             */
+            useInProject: boolean;
+            /**
+             * Usecollection
+             * @description Also file it where it was suggested
+             * @default false
+             */
+            useCollection: boolean;
+        };
+        /** ReferenceProposalDecision */
+        ReferenceProposalDecision: {
+            /** Proposalid */
+            proposalId: string;
+            /**
+             * Status
+             * @description Omitted when nothing was decided
+             */
+            status?: ("pending" | "accepted" | "rejected") | null;
+            /** Referenceid */
+            referenceId?: string | null;
+            /**
+             * Code
+             * @description Why it was left as it was
+             */
+            code?: string | null;
+        };
+        /** ReferenceProposalDecisionList */
+        ReferenceProposalDecisionList: {
+            /**
+             * Items
+             * @description In request order
+             */
+            items: components["schemas"]["ReferenceProposalDecision"][];
+        };
+        /** ReferenceProposalDecisions */
+        ReferenceProposalDecisions: {
+            /**
+             * Decision
+             * @enum {string}
+             */
+            decision: "accept" | "reject";
+            /** Proposalids */
+            proposalIds: string[];
+            /** Reason */
+            reason?: string | null;
+            /**
+             * Useinproject
+             * @default false
+             */
+            useInProject: boolean;
+            /**
+             * Usecollection
+             * @default false
+             */
+            useCollection: boolean;
+        };
+        /** ReferenceProposalInput */
+        ReferenceProposalInput: {
+            /**
+             * Bibtex
+             * @description Exactly one BibTeX entry
+             */
+            bibtex: string;
+            /**
+             * Sources
+             * @description Where the metadata comes from, e.g. `scopus`
+             */
+            sources: string[];
+            /**
+             * Sourceurl
+             * @description The article's page
+             */
+            sourceUrl?: string | null;
+            /**
+             * Note
+             * @description Why the agent suggests it
+             */
+            note?: string | null;
+        };
+        /** ReferenceProposalList */
+        ReferenceProposalList: {
+            /**
+             * Items
+             * @description Newest first
+             */
+            items: components["schemas"]["ReferenceProposal"][];
+        };
+        /** ReferenceProposalReject */
+        ReferenceProposalReject: {
+            /** Reason */
+            reason?: string | null;
+        };
+        /** ReferenceProposalResult */
+        ReferenceProposalResult: {
+            /**
+             * Outcome
+             * @description `proposed`: waiting for a person; `already_pending`: the article is waiting already; `in_library`: it is registered (`referenceId`); `rejected_before`: a person said no
+             * @enum {string}
+             */
+            outcome: "proposed" | "already_pending" | "in_library" | "rejected_before";
+            /** Citekey */
+            citekey: string;
+            /** Doi */
+            doi?: string | null;
+            /** Title */
+            title?: string | null;
+            /** Proposalid */
+            proposalId?: string | null;
+            /** Referenceid */
+            referenceId?: string | null;
+        };
+        /** ReferenceProposalResults */
+        ReferenceProposalResults: {
+            /**
+             * Items
+             * @description In request order
+             */
+            items: components["schemas"]["ReferenceProposalResult"][];
+        };
+        /** ReferenceProposalUpdate */
+        ReferenceProposalUpdate: {
+            /**
+             * Bibtex
+             * @description Exactly one BibTeX entry
+             */
+            bibtex: string;
+        };
+        /** ReferenceProposalsRequest */
+        ReferenceProposalsRequest: {
+            /** Items */
+            items: components["schemas"]["ReferenceProposalInput"][];
+        };
+        /** ReferenceSource */
+        ReferenceSource: {
+            /**
+             * Database
+             * @description e.g. `IEEE Xplore`
+             */
+            database: string;
+            /**
+             * Url
+             * @description The article's public page: no credentials and no session parameters
+             */
+            url?: string | null;
+            /** Retrievedat */
+            retrievedAt?: string | null;
+        };
+        /** ResearchCounts */
+        ResearchCounts: {
+            /**
+             * Queries
+             * @default 0
+             */
+            queries: number;
+            /**
+             * Examined
+             * @description Records looked at, over every query
+             * @default 0
+             */
+            examined: number;
+            /**
+             * Candidates
+             * @description Unique articles proposed
+             * @default 0
+             */
+            candidates: number;
+            /**
+             * Duplicates
+             * @description Proposed again or already in the library
+             * @default 0
+             */
+            duplicates: number;
+            /**
+             * Pending
+             * @default 0
+             */
+            pending: number;
+            /**
+             * Accepted
+             * @default 0
+             */
+            accepted: number;
+            /**
+             * Rejected
+             * @default 0
+             */
+            rejected: number;
+        };
+        /** ResearchCredential */
+        ResearchCredential: {
+            /**
+             * Provider
+             * @enum {string}
+             */
+            provider: "ieee" | "scopus" | "springer";
+            /** Enabled */
+            enabled: boolean;
+            /** Haskey */
+            hasKey: boolean;
+            /**
+             * Apikey
+             * @description Only when enabled
+             */
+            apiKey?: string | null;
+            /** Institutiontoken */
+            institutionToken?: string | null;
+        };
+        /** ResearchCredentials */
+        ResearchCredentials: {
+            /** Items */
+            items: components["schemas"]["ResearchCredential"][];
+        };
+        /** ResearchFinding */
+        ResearchFinding: {
+            /** Id */
+            id: string;
+            /** Projectid */
+            projectId: string;
+            /**
+             * Kind
+             * @enum {string}
+             */
+            kind: "review" | "source" | "interpretation" | "hypothesis" | "gap";
+            /**
+             * Status
+             * @enum {string}
+             */
+            status: "pending" | "accepted" | "rejected";
+            /** Referenceid */
+            referenceId?: string | null;
+            /** Citekey */
+            citekey?: string | null;
+            /**
+             * Statement
+             * @description The summary of a review, the claim or the gap
+             */
+            statement: string;
+            /** Dimension */
+            dimension: string;
+            /** Quote */
+            quote: string;
+            /** Locator */
+            locator: string;
+            /** Coverage */
+            coverage?: ("abstract" | "partial" | "full_text") | null;
+            /** Sections */
+            sections: {
+                [key: string]: string;
+            };
+            /** Countersearch */
+            counterSearch: string;
+            /** Evidenceids */
+            evidenceIds: string[];
+            /** Clientlabel */
+            clientLabel?: string | null;
+            /**
+             * Createdat
+             * Format: date-time
+             */
+            createdAt: string;
+            /** Decidedat */
+            decidedAt?: string | null;
+        };
+        /** ResearchFindingList */
+        ResearchFindingList: {
+            /** Items */
+            items: components["schemas"]["ResearchFinding"][];
+        };
+        /** ResearchGapProposal */
+        ResearchGapProposal: {
+            /** Statement */
+            statement: string;
+            /** Evidenceids */
+            evidenceIds?: string[];
+            /**
+             * Countersearch
+             * @description The search that tried to refute the gap, and what it found
+             * @default
+             */
+            counterSearch: string;
+        };
+        /** ResearchProvider */
+        ResearchProvider: {
+            /**
+             * Provider
+             * @enum {string}
+             */
+            provider: "ieee" | "scopus" | "springer";
+            /**
+             * Enabled
+             * @description A person stated that they may use this provider with an AI assistant
+             */
+            enabled: boolean;
+            /** Haskey */
+            hasKey: boolean;
+            /**
+             * Hasinstitutiontoken
+             * @description Scopus only
+             */
+            hasInstitutionToken: boolean;
+        };
+        /** ResearchProviderList */
+        ResearchProviderList: {
+            /** Items */
+            items: components["schemas"]["ResearchProvider"][];
+        };
+        /** ResearchProviderUpdate */
+        ResearchProviderUpdate: {
+            /** Enabled */
+            enabled: boolean;
+            /**
+             * Apikey
+             * @description Omitted: unchanged; `null`: removed
+             */
+            apiKey?: string | null;
+            /**
+             * Institutiontoken
+             * @description Scopus only. Omitted: unchanged; `null`: removed
+             */
+            institutionToken?: string | null;
+        };
+        /** ResearchQuery */
+        ResearchQuery: {
+            /** Id */
+            id: string;
+            /** Sessionid */
+            sessionId: string;
+            /** Database */
+            database: string;
+            /** Query */
+            query: string;
+            /** Filters */
+            filters: string;
+            /** Platformtotal */
+            platformTotal?: number | null;
+            /** Examined */
+            examined: number;
+            /** Note */
+            note: string;
+            /**
+             * Executedat
+             * Format: date-time
+             */
+            executedAt: string;
+        };
+        /** ResearchQueryCreate */
+        ResearchQueryCreate: {
+            /** Idempotencykey */
+            idempotencyKey: string;
+            /** Database */
+            database: string;
+            /**
+             * Query
+             * @description Exactly as it was run
+             */
+            query: string;
+            /**
+             * Filters
+             * @default
+             */
+            filters: string;
+            /**
+             * Platformtotal
+             * @description Results the platform reported
+             */
+            platformTotal?: number | null;
+            /**
+             * Examined
+             * @description Records actually looked at
+             * @default 0
+             */
+            examined: number;
+            /**
+             * Note
+             * @default
+             */
+            note: string;
+        };
+        /** ResearchSession */
+        ResearchSession: {
+            /** Id */
+            id: string;
+            /** Projectid */
+            projectId: string;
+            /** Name */
+            name: string;
+            /** Objective */
+            objective: string;
+            /**
+             * Status
+             * @enum {string}
+             */
+            status: "draft" | "running" | "paused" | "completed" | "cancelled";
+            /** Databases */
+            databases: string[];
+            /** Yearfrom */
+            yearFrom?: number | null;
+            /** Yearto */
+            yearTo?: number | null;
+            /** Inclusioncriteria */
+            inclusionCriteria: string;
+            /** Exclusioncriteria */
+            exclusionCriteria: string;
+            /** Notes */
+            notes: string;
+            /** Clientlabel */
+            clientLabel?: string | null;
+            /** Revision */
+            revision: number;
+            /**
+             * Createdat
+             * Format: date-time
+             */
+            createdAt: string;
+            /**
+             * Updatedat
+             * Format: date-time
+             */
+            updatedAt: string;
+            /** Finishedat */
+            finishedAt?: string | null;
+            counts: components["schemas"]["ResearchCounts"];
+        };
+        /** ResearchSessionCreate */
+        ResearchSessionCreate: {
+            /** Idempotencykey */
+            idempotencyKey: string;
+            /** Name */
+            name: string;
+            /**
+             * Objective
+             * @default
+             */
+            objective: string;
+            /**
+             * Databases
+             * @description The databases the user authorised
+             */
+            databases?: string[];
+            /** Yearfrom */
+            yearFrom?: number | null;
+            /** Yearto */
+            yearTo?: number | null;
+            /**
+             * Inclusioncriteria
+             * @default
+             */
+            inclusionCriteria: string;
+            /**
+             * Exclusioncriteria
+             * @default
+             */
+            exclusionCriteria: string;
+            /**
+             * Status
+             * @default running
+             * @enum {string}
+             */
+            status: "draft" | "running";
+        };
+        /** ResearchSessionDetail */
+        ResearchSessionDetail: {
+            /** Id */
+            id: string;
+            /** Projectid */
+            projectId: string;
+            /** Name */
+            name: string;
+            /** Objective */
+            objective: string;
+            /**
+             * Status
+             * @enum {string}
+             */
+            status: "draft" | "running" | "paused" | "completed" | "cancelled";
+            /** Databases */
+            databases: string[];
+            /** Yearfrom */
+            yearFrom?: number | null;
+            /** Yearto */
+            yearTo?: number | null;
+            /** Inclusioncriteria */
+            inclusionCriteria: string;
+            /** Exclusioncriteria */
+            exclusionCriteria: string;
+            /** Notes */
+            notes: string;
+            /** Clientlabel */
+            clientLabel?: string | null;
+            /** Revision */
+            revision: number;
+            /**
+             * Createdat
+             * Format: date-time
+             */
+            createdAt: string;
+            /**
+             * Updatedat
+             * Format: date-time
+             */
+            updatedAt: string;
+            /** Finishedat */
+            finishedAt?: string | null;
+            counts: components["schemas"]["ResearchCounts"];
+            /**
+             * Queries
+             * @description Oldest first
+             */
+            queries: components["schemas"]["ResearchQuery"][];
+        };
+        /** ResearchSessionList */
+        ResearchSessionList: {
+            /**
+             * Items
+             * @description Last updated first
+             */
+            items: components["schemas"]["ResearchSession"][];
+        };
+        /**
+         * ResearchSessionUpdate
+         * @description Omitted fields are unchanged.
+         */
+        ResearchSessionUpdate: {
+            /**
+             * Expectedrevision
+             * @description Refused with 409 when the session has changed since
+             */
+            expectedRevision?: number | null;
+            /** Name */
+            name?: string | null;
+            /** Objective */
+            objective?: string | null;
+            /** Databases */
+            databases?: string[] | null;
+            /** Inclusioncriteria */
+            inclusionCriteria?: string | null;
+            /** Exclusioncriteria */
+            exclusionCriteria?: string | null;
+            /**
+             * Notes
+             * @description Incidents and what is left to do
+             */
+            notes?: string | null;
+            /** Status */
+            status?: ("draft" | "running" | "paused" | "completed" | "cancelled") | null;
+        };
+        /** ResearchSummary */
+        ResearchSummary: {
+            /**
+             * Items
+             * @description Only projects with research
+             */
+            items: components["schemas"]["ProjectResearchTotals"][];
+        };
+        /**
+         * ReviewSections
+         * @description What the paper says, in your own words; leave empty what it does not say.
+         */
+        ReviewSections: {
+            /**
+             * Problem
+             * @default
+             */
+            problem: string;
+            /**
+             * Method
+             * @default
+             */
+            method: string;
+            /**
+             * Data
+             * @default
+             */
+            data: string;
+            /**
+             * Results
+             * @default
+             */
+            results: string;
+            /**
+             * Limitations
+             * @default
+             */
+            limitations: string;
         };
         /** SessionState */
         SessionState: {
@@ -2885,6 +4565,43 @@ export interface components {
             viewer?: {
                 [key: string]: unknown;
             };
+        };
+        /** Space */
+        Space: {
+            /** Id */
+            id: string;
+            /** Name */
+            name: string;
+            /**
+             * Createdat
+             * Format: date-time
+             */
+            createdAt: string;
+            /**
+             * Updatedat
+             * Format: date-time
+             */
+            updatedAt: string;
+            /**
+             * Projectcount
+             * @description Active member projects (not archived, not trashed)
+             */
+            projectCount: number;
+        };
+        /** SpaceCreateRequest */
+        SpaceCreateRequest: {
+            /** Name */
+            name: string;
+        };
+        /** SpaceList */
+        SpaceList: {
+            /** Items */
+            items: components["schemas"]["Space"][];
+        };
+        /** SpaceUpdateRequest */
+        SpaceUpdateRequest: {
+            /** Name */
+            name: string;
         };
         /** SyncBox */
         SyncBox: {
@@ -2934,6 +4651,55 @@ export interface components {
             /** Locations */
             locations: components["schemas"]["SyncLocation"][];
         };
+        /** Tag */
+        Tag: {
+            /** Id */
+            id: string;
+            /** Name */
+            name: string;
+            /**
+             * Color
+             * @enum {string}
+             */
+            color: "gray" | "red" | "orange" | "yellow" | "green" | "teal" | "blue" | "purple";
+            /** Referencecount */
+            referenceCount: number;
+        };
+        /** TagCreateRequest */
+        TagCreateRequest: {
+            /** Name */
+            name: string;
+            /**
+             * Color
+             * @default gray
+             * @enum {string}
+             */
+            color: "gray" | "red" | "orange" | "yellow" | "green" | "teal" | "blue" | "purple";
+        };
+        /** TagList */
+        TagList: {
+            /** Items */
+            items: components["schemas"]["Tag"][];
+        };
+        /** TagSummary */
+        TagSummary: {
+            /** Id */
+            id: string;
+            /** Name */
+            name: string;
+            /**
+             * Color
+             * @enum {string}
+             */
+            color: "gray" | "red" | "orange" | "yellow" | "green" | "teal" | "blue" | "purple";
+        };
+        /** TagUpdateRequest */
+        TagUpdateRequest: {
+            /** Name */
+            name?: string | null;
+            /** Color */
+            color?: ("gray" | "red" | "orange" | "yellow" | "green" | "teal" | "blue" | "purple") | null;
+        };
         /** WorkerStatus */
         WorkerStatus: {
             /**
@@ -2950,43 +4716,6 @@ export interface components {
             heartbeatAgeSeconds?: number | null;
             /** Workerversion */
             workerVersion?: string | null;
-        };
-        /** Workspace */
-        Workspace: {
-            /** Id */
-            id: string;
-            /** Name */
-            name: string;
-            /**
-             * Createdat
-             * Format: date-time
-             */
-            createdAt: string;
-            /**
-             * Updatedat
-             * Format: date-time
-             */
-            updatedAt: string;
-            /**
-             * Projectcount
-             * @description Active member projects (not archived, not trashed)
-             */
-            projectCount: number;
-        };
-        /** WorkspaceCreateRequest */
-        WorkspaceCreateRequest: {
-            /** Name */
-            name: string;
-        };
-        /** WorkspaceList */
-        WorkspaceList: {
-            /** Items */
-            items: components["schemas"]["Workspace"][];
-        };
-        /** WorkspaceUpdateRequest */
-        WorkspaceUpdateRequest: {
-            /** Name */
-            name: string;
         };
         /**
          * FieldError
@@ -3183,8 +4912,8 @@ export interface operations {
                 cursor?: string | null;
                 limit?: number;
                 status?: "all" | "active" | "archived" | "trashed";
-                /** @description Only members of this workspace (id), or `none` for projects that are in no workspace. Omit for all projects. */
-                workspace?: string | null;
+                /** @description Only members of this space (id), or `none` for projects that are in no space. Omit for all projects. */
+                space?: string | null;
             };
             header?: never;
             path?: never;
@@ -3299,7 +5028,7 @@ export interface operations {
             };
         };
     };
-    setProjectsWorkspace: {
+    setProjectsSpace: {
         parameters: {
             query?: never;
             header?: never;
@@ -3308,7 +5037,7 @@ export interface operations {
         };
         requestBody: {
             content: {
-                "application/json": components["schemas"]["ProjectBatchWorkspaceRequest"];
+                "application/json": components["schemas"]["ProjectBatchSpaceRequest"];
             };
         };
         responses: {
@@ -6794,7 +8523,7 @@ export interface operations {
             };
         };
     };
-    listWorkspaces: {
+    listSpaces: {
         parameters: {
             query?: never;
             header?: never;
@@ -6809,7 +8538,7 @@ export interface operations {
                     [name: string]: unknown;
                 };
                 content: {
-                    "application/json": components["schemas"]["WorkspaceList"];
+                    "application/json": components["schemas"]["SpaceList"];
                 };
             };
             /** @description Forbidden */
@@ -6823,7 +8552,7 @@ export interface operations {
             };
         };
     };
-    createWorkspace: {
+    createSpace: {
         parameters: {
             query?: never;
             header?: never;
@@ -6832,7 +8561,7 @@ export interface operations {
         };
         requestBody: {
             content: {
-                "application/json": components["schemas"]["WorkspaceCreateRequest"];
+                "application/json": components["schemas"]["SpaceCreateRequest"];
             };
         };
         responses: {
@@ -6842,7 +8571,7 @@ export interface operations {
                     [name: string]: unknown;
                 };
                 content: {
-                    "application/json": components["schemas"]["Workspace"];
+                    "application/json": components["schemas"]["Space"];
                 };
             };
             /** @description Forbidden */
@@ -6883,12 +8612,12 @@ export interface operations {
             };
         };
     };
-    getWorkspace: {
+    getSpace: {
         parameters: {
             query?: never;
             header?: never;
             path: {
-                workspaceId: string;
+                spaceId: string;
             };
             cookie?: never;
         };
@@ -6900,7 +8629,7 @@ export interface operations {
                     [name: string]: unknown;
                 };
                 content: {
-                    "application/json": components["schemas"]["Workspace"];
+                    "application/json": components["schemas"]["Space"];
                 };
             };
             /** @description Forbidden */
@@ -6932,12 +8661,12 @@ export interface operations {
             };
         };
     };
-    deleteWorkspace: {
+    deleteSpace: {
         parameters: {
             query?: never;
             header?: never;
             path: {
-                workspaceId: string;
+                spaceId: string;
             };
             cookie?: never;
         };
@@ -6988,18 +8717,18 @@ export interface operations {
             };
         };
     };
-    renameWorkspace: {
+    renameSpace: {
         parameters: {
             query?: never;
             header?: never;
             path: {
-                workspaceId: string;
+                spaceId: string;
             };
             cookie?: never;
         };
         requestBody: {
             content: {
-                "application/json": components["schemas"]["WorkspaceUpdateRequest"];
+                "application/json": components["schemas"]["SpaceUpdateRequest"];
             };
         };
         responses: {
@@ -7009,7 +8738,7 @@ export interface operations {
                     [name: string]: unknown;
                 };
                 content: {
-                    "application/json": components["schemas"]["Workspace"];
+                    "application/json": components["schemas"]["Space"];
                 };
             };
             /** @description Forbidden */
@@ -7059,12 +8788,12 @@ export interface operations {
             };
         };
     };
-    addProjectToWorkspace: {
+    addProjectToSpace: {
         parameters: {
             query?: never;
             header?: never;
             path: {
-                workspaceId: string;
+                spaceId: string;
                 projectId: string;
             };
             cookie?: never;
@@ -7077,7 +8806,7 @@ export interface operations {
                     [name: string]: unknown;
                 };
                 content: {
-                    "application/json": components["schemas"]["Workspace"];
+                    "application/json": components["schemas"]["Space"];
                 };
             };
             /** @description Forbidden */
@@ -7118,12 +8847,12 @@ export interface operations {
             };
         };
     };
-    removeProjectFromWorkspace: {
+    removeProjectFromSpace: {
         parameters: {
             query?: never;
             header?: never;
             path: {
-                workspaceId: string;
+                spaceId: string;
                 projectId: string;
             };
             cookie?: never;
@@ -7136,7 +8865,7 @@ export interface operations {
                     [name: string]: unknown;
                 };
                 content: {
-                    "application/json": components["schemas"]["Workspace"];
+                    "application/json": components["schemas"]["Space"];
                 };
             };
             /** @description Forbidden */
@@ -7377,7 +9106,7 @@ export interface operations {
                     [name: string]: unknown;
                 };
                 content: {
-                    "application/json": components["schemas"]["ReferenceDetail"];
+                    "application/json": components["schemas"]["Reference"];
                 };
             };
             /** @description Cross-origin request refused */
@@ -7536,6 +9265,218 @@ export interface operations {
             };
             /** @description Invalid input */
             422: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/problem+json": components["schemas"]["ProblemDetails"];
+                };
+            };
+        };
+    };
+    getReferenceFile: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path: {
+                referenceId: string;
+            };
+            cookie?: never;
+        };
+        requestBody?: never;
+        responses: {
+            /** @description The PDF, inline; supports byte ranges */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/pdf": string;
+                };
+            };
+            /** @description Cross-origin request refused */
+            403: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/problem+json": components["schemas"]["ProblemDetails"];
+                };
+            };
+            /** @description Not found */
+            404: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/problem+json": components["schemas"]["ProblemDetails"];
+                };
+            };
+            /** @description Invalid input */
+            422: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/problem+json": components["schemas"]["ProblemDetails"];
+                };
+            };
+        };
+    };
+    saveReferenceFile: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path: {
+                referenceId: string;
+            };
+            cookie?: never;
+        };
+        requestBody: {
+            content: {
+                "multipart/form-data": components["schemas"]["Body_saveReferenceFile"];
+            };
+        };
+        responses: {
+            /** @description Successful Response */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["Reference"];
+                };
+            };
+            /** @description Forbidden */
+            403: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/problem+json": components["schemas"]["ProblemDetails"];
+                };
+            };
+            /** @description Not found */
+            404: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/problem+json": components["schemas"]["ProblemDetails"];
+                };
+            };
+            /** @description Payload too large */
+            413: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/problem+json": components["schemas"]["ProblemDetails"];
+                };
+            };
+            /** @description Content-Type must be application/json */
+            415: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/problem+json": components["schemas"]["ProblemDetails"];
+                };
+            };
+            /** @description Invalid input */
+            422: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/problem+json": components["schemas"]["ProblemDetails"];
+                };
+            };
+        };
+    };
+    deleteReferenceFile: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path: {
+                referenceId: string;
+            };
+            cookie?: never;
+        };
+        requestBody?: never;
+        responses: {
+            /** @description Successful Response */
+            204: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content?: never;
+            };
+            /** @description Forbidden */
+            403: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/problem+json": components["schemas"]["ProblemDetails"];
+                };
+            };
+            /** @description Not found */
+            404: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/problem+json": components["schemas"]["ProblemDetails"];
+                };
+            };
+            /** @description Content-Type must be application/json */
+            415: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/problem+json": components["schemas"]["ProblemDetails"];
+                };
+            };
+            /** @description Invalid input */
+            422: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/problem+json": components["schemas"]["ProblemDetails"];
+                };
+            };
+        };
+    };
+    deleteReferenceFiles: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        requestBody?: never;
+        responses: {
+            /** @description Successful Response */
+            204: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content?: never;
+            };
+            /** @description Forbidden */
+            403: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/problem+json": components["schemas"]["ProblemDetails"];
+                };
+            };
+            /** @description Content-Type must be application/json */
+            415: {
                 headers: {
                     [name: string]: unknown;
                 };
@@ -8090,6 +10031,2126 @@ export interface operations {
             };
             /** @description Service unavailable */
             503: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/problem+json": components["schemas"]["ProblemDetails"];
+                };
+            };
+        };
+    };
+    listCollections: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        requestBody?: never;
+        responses: {
+            /** @description Successful Response */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["CollectionList"];
+                };
+            };
+            /** @description Cross-origin request refused */
+            403: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/problem+json": components["schemas"]["ProblemDetails"];
+                };
+            };
+        };
+    };
+    createCollection: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        requestBody: {
+            content: {
+                "application/json": components["schemas"]["CollectionCreateRequest"];
+            };
+        };
+        responses: {
+            /** @description Successful Response */
+            201: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["Collection"];
+                };
+            };
+            /** @description Forbidden */
+            403: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/problem+json": components["schemas"]["ProblemDetails"];
+                };
+            };
+            /** @description Not found */
+            404: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/problem+json": components["schemas"]["ProblemDetails"];
+                };
+            };
+            /** @description Conflict */
+            409: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/problem+json": components["schemas"]["ProblemDetails"];
+                };
+            };
+            /** @description Content-Type must be application/json */
+            415: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/problem+json": components["schemas"]["ProblemDetails"];
+                };
+            };
+            /** @description Invalid input */
+            422: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/problem+json": components["schemas"]["ProblemDetails"];
+                };
+            };
+        };
+    };
+    deleteCollection: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path: {
+                collectionId: string;
+            };
+            cookie?: never;
+        };
+        requestBody?: never;
+        responses: {
+            /** @description Successful Response */
+            204: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content?: never;
+            };
+            /** @description Forbidden */
+            403: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/problem+json": components["schemas"]["ProblemDetails"];
+                };
+            };
+            /** @description Not found */
+            404: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/problem+json": components["schemas"]["ProblemDetails"];
+                };
+            };
+            /** @description Content-Type must be application/json */
+            415: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/problem+json": components["schemas"]["ProblemDetails"];
+                };
+            };
+            /** @description Invalid input */
+            422: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/problem+json": components["schemas"]["ProblemDetails"];
+                };
+            };
+        };
+    };
+    updateCollection: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path: {
+                collectionId: string;
+            };
+            cookie?: never;
+        };
+        requestBody: {
+            content: {
+                "application/json": components["schemas"]["CollectionUpdateRequest"];
+            };
+        };
+        responses: {
+            /** @description Successful Response */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["Collection"];
+                };
+            };
+            /** @description Forbidden */
+            403: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/problem+json": components["schemas"]["ProblemDetails"];
+                };
+            };
+            /** @description Not found */
+            404: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/problem+json": components["schemas"]["ProblemDetails"];
+                };
+            };
+            /** @description Conflict */
+            409: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/problem+json": components["schemas"]["ProblemDetails"];
+                };
+            };
+            /** @description Content-Type must be application/json */
+            415: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/problem+json": components["schemas"]["ProblemDetails"];
+                };
+            };
+            /** @description Invalid input */
+            422: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/problem+json": components["schemas"]["ProblemDetails"];
+                };
+            };
+        };
+    };
+    listTags: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        requestBody?: never;
+        responses: {
+            /** @description Successful Response */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["TagList"];
+                };
+            };
+            /** @description Cross-origin request refused */
+            403: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/problem+json": components["schemas"]["ProblemDetails"];
+                };
+            };
+        };
+    };
+    createTag: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        requestBody: {
+            content: {
+                "application/json": components["schemas"]["TagCreateRequest"];
+            };
+        };
+        responses: {
+            /** @description Successful Response */
+            201: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["Tag"];
+                };
+            };
+            /** @description Forbidden */
+            403: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/problem+json": components["schemas"]["ProblemDetails"];
+                };
+            };
+            /** @description Conflict */
+            409: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/problem+json": components["schemas"]["ProblemDetails"];
+                };
+            };
+            /** @description Content-Type must be application/json */
+            415: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/problem+json": components["schemas"]["ProblemDetails"];
+                };
+            };
+            /** @description Invalid input */
+            422: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/problem+json": components["schemas"]["ProblemDetails"];
+                };
+            };
+        };
+    };
+    deleteTag: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path: {
+                tagId: string;
+            };
+            cookie?: never;
+        };
+        requestBody?: never;
+        responses: {
+            /** @description Successful Response */
+            204: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content?: never;
+            };
+            /** @description Forbidden */
+            403: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/problem+json": components["schemas"]["ProblemDetails"];
+                };
+            };
+            /** @description Not found */
+            404: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/problem+json": components["schemas"]["ProblemDetails"];
+                };
+            };
+            /** @description Content-Type must be application/json */
+            415: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/problem+json": components["schemas"]["ProblemDetails"];
+                };
+            };
+            /** @description Invalid input */
+            422: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/problem+json": components["schemas"]["ProblemDetails"];
+                };
+            };
+        };
+    };
+    updateTag: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path: {
+                tagId: string;
+            };
+            cookie?: never;
+        };
+        requestBody: {
+            content: {
+                "application/json": components["schemas"]["TagUpdateRequest"];
+            };
+        };
+        responses: {
+            /** @description Successful Response */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["Tag"];
+                };
+            };
+            /** @description Forbidden */
+            403: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/problem+json": components["schemas"]["ProblemDetails"];
+                };
+            };
+            /** @description Not found */
+            404: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/problem+json": components["schemas"]["ProblemDetails"];
+                };
+            };
+            /** @description Conflict */
+            409: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/problem+json": components["schemas"]["ProblemDetails"];
+                };
+            };
+            /** @description Content-Type must be application/json */
+            415: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/problem+json": components["schemas"]["ProblemDetails"];
+                };
+            };
+            /** @description Invalid input */
+            422: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/problem+json": components["schemas"]["ProblemDetails"];
+                };
+            };
+        };
+    };
+    organizeReferences: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        requestBody: {
+            content: {
+                "application/json": components["schemas"]["ReferenceOrganizeRequest"];
+            };
+        };
+        responses: {
+            /** @description Successful Response */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ReferenceBatchResult"];
+                };
+            };
+            /** @description Forbidden */
+            403: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/problem+json": components["schemas"]["ProblemDetails"];
+                };
+            };
+            /** @description Not found */
+            404: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/problem+json": components["schemas"]["ProblemDetails"];
+                };
+            };
+            /** @description Content-Type must be application/json */
+            415: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/problem+json": components["schemas"]["ProblemDetails"];
+                };
+            };
+            /** @description Invalid input */
+            422: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/problem+json": components["schemas"]["ProblemDetails"];
+                };
+            };
+        };
+    };
+    listAnnotations: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path: {
+                referenceId: string;
+            };
+            cookie?: never;
+        };
+        requestBody?: never;
+        responses: {
+            /** @description Successful Response */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["AnnotationList"];
+                };
+            };
+            /** @description Cross-origin request refused */
+            403: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/problem+json": components["schemas"]["ProblemDetails"];
+                };
+            };
+            /** @description Not found */
+            404: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/problem+json": components["schemas"]["ProblemDetails"];
+                };
+            };
+            /** @description Invalid input */
+            422: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/problem+json": components["schemas"]["ProblemDetails"];
+                };
+            };
+        };
+    };
+    createAnnotation: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path: {
+                referenceId: string;
+            };
+            cookie?: never;
+        };
+        requestBody: {
+            content: {
+                "application/json": components["schemas"]["AnnotationCreate"];
+            };
+        };
+        responses: {
+            /** @description Successful Response */
+            201: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["Annotation"];
+                };
+            };
+            /** @description Forbidden */
+            403: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/problem+json": components["schemas"]["ProblemDetails"];
+                };
+            };
+            /** @description Not found */
+            404: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/problem+json": components["schemas"]["ProblemDetails"];
+                };
+            };
+            /** @description Conflict */
+            409: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/problem+json": components["schemas"]["ProblemDetails"];
+                };
+            };
+            /** @description Content-Type must be application/json */
+            415: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/problem+json": components["schemas"]["ProblemDetails"];
+                };
+            };
+            /** @description Invalid input */
+            422: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/problem+json": components["schemas"]["ProblemDetails"];
+                };
+            };
+        };
+    };
+    deleteAnnotation: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path: {
+                annotationId: string;
+            };
+            cookie?: never;
+        };
+        requestBody?: never;
+        responses: {
+            /** @description Successful Response */
+            204: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content?: never;
+            };
+            /** @description Forbidden */
+            403: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/problem+json": components["schemas"]["ProblemDetails"];
+                };
+            };
+            /** @description Not found */
+            404: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/problem+json": components["schemas"]["ProblemDetails"];
+                };
+            };
+            /** @description Content-Type must be application/json */
+            415: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/problem+json": components["schemas"]["ProblemDetails"];
+                };
+            };
+            /** @description Invalid input */
+            422: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/problem+json": components["schemas"]["ProblemDetails"];
+                };
+            };
+        };
+    };
+    updateAnnotation: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path: {
+                annotationId: string;
+            };
+            cookie?: never;
+        };
+        requestBody: {
+            content: {
+                "application/json": components["schemas"]["AnnotationUpdate"];
+            };
+        };
+        responses: {
+            /** @description Successful Response */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["Annotation"];
+                };
+            };
+            /** @description Forbidden */
+            403: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/problem+json": components["schemas"]["ProblemDetails"];
+                };
+            };
+            /** @description Not found */
+            404: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/problem+json": components["schemas"]["ProblemDetails"];
+                };
+            };
+            /** @description Content-Type must be application/json */
+            415: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/problem+json": components["schemas"]["ProblemDetails"];
+                };
+            };
+            /** @description Invalid input */
+            422: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/problem+json": components["schemas"]["ProblemDetails"];
+                };
+            };
+        };
+    };
+    getResearchSummary: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        requestBody?: never;
+        responses: {
+            /** @description Successful Response */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ResearchSummary"];
+                };
+            };
+            /** @description Cross-origin request refused */
+            403: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/problem+json": components["schemas"]["ProblemDetails"];
+                };
+            };
+        };
+    };
+    listResearchFindings: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path: {
+                projectId: string;
+            };
+            cookie?: never;
+        };
+        requestBody?: never;
+        responses: {
+            /** @description Successful Response */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ResearchFindingList"];
+                };
+            };
+            /** @description Cross-origin request refused */
+            403: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/problem+json": components["schemas"]["ProblemDetails"];
+                };
+            };
+            /** @description Not found */
+            404: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/problem+json": components["schemas"]["ProblemDetails"];
+                };
+            };
+            /** @description Invalid input */
+            422: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/problem+json": components["schemas"]["ProblemDetails"];
+                };
+            };
+        };
+    };
+    proposePaperReview: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path: {
+                projectId: string;
+            };
+            cookie?: never;
+        };
+        requestBody: {
+            content: {
+                "application/json": components["schemas"]["PaperReviewProposal"];
+            };
+        };
+        responses: {
+            /** @description Successful Response */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ResearchFinding"];
+                };
+            };
+            /** @description Cross-origin request refused */
+            403: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/problem+json": components["schemas"]["ProblemDetails"];
+                };
+            };
+            /** @description Not found */
+            404: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/problem+json": components["schemas"]["ProblemDetails"];
+                };
+            };
+            /** @description Conflict */
+            409: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/problem+json": components["schemas"]["ProblemDetails"];
+                };
+            };
+            /** @description Content-Type must be application/json */
+            415: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/problem+json": components["schemas"]["ProblemDetails"];
+                };
+            };
+            /** @description Invalid input */
+            422: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/problem+json": components["schemas"]["ProblemDetails"];
+                };
+            };
+        };
+    };
+    proposeEvidence: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path: {
+                projectId: string;
+            };
+            cookie?: never;
+        };
+        requestBody: {
+            content: {
+                "application/json": components["schemas"]["EvidenceProposal"];
+            };
+        };
+        responses: {
+            /** @description Successful Response */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ResearchFinding"];
+                };
+            };
+            /** @description Cross-origin request refused */
+            403: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/problem+json": components["schemas"]["ProblemDetails"];
+                };
+            };
+            /** @description Not found */
+            404: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/problem+json": components["schemas"]["ProblemDetails"];
+                };
+            };
+            /** @description Conflict */
+            409: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/problem+json": components["schemas"]["ProblemDetails"];
+                };
+            };
+            /** @description Content-Type must be application/json */
+            415: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/problem+json": components["schemas"]["ProblemDetails"];
+                };
+            };
+            /** @description Invalid input */
+            422: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/problem+json": components["schemas"]["ProblemDetails"];
+                };
+            };
+        };
+    };
+    proposeResearchGap: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path: {
+                projectId: string;
+            };
+            cookie?: never;
+        };
+        requestBody: {
+            content: {
+                "application/json": components["schemas"]["ResearchGapProposal"];
+            };
+        };
+        responses: {
+            /** @description Successful Response */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ResearchFinding"];
+                };
+            };
+            /** @description Cross-origin request refused */
+            403: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/problem+json": components["schemas"]["ProblemDetails"];
+                };
+            };
+            /** @description Not found */
+            404: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/problem+json": components["schemas"]["ProblemDetails"];
+                };
+            };
+            /** @description Conflict */
+            409: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/problem+json": components["schemas"]["ProblemDetails"];
+                };
+            };
+            /** @description Content-Type must be application/json */
+            415: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/problem+json": components["schemas"]["ProblemDetails"];
+                };
+            };
+            /** @description Invalid input */
+            422: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/problem+json": components["schemas"]["ProblemDetails"];
+                };
+            };
+        };
+    };
+    decideResearchFinding: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path: {
+                projectId: string;
+                findingId: string;
+            };
+            cookie?: never;
+        };
+        requestBody: {
+            content: {
+                "application/json": components["schemas"]["FindingDecision"];
+            };
+        };
+        responses: {
+            /** @description Successful Response */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ResearchFinding"];
+                };
+            };
+            /** @description Forbidden */
+            403: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/problem+json": components["schemas"]["ProblemDetails"];
+                };
+            };
+            /** @description Not found */
+            404: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/problem+json": components["schemas"]["ProblemDetails"];
+                };
+            };
+            /** @description Conflict */
+            409: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/problem+json": components["schemas"]["ProblemDetails"];
+                };
+            };
+            /** @description Content-Type must be application/json */
+            415: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/problem+json": components["schemas"]["ProblemDetails"];
+                };
+            };
+            /** @description Invalid input */
+            422: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/problem+json": components["schemas"]["ProblemDetails"];
+                };
+            };
+        };
+    };
+    listReferenceProposals: {
+        parameters: {
+            query?: {
+                /** @description All when omitted */
+                status?: ("pending" | "accepted" | "rejected") | null;
+            };
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        requestBody?: never;
+        responses: {
+            /** @description Successful Response */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ReferenceProposalList"];
+                };
+            };
+            /** @description Cross-origin request refused */
+            403: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/problem+json": components["schemas"]["ProblemDetails"];
+                };
+            };
+            /** @description Invalid input */
+            422: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/problem+json": components["schemas"]["ProblemDetails"];
+                };
+            };
+        };
+    };
+    proposeReferences: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        requestBody: {
+            content: {
+                "application/json": components["schemas"]["ReferenceProposalsRequest"];
+            };
+        };
+        responses: {
+            /** @description Successful Response */
+            201: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ReferenceProposalResults"];
+                };
+            };
+            /** @description Cross-origin request refused */
+            403: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/problem+json": components["schemas"]["ProblemDetails"];
+                };
+            };
+            /** @description Payload too large */
+            413: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/problem+json": components["schemas"]["ProblemDetails"];
+                };
+            };
+            /** @description Content-Type must be application/json */
+            415: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/problem+json": components["schemas"]["ProblemDetails"];
+                };
+            };
+            /** @description Invalid input */
+            422: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/problem+json": components["schemas"]["ProblemDetails"];
+                };
+            };
+            /** @description Too many requests */
+            429: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/problem+json": components["schemas"]["ProblemDetails"];
+                };
+            };
+        };
+    };
+    acceptReferenceProposal: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path: {
+                proposalId: string;
+            };
+            cookie?: never;
+        };
+        requestBody?: {
+            content: {
+                "application/json": components["schemas"]["ReferenceProposalAccept"] | null;
+            };
+        };
+        responses: {
+            /** @description Successful Response */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ReferenceProposal"];
+                };
+            };
+            /** @description Forbidden */
+            403: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/problem+json": components["schemas"]["ProblemDetails"];
+                };
+            };
+            /** @description Not found */
+            404: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/problem+json": components["schemas"]["ProblemDetails"];
+                };
+            };
+            /** @description Conflict */
+            409: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/problem+json": components["schemas"]["ProblemDetails"];
+                };
+            };
+            /** @description Content-Type must be application/json */
+            415: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/problem+json": components["schemas"]["ProblemDetails"];
+                };
+            };
+            /** @description Invalid input */
+            422: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/problem+json": components["schemas"]["ProblemDetails"];
+                };
+            };
+        };
+    };
+    rejectReferenceProposal: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path: {
+                proposalId: string;
+            };
+            cookie?: never;
+        };
+        requestBody?: {
+            content: {
+                "application/json": components["schemas"]["ReferenceProposalReject"] | null;
+            };
+        };
+        responses: {
+            /** @description Successful Response */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ReferenceProposal"];
+                };
+            };
+            /** @description Forbidden */
+            403: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/problem+json": components["schemas"]["ProblemDetails"];
+                };
+            };
+            /** @description Not found */
+            404: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/problem+json": components["schemas"]["ProblemDetails"];
+                };
+            };
+            /** @description Conflict */
+            409: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/problem+json": components["schemas"]["ProblemDetails"];
+                };
+            };
+            /** @description Content-Type must be application/json */
+            415: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/problem+json": components["schemas"]["ProblemDetails"];
+                };
+            };
+            /** @description Invalid input */
+            422: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/problem+json": components["schemas"]["ProblemDetails"];
+                };
+            };
+        };
+    };
+    updateReferenceProposal: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path: {
+                proposalId: string;
+            };
+            cookie?: never;
+        };
+        requestBody: {
+            content: {
+                "application/json": components["schemas"]["ReferenceProposalUpdate"];
+            };
+        };
+        responses: {
+            /** @description Successful Response */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ReferenceProposal"];
+                };
+            };
+            /** @description Forbidden */
+            403: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/problem+json": components["schemas"]["ProblemDetails"];
+                };
+            };
+            /** @description Not found */
+            404: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/problem+json": components["schemas"]["ProblemDetails"];
+                };
+            };
+            /** @description Conflict */
+            409: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/problem+json": components["schemas"]["ProblemDetails"];
+                };
+            };
+            /** @description Content-Type must be application/json */
+            415: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/problem+json": components["schemas"]["ProblemDetails"];
+                };
+            };
+            /** @description Invalid input */
+            422: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/problem+json": components["schemas"]["ProblemDetails"];
+                };
+            };
+        };
+    };
+    decideReferenceProposals: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        requestBody: {
+            content: {
+                "application/json": components["schemas"]["ReferenceProposalDecisions"];
+            };
+        };
+        responses: {
+            /** @description Successful Response */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ReferenceProposalDecisionList"];
+                };
+            };
+            /** @description Forbidden */
+            403: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/problem+json": components["schemas"]["ProblemDetails"];
+                };
+            };
+            /** @description Content-Type must be application/json */
+            415: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/problem+json": components["schemas"]["ProblemDetails"];
+                };
+            };
+            /** @description Invalid input */
+            422: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/problem+json": components["schemas"]["ProblemDetails"];
+                };
+            };
+        };
+    };
+    listResearchProviders: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        requestBody?: never;
+        responses: {
+            /** @description Successful Response */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ResearchProviderList"];
+                };
+            };
+            /** @description Cross-origin request refused */
+            403: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/problem+json": components["schemas"]["ProblemDetails"];
+                };
+            };
+            /** @description Service unavailable */
+            503: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/problem+json": components["schemas"]["ProblemDetails"];
+                };
+            };
+        };
+    };
+    updateResearchProvider: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path: {
+                provider: "ieee" | "scopus" | "springer";
+            };
+            cookie?: never;
+        };
+        requestBody: {
+            content: {
+                "application/json": components["schemas"]["ResearchProviderUpdate"];
+            };
+        };
+        responses: {
+            /** @description Successful Response */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ResearchProvider"];
+                };
+            };
+            /** @description Forbidden */
+            403: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/problem+json": components["schemas"]["ProblemDetails"];
+                };
+            };
+            /** @description Content-Type must be application/json */
+            415: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/problem+json": components["schemas"]["ProblemDetails"];
+                };
+            };
+            /** @description Invalid input */
+            422: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/problem+json": components["schemas"]["ProblemDetails"];
+                };
+            };
+            /** @description Service unavailable */
+            503: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/problem+json": components["schemas"]["ProblemDetails"];
+                };
+            };
+        };
+    };
+    getResearchCredentials: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        requestBody?: never;
+        responses: {
+            /** @description Successful Response */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ResearchCredentials"];
+                };
+            };
+            /** @description Forbidden */
+            403: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/problem+json": components["schemas"]["ProblemDetails"];
+                };
+            };
+            /** @description Service unavailable */
+            503: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/problem+json": components["schemas"]["ProblemDetails"];
+                };
+            };
+        };
+    };
+    listResearchSessions: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path: {
+                projectId: string;
+            };
+            cookie?: never;
+        };
+        requestBody?: never;
+        responses: {
+            /** @description Successful Response */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ResearchSessionList"];
+                };
+            };
+            /** @description Cross-origin request refused */
+            403: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/problem+json": components["schemas"]["ProblemDetails"];
+                };
+            };
+            /** @description Not found */
+            404: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/problem+json": components["schemas"]["ProblemDetails"];
+                };
+            };
+            /** @description Invalid input */
+            422: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/problem+json": components["schemas"]["ProblemDetails"];
+                };
+            };
+        };
+    };
+    createResearchSession: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path: {
+                projectId: string;
+            };
+            cookie?: never;
+        };
+        requestBody: {
+            content: {
+                "application/json": components["schemas"]["ResearchSessionCreate"];
+            };
+        };
+        responses: {
+            /** @description Successful Response */
+            201: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ResearchSession"];
+                };
+            };
+            /** @description Cross-origin request refused */
+            403: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/problem+json": components["schemas"]["ProblemDetails"];
+                };
+            };
+            /** @description Not found */
+            404: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/problem+json": components["schemas"]["ProblemDetails"];
+                };
+            };
+            /** @description Conflict */
+            409: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/problem+json": components["schemas"]["ProblemDetails"];
+                };
+            };
+            /** @description Content-Type must be application/json */
+            415: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/problem+json": components["schemas"]["ProblemDetails"];
+                };
+            };
+            /** @description Invalid input */
+            422: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/problem+json": components["schemas"]["ProblemDetails"];
+                };
+            };
+        };
+    };
+    getResearchSession: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path: {
+                projectId: string;
+                sessionId: string;
+            };
+            cookie?: never;
+        };
+        requestBody?: never;
+        responses: {
+            /** @description Successful Response */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ResearchSessionDetail"];
+                };
+            };
+            /** @description Cross-origin request refused */
+            403: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/problem+json": components["schemas"]["ProblemDetails"];
+                };
+            };
+            /** @description Not found */
+            404: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/problem+json": components["schemas"]["ProblemDetails"];
+                };
+            };
+            /** @description Invalid input */
+            422: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/problem+json": components["schemas"]["ProblemDetails"];
+                };
+            };
+        };
+    };
+    updateResearchSession: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path: {
+                projectId: string;
+                sessionId: string;
+            };
+            cookie?: never;
+        };
+        requestBody: {
+            content: {
+                "application/json": components["schemas"]["ResearchSessionUpdate"];
+            };
+        };
+        responses: {
+            /** @description Successful Response */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ResearchSession"];
+                };
+            };
+            /** @description Cross-origin request refused */
+            403: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/problem+json": components["schemas"]["ProblemDetails"];
+                };
+            };
+            /** @description Not found */
+            404: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/problem+json": components["schemas"]["ProblemDetails"];
+                };
+            };
+            /** @description Conflict */
+            409: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/problem+json": components["schemas"]["ProblemDetails"];
+                };
+            };
+            /** @description Content-Type must be application/json */
+            415: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/problem+json": components["schemas"]["ProblemDetails"];
+                };
+            };
+            /** @description Invalid input */
+            422: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/problem+json": components["schemas"]["ProblemDetails"];
+                };
+            };
+        };
+    };
+    recordResearchQuery: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path: {
+                projectId: string;
+                sessionId: string;
+            };
+            cookie?: never;
+        };
+        requestBody: {
+            content: {
+                "application/json": components["schemas"]["ResearchQueryCreate"];
+            };
+        };
+        responses: {
+            /** @description Successful Response */
+            201: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ResearchQuery"];
+                };
+            };
+            /** @description Cross-origin request refused */
+            403: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/problem+json": components["schemas"]["ProblemDetails"];
+                };
+            };
+            /** @description Not found */
+            404: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/problem+json": components["schemas"]["ProblemDetails"];
+                };
+            };
+            /** @description Conflict */
+            409: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/problem+json": components["schemas"]["ProblemDetails"];
+                };
+            };
+            /** @description Content-Type must be application/json */
+            415: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/problem+json": components["schemas"]["ProblemDetails"];
+                };
+            };
+            /** @description Invalid input */
+            422: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/problem+json": components["schemas"]["ProblemDetails"];
+                };
+            };
+        };
+    };
+    listResearchCandidates: {
+        parameters: {
+            query?: {
+                sessionId?: string | null;
+                /** @description All when omitted */
+                status?: ("pending" | "accepted" | "rejected") | null;
+            };
+            header?: never;
+            path: {
+                projectId: string;
+            };
+            cookie?: never;
+        };
+        requestBody?: never;
+        responses: {
+            /** @description Successful Response */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ReferenceProposalList"];
+                };
+            };
+            /** @description Cross-origin request refused */
+            403: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/problem+json": components["schemas"]["ProblemDetails"];
+                };
+            };
+            /** @description Not found */
+            404: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/problem+json": components["schemas"]["ProblemDetails"];
+                };
+            };
+            /** @description Invalid input */
+            422: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/problem+json": components["schemas"]["ProblemDetails"];
+                };
+            };
+        };
+    };
+    proposeReferenceImport: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path: {
+                projectId: string;
+            };
+            cookie?: never;
+        };
+        requestBody: {
+            content: {
+                "application/json": components["schemas"]["ReferenceImportRequest"];
+            };
+        };
+        responses: {
+            /** @description Successful Response */
+            201: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ReferenceImport"];
+                };
+            };
+            /** @description Cross-origin request refused */
+            403: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/problem+json": components["schemas"]["ProblemDetails"];
+                };
+            };
+            /** @description Not found */
+            404: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/problem+json": components["schemas"]["ProblemDetails"];
+                };
+            };
+            /** @description Conflict */
+            409: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/problem+json": components["schemas"]["ProblemDetails"];
+                };
+            };
+            /** @description Payload too large */
+            413: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/problem+json": components["schemas"]["ProblemDetails"];
+                };
+            };
+            /** @description Content-Type must be application/json */
+            415: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/problem+json": components["schemas"]["ProblemDetails"];
+                };
+            };
+            /** @description Invalid input */
+            422: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/problem+json": components["schemas"]["ProblemDetails"];
+                };
+            };
+            /** @description Too many requests */
+            429: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/problem+json": components["schemas"]["ProblemDetails"];
+                };
+            };
+        };
+    };
+    getReferenceImport: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path: {
+                projectId: string;
+                importId: string;
+            };
+            cookie?: never;
+        };
+        requestBody?: never;
+        responses: {
+            /** @description Successful Response */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ReferenceImport"];
+                };
+            };
+            /** @description Cross-origin request refused */
+            403: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/problem+json": components["schemas"]["ProblemDetails"];
+                };
+            };
+            /** @description Not found */
+            404: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/problem+json": components["schemas"]["ProblemDetails"];
+                };
+            };
+            /** @description Invalid input */
+            422: {
                 headers: {
                     [name: string]: unknown;
                 };

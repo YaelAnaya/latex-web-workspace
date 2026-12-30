@@ -42,6 +42,10 @@ from latexws_contracts import files as files_dto
 from latexws_contracts import git as git_dto
 from latexws_contracts import library as library_dto
 from latexws_contracts import proposals as proposals_dto
+from latexws_contracts import reading as reading_dto
+from latexws_contracts import reference_proposals as refprop_dto
+from latexws_contracts import research as research_dto
+from latexws_contracts import research_sessions as sessions_dto
 from latexws_contracts.errors import PROBLEM_CONTENT_TYPE
 from pydantic import BaseModel, TypeAdapter
 
@@ -349,14 +353,14 @@ class LatexwsClient:
         cursor: str | None = None,
         limit: int | None = None,
         status: str | None = None,
-        workspace: str | None = None,
+        space: str | None = None,
     ) -> api_dto.ProjectList:
-        """``status``: all|active|archived|trashed. ``workspace``: a workspace id, or ``"none"``
-        for projects that are in no workspace."""
+        """``status``: all|active|archived|trashed. ``space``: a space id, or ``"none"``
+        for projects that are in no space."""
         resp = self._request(
             "GET",
             "/projects",
-            params={"cursor": cursor, "limit": limit, "status": status, "workspace": workspace},
+            params={"cursor": cursor, "limit": limit, "status": status, "space": space},
         )
         return self._model(api_dto.ProjectList, resp)
 
@@ -378,17 +382,17 @@ class LatexwsClient:
         *,
         display_name: str | None = None,
         template: str | None = "minimal",
-        workspace_id: str | None = None,
+        space_id: str | None = None,
     ) -> api_dto.Project:
         """Create from a template in a new/empty directory (default) or, with
-        ``template=None``, register an existing directory. ``workspace_id`` puts the project in
-        that workspace atomically."""
+        ``template=None``, register an existing directory. ``space_id`` puts the project in
+        that space atomically."""
         body = api_dto.ProjectCreateRequest.model_validate(
             {
                 "rootRelativePath": root_relative_path,
                 "displayName": display_name,
                 "template": template,
-                "workspaceId": workspace_id,
+                "spaceId": space_id,
             }
         )
         resp = self._request("POST", "/projects", json=body.model_dump(by_alias=True))
@@ -413,16 +417,14 @@ class LatexwsClient:
         )
         return self._model(api_dto.Project, resp)
 
-    def set_projects_workspace(
-        self, project_ids: list[str], workspace_id: str | None
+    def set_projects_space(
+        self, project_ids: list[str], space_id: str | None
     ) -> list[api_dto.Project]:
-        """Move projects into a workspace (``None`` clears it); all or nothing."""
-        body = api_dto.ProjectBatchWorkspaceRequest.model_validate(
-            {"projectIds": project_ids, "workspaceId": workspace_id}
+        """Move projects into a space (``None`` clears it); all or nothing."""
+        body = api_dto.ProjectBatchSpaceRequest.model_validate(
+            {"projectIds": project_ids, "spaceId": space_id}
         )
-        resp = self._request(
-            "POST", "/projects/batch/workspace", json=body.model_dump(by_alias=True)
-        )
+        resp = self._request("POST", "/projects/batch/space", json=body.model_dump(by_alias=True))
         return self._model(api_dto.ProjectBatchResult, resp).items
 
     def set_projects_lifecycle(
@@ -889,9 +891,13 @@ class LatexwsClient:
         )
         return self._model(library_dto.ReferenceList, resp)
 
-    def get_reference(self, reference_id: str) -> library_dto.ReferenceDetail:
+    def get_reference(self, reference_id: str) -> library_dto.Reference:
         resp = self._request("GET", f"/library/references/{_seg(reference_id)}")
-        return self._model(library_dto.ReferenceDetail, resp)
+        return self._model(library_dto.Reference, resp)
+
+    def list_collections(self) -> library_dto.CollectionList:
+        """The collections of the library (read-only here)."""
+        return self._model(library_dto.CollectionList, self._request("GET", "/library/collections"))
 
     def export_library(
         self, *, project_id: str | None = None, reference_ids: list[str] | None = None
@@ -900,6 +906,121 @@ class LatexwsClient:
         ids = ",".join(reference_ids) if reference_ids else None
         resp = self._request("GET", "/library/export", params={"projectId": project_id, "ids": ids})
         return resp.text
+
+    def propose_references(
+        self, items: list[refprop_dto.ReferenceProposalInput]
+    ) -> refprop_dto.ReferenceProposalResults:
+        """Suggest references for the library; a person accepts or rejects each one."""
+        body = refprop_dto.ReferenceProposalsRequest(items=items)
+        resp = self._request(
+            "POST", "/library/proposals", json=body.model_dump(mode="json", by_alias=True)
+        )
+        return self._model(refprop_dto.ReferenceProposalResults, resp)
+
+    def list_reference_proposals(
+        self, status: refprop_dto.ReferenceProposalStatus | None = None
+    ) -> refprop_dto.ReferenceProposalList:
+        """The tray (an ``mcp`` client sees only the proposals it made)."""
+        resp = self._request("GET", "/library/proposals", params={"status": status})
+        return self._model(refprop_dto.ReferenceProposalList, resp)
+
+    def list_research_sessions(self, project_id: str) -> sessions_dto.ResearchSessionList:
+        resp = self._request("GET", f"/projects/{_seg(project_id)}/research/sessions")
+        return self._model(sessions_dto.ResearchSessionList, resp)
+
+    def get_research_session(
+        self, project_id: str, session_id: str
+    ) -> sessions_dto.ResearchSessionDetail:
+        """The session with its queries, oldest first."""
+        path = f"/projects/{_seg(project_id)}/research/sessions/{_seg(session_id)}"
+        return self._model(sessions_dto.ResearchSessionDetail, self._request("GET", path))
+
+    def create_research_session(
+        self, project_id: str, session: sessions_dto.ResearchSessionCreate
+    ) -> sessions_dto.ResearchSession:
+        path = f"/projects/{_seg(project_id)}/research/sessions"
+        body = session.model_dump(mode="json", by_alias=True)
+        return self._model(sessions_dto.ResearchSession, self._request("POST", path, json=body))
+
+    def update_research_session(
+        self, project_id: str, session_id: str, changes: sessions_dto.ResearchSessionUpdate
+    ) -> sessions_dto.ResearchSession:
+        path = f"/projects/{_seg(project_id)}/research/sessions/{_seg(session_id)}"
+        body = changes.model_dump(mode="json", by_alias=True, exclude_none=True)
+        return self._model(sessions_dto.ResearchSession, self._request("PATCH", path, json=body))
+
+    def record_research_query(
+        self, project_id: str, session_id: str, query: sessions_dto.ResearchQueryCreate
+    ) -> sessions_dto.ResearchQuery:
+        path = f"/projects/{_seg(project_id)}/research/sessions/{_seg(session_id)}/queries"
+        body = query.model_dump(mode="json", by_alias=True)
+        return self._model(sessions_dto.ResearchQuery, self._request("POST", path, json=body))
+
+    def list_research_candidates(
+        self,
+        project_id: str,
+        *,
+        session_id: str | None = None,
+        status: refprop_dto.ReferenceProposalStatus | None = None,
+    ) -> refprop_dto.ReferenceProposalList:
+        """What was proposed for a project, by any agent, and what was decided."""
+        resp = self._request(
+            "GET",
+            f"/projects/{_seg(project_id)}/research/candidates",
+            params={"sessionId": session_id, "status": status},
+        )
+        return self._model(refprop_dto.ReferenceProposalList, resp)
+
+    def propose_reference_import(
+        self, project_id: str, batch: refprop_dto.ReferenceImportRequest
+    ) -> refprop_dto.ReferenceImport:
+        """Propose references found for a project; a person decides on each one."""
+        resp = self._request(
+            "POST",
+            f"/projects/{_seg(project_id)}/research/imports",
+            json=batch.model_dump(mode="json", by_alias=True),
+        )
+        return self._model(refprop_dto.ReferenceImport, resp)
+
+    def get_reference_import(self, project_id: str, import_id: str) -> refprop_dto.ReferenceImport:
+        path = f"/projects/{_seg(project_id)}/research/imports/{_seg(import_id)}"
+        return self._model(refprop_dto.ReferenceImport, self._request("GET", path))
+
+    def list_research_findings(self, project_id: str) -> reading_dto.ResearchFindingList:
+        """Reviews, evidence and gaps of a project, with what was decided."""
+        resp = self._request("GET", f"/projects/{_seg(project_id)}/research/findings")
+        return self._model(reading_dto.ResearchFindingList, resp)
+
+    def propose_paper_review(
+        self, project_id: str, review: reading_dto.PaperReviewProposal
+    ) -> reading_dto.ResearchFinding:
+        return self._propose_finding(project_id, "reviews", review)
+
+    def propose_evidence(
+        self, project_id: str, evidence: reading_dto.EvidenceProposal
+    ) -> reading_dto.ResearchFinding:
+        return self._propose_finding(project_id, "evidence", evidence)
+
+    def propose_research_gap(
+        self, project_id: str, gap: reading_dto.ResearchGapProposal
+    ) -> reading_dto.ResearchFinding:
+        return self._propose_finding(project_id, "gaps", gap)
+
+    def _propose_finding(
+        self, project_id: str, what: str, body: BaseModel
+    ) -> reading_dto.ResearchFinding:
+        """The same content again returns the same finding; a person decides on it."""
+        resp = self._request(
+            "POST",
+            f"/projects/{_seg(project_id)}/research/findings/{what}",
+            json=body.model_dump(mode="json", by_alias=True),
+        )
+        return self._model(reading_dto.ResearchFinding, resp)
+
+    def get_research_credentials(self) -> research_dto.ResearchCredentials:
+        """The provider keys set in Settings (never log or return them)."""
+        resp = self._request("GET", "/research/credentials")
+        return self._model(research_dto.ResearchCredentials, resp)
 
     def get_library_file(self, project_id: str) -> library_dto.LibraryFileStatus:
         """State of the project's generated ``pliego.bib``."""

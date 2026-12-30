@@ -1,10 +1,10 @@
 /**
  * DEV ONLY — worst-case datasets for the break-ui toggle. Values are realistic or schema-backed:
- * workspace names ≤ 80 (domain/workspaces.py NAME_MAX), project names come from folder names
+ * space names ≤ 80 (domain/spaces.py NAME_MAX), project names come from folder names
  * (unbounded, ≤ 255 bytes on disk), paths ≤ 1024, diagnostic message ≤ 500 and raw ≤ 1200
  * (worker logparse.py MAX_MESSAGE / MAX_RAW).
  */
-import type { Project, Workspace } from '@/lib/api-contract';
+import type { Project, Space } from '@/lib/api-contract';
 import type { ToastInput } from '@/components/app/toast/toast-store';
 
 export const DATASETS = ['demo', 'worst', 'empty', 'one', 'huge'] as const;
@@ -25,16 +25,16 @@ function project(id: string, displayName: string, extra: Partial<Project> = {}):
     settings: { rootTex: 'main.tex', engine: 'pdflatex', autoBuild: false, autoSave: false, debounceMs: 800, timeoutSeconds: 120 },
     archivedAt: null,
     trashedAt: null,
-    workspaceId: null,
+    spaceId: null,
     ...extra,
   } as Project;
 }
 
-const ws = (id: string, name: string, projectCount: number): Workspace => ({ id, name, createdAt: iso(300 * DAY), updatedAt: iso(DAY), projectCount }) as Workspace;
+const ws = (id: string, name: string, projectCount: number): Space => ({ id, name, createdAt: iso(300 * DAY), updatedAt: iso(DAY), projectCount }) as Space;
 
-/* ---------- workspaces ---------- */
+/* ---------- spaces ---------- */
 
-const WORST_WORKSPACES: Workspace[] = [
+const WORST_SPACES: Space[] = [
   // Exactly 80 characters, the backend maximum.
   ws('wc-w1', 'Grupo de investigación en procesamiento de señales y sistemas eléctricos (2026)'.slice(0, 80), 1284),
   ws('wc-w2', 'Jo', 1),
@@ -63,7 +63,7 @@ function worstProjects(template?: Project[]): Project[] {
     project(`wc-p${i}`, name, {
       rootRelativePath: i === 0 ? deepPath : name,
       lastOpenedAt: [iso(20_000), iso(7 * 365 * DAY), iso(-3 * 60_000), iso(DAY), iso(40 * DAY), iso(3 * DAY), iso(365 * DAY)][i]!,
-      workspaceId: i === 0 || i === 2 ? 'wc-w1' : i === 4 ? 'wc-w2' : null,
+      spaceId: i === 0 || i === 2 ? 'wc-w1' : i === 4 ? 'wc-w2' : null,
       trusted: i % 3 !== 1,
       rootAvailable: i !== 3,
       settings: {
@@ -131,25 +131,25 @@ const WORST_TOASTS: ToastInput[] = [
 
 export interface WorstData {
   projects: (template: Project[]) => Project[];
-  workspaces: Workspace[];
+  spaces: Space[];
   diagnostics: (projectIndex: number) => unknown[];
   toasts: ToastInput[];
   version: string;
 }
 
 export const WORST_CASE: Record<Exclude<Dataset, 'demo'>, WorstData> = {
-  worst: { projects: worstProjects, workspaces: WORST_WORKSPACES, diagnostics: worstDiagnostics, toasts: WORST_TOASTS, version: '0.2.0-rc.12+20261216.a1b2c3d' },
-  empty: { projects: () => [], workspaces: [], diagnostics: () => [], toasts: [], version: '0.2.0' },
+  worst: { projects: worstProjects, spaces: WORST_SPACES, diagnostics: worstDiagnostics, toasts: WORST_TOASTS, version: '0.2.0-rc.12+20261216.a1b2c3d' },
+  empty: { projects: () => [], spaces: [], diagnostics: () => [], toasts: [], version: '0.2.0' },
   one: {
-    projects: (template) => (template.length ? template.slice(0, 1) : [project('wc-one', 'Tesis')]).map((p) => ({ ...p, workspaceId: 'wc-one' })),
-    workspaces: [ws('wc-one', 'Tesis', 1)],
+    projects: (template) => (template.length ? template.slice(0, 1) : [project('wc-one', 'Tesis')]).map((p) => ({ ...p, spaceId: 'wc-one' })),
+    spaces: [ws('wc-one', 'Tesis', 1)],
     diagnostics: (i) => (i === 0 ? [diag('error', 'Missing $ inserted.', '', 'main.tex', 3), diag('warning', 'There were undefined references.', '', null, null)] : []),
     toasts: [{ tone: 'success', title: 'Compilado', description: '1 página · 1,0 s', scope: 'Tesis' }],
     version: '0.2.0',
   },
   huge: {
     projects: (template) => [...template, ...Array.from({ length: 1000 }, (_, i) => project(`wc-h${i}`, `proyecto-${String(i + 1).padStart(4, '0')}`, { lastOpenedAt: iso(i * 3_600_000) }))],
-    workspaces: Array.from({ length: 60 }, (_, i) => ws(`wc-hw${i}`, `Workspace ${i + 1}`, i * 17)),
+    spaces: Array.from({ length: 60 }, (_, i) => ws(`wc-hw${i}`, `Space ${i + 1}`, i * 17)),
     diagnostics: (i) => (i < 30 ? Array.from({ length: 10 }, (_, j) => diag(j % 4 ? 'warning' : 'error', `Overfull \\hbox (${j + 1}.2pt too wide) in paragraph at lines ${j}--${j + 1}`, '', 'main.tex', j + 1)) : []),
     toasts: Array.from({ length: 60 }, (_, i) => ({ tone: i % 5 ? 'success' : 'error', title: i % 5 ? 'Compilado' : 'La compilación falló', scope: `proyecto-${String(i + 1).padStart(4, '0')}` }) as ToastInput),
     version: '0.2.0',

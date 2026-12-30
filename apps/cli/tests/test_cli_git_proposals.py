@@ -22,7 +22,7 @@ def test_git_flow_init_stage_commit_log(
     assert "git init" in live_cli.run("git", "status", "-p", "paper").stdout
 
     init = live_cli.json("git", "init", "-p", "paper")
-    assert init["repository"] is True and (live_api.workspace / "paper" / ".git").is_dir()
+    assert init["repository"] is True and (live_api.projects_root / "paper" / ".git").is_dir()
     status = live_cli.json("git", "status", "-p", "paper")
     assert [c["path"] for c in status["untracked"]] == ["main.tex"]
 
@@ -69,7 +69,7 @@ def test_git_diff_unstage_and_bad_arguments(
         "--author-email",
         "ada@example.org",
     )
-    (live_api.workspace / "paper" / "main.tex").write_text("changed ünï\n", encoding="utf-8")
+    (live_api.projects_root / "paper" / "main.tex").write_text("changed ünï\n", encoding="utf-8")
     diff = live_cli.run("git", "diff", "-p", "paper", "--path", "main.tex")
     assert diff.exit_code == 0 and "+changed ünï" in diff.stdout
     as_json = live_cli.json("git", "diff", "-p", "paper", "--path", "main.tex")
@@ -168,7 +168,7 @@ def test_proposal_review_approve_apply(
     assert approved["status"] == "approved"
     applied = agent.apply_proposal(project["id"], proposal.id, digest=proposal.digest)
     assert applied.status == "applied"
-    assert "Agent was here." in (live_api.workspace / "paper" / "main.tex").read_text()
+    assert "Agent was here." in (live_api.projects_root / "paper" / "main.tex").read_text()
 
 
 def test_proposal_interactive_approve_and_reject(

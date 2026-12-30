@@ -4,12 +4,12 @@ import { Tooltip, TooltipContent, TooltipTrigger } from '@/components/ui/tooltip
 import { cn } from '@/lib/utils';
 import { ACTIVITIES, useLayoutStore, type Activity } from '@/stores/layout-store';
 
-const ITEMS: { id: Activity; icon: LucideIcon; labelKey: `workspace.activity.${Activity}` }[] = [
-  { id: ACTIVITIES.EXPLORER, icon: FilesIcon, labelKey: 'workspace.activity.explorer' },
-  { id: ACTIVITIES.OUTLINE, icon: ListTreeIcon, labelKey: 'workspace.activity.outline' },
-  { id: ACTIVITIES.BIBLIOGRAPHY, icon: BookOpenIcon, labelKey: 'workspace.activity.bibliography' },
-  { id: ACTIVITIES.GIT, icon: GitBranchIcon, labelKey: 'workspace.activity.git' },
-  { id: ACTIVITIES.PROPOSALS, icon: BotMessageSquareIcon, labelKey: 'workspace.activity.proposals' },
+const ITEMS: { id: Activity; icon: LucideIcon; labelKey: `editor.activity.${Activity}` }[] = [
+  { id: ACTIVITIES.EXPLORER, icon: FilesIcon, labelKey: 'editor.activity.explorer' },
+  { id: ACTIVITIES.OUTLINE, icon: ListTreeIcon, labelKey: 'editor.activity.outline' },
+  { id: ACTIVITIES.BIBLIOGRAPHY, icon: BookOpenIcon, labelKey: 'editor.activity.bibliography' },
+  { id: ACTIVITIES.GIT, icon: GitBranchIcon, labelKey: 'editor.activity.git' },
+  { id: ACTIVITIES.PROPOSALS, icon: BotMessageSquareIcon, labelKey: 'editor.activity.proposals' },
 ];
 
 /** 44 px activity rail: icon + tooltip + accessible name; selection shown by indicator bar and pressed state. */
@@ -27,7 +27,7 @@ export function ActivityRail({
   const activity = useLayoutStore((s) => s.activity);
 
   return (
-    <nav aria-label={t('workspace.activity.label')} className="flex w-11 shrink-0 flex-col items-center gap-1 border-r border-border bg-surface py-2">
+    <nav aria-label={t('editor.activity.label')} className="flex w-11 shrink-0 flex-col items-center gap-1 border-r border-border bg-surface py-2">
       {ITEMS.map(({ id, icon: Icon, labelKey }) => {
         const selected = sidebarOpen && activity === id;
         const label = t(labelKey);
@@ -40,7 +40,7 @@ export function ActivityRail({
                 type="button"
                 aria-label={accessibleName}
                 aria-pressed={selected}
-                aria-controls="workspace-sidebar"
+                aria-controls="editor-sidebar"
                 onClick={() => onSelect(id)}
                 className={cn(
                   'relative grid size-9 place-items-center text-muted-foreground outline-none transition-transform duration-150 ease-out hover:text-foreground focus-visible:outline-2 focus-visible:outline-ring active:scale-[0.96]',

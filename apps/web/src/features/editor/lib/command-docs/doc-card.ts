@@ -1,5 +1,5 @@
 import type { EditorView } from '@codemirror/view';
-import { i18next } from '@/lib/i18n';
+import { DEFAULT_LANGUAGE, i18next } from '@/lib/i18n';
 import { isMacPlatform } from '@/lib/platform';
 import { localize, signatureText, type CommandDoc } from './index';
 import './doc-card.css';
@@ -45,7 +45,7 @@ export interface DocCardOptions {
 
 export function renderDocCard(command: CommandDoc, { argIndex, expanded = false, view }: DocCardOptions, ownerDocument: Document = document): HTMLElement {
   const d = ownerDocument;
-  const lang = i18next.language || 'es';
+  const lang = i18next.language || DEFAULT_LANGUAGE;
   const t = (key: string, fallback: string) => (i18next.exists(key) ? i18next.t(key as never) : fallback);
   const root = el(d, 'div', 'cm-doc-card');
 
@@ -66,7 +66,7 @@ export function renderDocCard(command: CommandDoc, { argIndex, expanded = false,
   const line = el(d, 'p', 'cm-doc-card-line');
   if (arg) {
     line.append(el(d, 'code', 'cm-doc-card-argname', argText(command, argIndex, lang)), ' ');
-    if (arg.optional) line.append(el(d, 'span', 'cm-doc-card-muted', `(${t('workspace.commandDocs.optional', 'opcional')}) `));
+    if (arg.optional) line.append(el(d, 'span', 'cm-doc-card-muted', `(${t('editor.commandDocs.optional', 'opcional')}) `));
     line.append(localize(arg.description, lang));
   } else line.textContent = localize(command.summary, lang);
   root.appendChild(line);
@@ -96,7 +96,7 @@ export function renderDocCard(command: CommandDoc, { argIndex, expanded = false,
   const sync = (open: boolean) => {
     body.hidden = !open;
     more.setAttribute('aria-expanded', String(open));
-    label.textContent = open ? t('workspace.commandDocs.less', 'Menos') : t('workspace.commandDocs.more', 'Ejemplo y argumentos');
+    label.textContent = open ? t('editor.commandDocs.less', 'Menos') : t('editor.commandDocs.more', 'Ejemplo y argumentos');
   };
   more.append(label, el(d, 'kbd', undefined, isMacPlatform() ? '⌘I' : 'Ctrl+I'), chevron(d));
   // Instant, not animated: the tooltip is re-anchored after the height change (CodeMirror positions by `top`).
@@ -112,7 +112,7 @@ export function renderDocCard(command: CommandDoc, { argIndex, expanded = false,
 
 /** Completion info pane: signature + summary (the full card is one ⌘I away). */
 export function renderDocInfo(command: CommandDoc, ownerDocument: Document = document): HTMLElement {
-  const lang = i18next.language || 'es';
+  const lang = i18next.language || DEFAULT_LANGUAGE;
   const root = el(ownerDocument, 'div', 'cm-doc-info');
   root.append(el(ownerDocument, 'code', undefined, signatureText(command, lang)), el(ownerDocument, 'p', undefined, localize(command.summary, lang)));
   return root;

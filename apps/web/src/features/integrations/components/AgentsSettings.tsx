@@ -1,9 +1,8 @@
-import { CheckIcon, CopyIcon, InfoIcon } from 'lucide-react';
+import { InfoIcon } from 'lucide-react';
 import { useId, useState } from 'react';
 import { useTranslation } from 'react-i18next';
 import { ErrorState, LoadingState } from '@/components/app/QueryState';
 import { Alert, AlertDescription, AlertTitle } from '@/components/ui/alert';
-import { Button } from '@/components/ui/button';
 import { Checkbox } from '@/components/ui/checkbox';
 import { Empty, EmptyDescription, EmptyHeader, EmptyTitle } from '@/components/ui/empty';
 import { Field, FieldDescription, FieldGroup, FieldLabel, FieldLegend, FieldSet } from '@/components/ui/field';
@@ -18,6 +17,7 @@ import {
   toggleCapability,
   type McpSelection,
 } from '../lib/mcp-command';
+import { Snippet } from './Snippet';
 
 const NATIVE_SELECT_CLASS =
   'h-8 w-full min-w-0 rounded-lg border border-input bg-transparent px-2 py-1 text-sm outline-none focus-visible:border-ring focus-visible:ring-3 focus-visible:ring-ring/50 dark:bg-input/30';
@@ -128,49 +128,5 @@ export function AgentsSettings() {
         </AlertDescription>
       </Alert>
     </div>
-  );
-}
-
-function Snippet({ title, description, text, copyLabel, testId }: { title: string; description: string; text: string; copyLabel: string; testId: string }) {
-  const headingId = useId();
-  return (
-    <section aria-labelledby={headingId} className="flex flex-col gap-1.5">
-      <h3 id={headingId} className="text-sm font-medium">
-        {title}
-      </h3>
-      <p className="text-[12px] text-muted-foreground">{description}</p>
-      <pre tabIndex={0} className="overflow-auto rounded-md border border-border bg-muted px-3 py-2 font-mono text-[12px]" data-testid={testId}>
-        <code>{text}</code>
-      </pre>
-      <div>
-        <CopyButton text={text} label={copyLabel} />
-      </div>
-    </section>
-  );
-}
-
-function CopyButton({ text, label }: { text: string; label: string }) {
-  const { t } = useTranslation();
-  const [copied, setCopied] = useState(false);
-  const copy = async () => {
-    try {
-      await navigator.clipboard.writeText(text);
-      setCopied(true);
-      window.setTimeout(() => setCopied(false), 2000);
-    } catch {
-      setCopied(false);
-    }
-  };
-  const Icon = copied ? CheckIcon : CopyIcon;
-  return (
-    <>
-      <Button type="button" variant="outline" size="sm" onClick={() => void copy()}>
-        <Icon data-icon="inline-start" />
-        {label}
-      </Button>
-      <span role="status" className="sr-only">
-        {copied ? t('integrations.agents.copied') : ''}
-      </span>
-    </>
   );
 }

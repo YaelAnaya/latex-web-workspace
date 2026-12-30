@@ -8,8 +8,8 @@ from datetime import datetime
 from enum import StrEnum
 
 DEBOUNCE_RANGE = (300, 3000)
-#: ``GET /projects?workspace=none``: projects that are in no workspace.
-NO_WORKSPACE = "none"
+#: ``GET /projects?space=none``: projects that are in no space.
+NO_SPACE = "none"
 TIMEOUT_RANGE = (30, 600)
 
 
@@ -30,10 +30,12 @@ class Engine(StrEnum):
 
 @dataclass(frozen=True, slots=True)
 class ProjectSettings:
+    """Defaults apply to newly registered projects; stored ones keep their saved values."""
+
     root_tex: str | None = None
     engine: Engine = Engine.PDFLATEX
     auto_build: bool = False
-    auto_save: bool = False
+    auto_save: bool = True
     debounce_ms: int = 800
     timeout_seconds: int = 120
 
@@ -53,8 +55,8 @@ class Project:
     settings: ProjectSettings
     archived_at: datetime | None = None
     trashed_at: datetime | None = None
-    #: The workspace (group) it belongs to; a project is in at most one.
-    workspace_id: str | None = None
+    #: The space (group) it belongs to; a project is in at most one.
+    space_id: str | None = None
 
 
 def root_key_for(relative_path: str) -> str:

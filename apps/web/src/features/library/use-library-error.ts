@@ -12,6 +12,17 @@ export const LIBRARY_ERRORS = {
   FILE_NOT_FOUND: 'LIBRARY_FILE_NOT_FOUND',
   FILE_UNREADABLE: 'LIBRARY_FILE_UNREADABLE',
   PROJECT_TRASHED: 'PROJECT_TRASHED',
+  ALREADY_REGISTERED: 'REFERENCE_ALREADY_REGISTERED',
+  PROPOSAL_DECIDED: 'REFERENCE_PROPOSAL_DECIDED',
+  PROPOSAL_DUPLICATE: 'REFERENCE_PROPOSAL_DUPLICATE',
+  MATCH_CHANGED: 'REFERENCE_MATCH_CHANGED',
+  PDF_INVALID: 'REFERENCE_FILE_NOT_PDF',
+  PDF_TOO_LARGE: 'REFERENCE_FILE_TOO_LARGE',
+  COLLECTION_EXISTS: 'COLLECTION_EXISTS',
+  COLLECTION_NOT_FOUND: 'COLLECTION_NOT_FOUND',
+  COLLECTION_CYCLE: 'COLLECTION_CYCLE',
+  TAG_EXISTS: 'TAG_EXISTS',
+  TAG_NOT_FOUND: 'TAG_NOT_FOUND',
 } as const;
 
 const MESSAGE_KEY = {
@@ -23,6 +34,17 @@ const MESSAGE_KEY = {
   [LIBRARY_ERRORS.FILE_NOT_FOUND]: 'views.library.errors.fileNotFound',
   [LIBRARY_ERRORS.FILE_UNREADABLE]: 'views.library.errors.fileUnreadable',
   [LIBRARY_ERRORS.PROJECT_TRASHED]: 'views.library.errors.projectTrashed',
+  [LIBRARY_ERRORS.ALREADY_REGISTERED]: 'views.library.errors.alreadyRegistered',
+  [LIBRARY_ERRORS.PROPOSAL_DECIDED]: 'views.library.errors.proposalDecided',
+  [LIBRARY_ERRORS.PROPOSAL_DUPLICATE]: 'views.library.errors.proposalDuplicate',
+  [LIBRARY_ERRORS.MATCH_CHANGED]: 'views.library.errors.matchChanged',
+  [LIBRARY_ERRORS.PDF_INVALID]: 'views.library.errors.pdfInvalid',
+  [LIBRARY_ERRORS.PDF_TOO_LARGE]: 'views.library.errors.pdfTooLarge',
+  [LIBRARY_ERRORS.COLLECTION_EXISTS]: 'views.library.errors.collectionExists',
+  [LIBRARY_ERRORS.COLLECTION_NOT_FOUND]: 'views.library.errors.collectionNotFound',
+  [LIBRARY_ERRORS.COLLECTION_CYCLE]: 'views.library.errors.collectionCycle',
+  [LIBRARY_ERRORS.TAG_EXISTS]: 'views.library.errors.tagExists',
+  [LIBRARY_ERRORS.TAG_NOT_FOUND]: 'views.library.errors.tagNotFound',
 } as const;
 
 export const errorCode = (error: unknown): string | null => (isApiError(error) ? error.code : null);

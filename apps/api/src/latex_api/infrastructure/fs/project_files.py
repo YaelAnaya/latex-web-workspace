@@ -1,6 +1,6 @@
 """Descriptor-based file operations below a project root (TRD §3, M2-02).
 
-Every access starts from the workspace root and walks each component with
+Every access starts from the projects root and walks each component with
 ``openat(O_DIRECTORY|O_NOFOLLOW)`` (:class:`SafeRoot`), so symlinks are never followed, even if
 swapped in after validation. Leaf files are opened with ``O_NOFOLLOW|O_NONBLOCK`` relative to
 their parent directory fd and must be regular files.
@@ -122,7 +122,7 @@ class LocalProjectFiles:
             return self._safe.resolve_dir(validate_relative_path(root))
         except NotFound as exc:
             raise ServiceUnavailable(
-                "Project directory is not available", code="PROJECT_ROOT_UNAVAILABLE"
+                "Project directory is not available", code="PROJECT_FOLDER_UNAVAILABLE"
             ) from exc
 
     # -- traversal ------------------------------------------------------------------
@@ -136,7 +136,7 @@ class LocalProjectFiles:
                 fd = stack.enter_context(self._safe.open_dir(root_parts))
             except NotFound as exc:
                 raise ServiceUnavailable(
-                    "Project directory is not available", code="PROJECT_ROOT_UNAVAILABLE"
+                    "Project directory is not available", code="PROJECT_FOLDER_UNAVAILABLE"
                 ) from exc
             for name in parts:
                 validate_component(name)

@@ -9,7 +9,7 @@
  *    artifact ingestion and PDF swaps (PDF.js re-rendering the visible pages) run while typing.
  */
 import { listBuilds } from '../../support/api';
-import { editorText, expect, openFile, openWorkspace, test, withEditorView } from '../../support/fixtures';
+import { editorText, expect, openFile, openEditor, test, withEditorView } from '../../support/fixtures';
 import { api } from '../../support/api';
 import { writeLongTex } from '../fixtures';
 import { installProbes, perfState, startKeyProbe } from '../probes';
@@ -104,7 +104,7 @@ test('NFR-01 keystroke latency on a 5,000-line document (idle and busy)', async 
   await timedBuild(project.id); // a PDF is on screen from the start
 
   await installProbes(page, { pdf: true });
-  await openWorkspace(page, project.id);
+  await openEditor(page, project.id);
   await openFile(page, 'main.tex');
   expect((await editorText(page)).split('\n').length).toBeGreaterThanOrEqual(5000);
   await waitTexlabReady(page);

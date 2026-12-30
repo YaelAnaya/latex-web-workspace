@@ -17,8 +17,8 @@ export type Project = Schemas['Project'];
 export type ProjectSettings = Schemas['ProjectSettings'];
 export type ProjectSettingsPatch = Schemas['ProjectSettingsPatch'];
 export type ProjectList = Schemas['ProjectList'];
-export type Workspace = Schemas['Workspace'];
-export type WorkspaceList = Schemas['WorkspaceList'];
+export type Space = Schemas['Space'];
+export type SpaceList = Schemas['SpaceList'];
 
 export const PROJECT_STATUSES = { ALL: 'all', ACTIVE: 'active', ARCHIVED: 'archived', TRASHED: 'trashed' } as const;
 export type ProjectStatus = (typeof PROJECT_STATUSES)[keyof typeof PROJECT_STATUSES];
@@ -102,6 +102,9 @@ export interface Diagnostic {
   version?: DocVersion;
   buildId?: string;
   stale: boolean;
+  /** Build diagnostics: the tool that reported it (`tex`, `bibtex`, `biber`…) and its log excerpt. */
+  tool?: string | null;
+  raw?: string | null;
 }
 
 /** PDF user space, 1-based page, bottom-left origin, points. */
@@ -126,9 +129,9 @@ export type DraftList = Schemas['DraftList'];
 export type DraftWriteRequest = Schemas['DraftWriteRequest'];
 export type Lease = Schemas['Lease'];
 export type LeaseStatus = Schemas['LeaseStatus'];
-export type WorkspaceSessionState = Schemas['SessionState'];
-export type WorkspaceSessionTab = Schemas['SessionTab'];
-export type WorkspaceSessionUpdate = Schemas['SessionUpdateRequest'];
+export type ProjectSessionState = Schemas['SessionState'];
+export type ProjectSessionTab = Schemas['SessionTab'];
+export type ProjectSessionUpdate = Schemas['SessionUpdateRequest'];
 
 /* ---------- git (generated) ---------- */
 export type GitStatus = Schemas['GitStatus'];
@@ -145,8 +148,19 @@ export type GitIdentity = Schemas['GitIdentity'];
 /* ---------- reference library, ADR-0007 §3 (generated) ---------- */
 export type Reference = Schemas['Reference'];
 export type ReferenceList = Schemas['ReferenceList'];
-export type ReferenceDetail = Schemas['ReferenceDetail'];
 export type ReferenceBatchResult = Schemas['ReferenceBatchResult'];
+export type ResearchProvider = Schemas['ResearchProvider'];
+export type ResearchProviderUpdate = Schemas['ResearchProviderUpdate'];
+export type Collection = Schemas['Collection'];
+export type Tag = Schemas['Tag'];
+export type ReferenceProposal = Schemas['ReferenceProposal'];
+export type ReferenceProposalDecision = Schemas['ReferenceProposalDecision'];
+export type ResearchSessionDetail = Schemas['ResearchSessionDetail'];
+export type Annotation = Schemas['Annotation'];
+export type AnnotationColor = Annotation['color'];
+export type ResearchFinding = Schemas['ResearchFinding'];
+export type ResearchSession = Schemas['ResearchSession'];
+export type ProjectResearchTotals = Schemas['ProjectResearchTotals'];
 export type ImportPreview = Schemas['ImportPreview'];
 export type ImportItem = Schemas['ImportItem'];
 export type ImportWarning = Schemas['ImportWarning'];

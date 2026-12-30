@@ -3,17 +3,18 @@ import { initReactI18next } from 'react-i18next';
 import { en } from './en';
 import { es } from './es';
 
-export const LANGUAGES = { ES: 'es', EN: 'en' } as const;
+export const LANGUAGES = { EN: 'en', ES: 'es' } as const;
 export type Language = (typeof LANGUAGES)[keyof typeof LANGUAGES];
-export const DEFAULT_LANGUAGE: Language = LANGUAGES.ES;
+/** English is the source language: the catalogs and the glossary are written in it first. */
+export const DEFAULT_LANGUAGE: Language = LANGUAGES.EN;
 
 export const resources = {
-  es: { translation: es },
   en: { translation: en },
+  es: { translation: es },
 } as const;
 
 export function isLanguage(value: unknown): value is Language {
-  return value === LANGUAGES.ES || value === LANGUAGES.EN;
+  return value === LANGUAGES.EN || value === LANGUAGES.ES;
 }
 
 /** Initialise once; safe to call from tests. */

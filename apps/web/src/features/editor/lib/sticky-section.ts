@@ -89,7 +89,7 @@ class StickySection implements PluginValue {
     line.className = 'cm-sticky-section-line';
     line.textContent = String(last.line);
     this.dom.replaceChildren(command, trail, line);
-    this.dom.setAttribute('aria-label', i18next.t('workspace.editor.stickySection', { title: last.title }));
+    this.dom.setAttribute('aria-label', i18next.t('editor.document.stickySection', { title: last.title }));
   };
 
   private readonly reveal = () => {

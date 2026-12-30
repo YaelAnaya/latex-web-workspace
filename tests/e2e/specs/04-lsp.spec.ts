@@ -5,8 +5,9 @@
  *  - FR-03 "completion of commands/environments/labels/citations from TexLab; nothing invented when LSP is off"
  *  - FR-04 "hover shows the content TexLab returned, sanitised, never invented"
  *  - FR-05 "F12 go to definition (cross-file), Shift+F12 references"
- *  - FR-10 "outline of the active document from TexLab symbols, refreshed on unsaved edits, click navigates"
- *  - untrusted projects: LSP disabled with an explanation (status bar + outline), no completion popup.
+ *  - FR-10 "outline of the active document (local parser), refreshed on unsaved edits, click navigates"
+ *  - untrusted projects: LSP disabled with an explanation (status bar), no completion popup; the outline
+ *    still works because it is parsed locally, never by TexLab.
  */
 import { fixtureProject } from '../support/api';
 import {
@@ -16,7 +17,7 @@ import {
   editorText,
   expect,
   openFile,
-  openWorkspace,
+  openEditor,
   placeCursor,
   selectActivity,
   statusBar,
@@ -30,7 +31,7 @@ const options = (page: Page) => page.locator('.cm-tooltip-autocomplete [role="op
 
 async function openThesisMain(page: Page, trusted = true): Promise<string> {
   const { project } = await fixtureProject('thesis', { trusted });
-  await openWorkspace(page, project.id);
+  await openEditor(page, project.id);
   await openFile(page, 'main.tex');
   return project.id;
 }
@@ -195,7 +196,6 @@ test.describe('LSP (trusted project, real TexLab)', () => {
 
   test('outline shows the sections of the active document, follows unsaved edits and navigates on click (FR-10)', async ({ page }) => {
     await openThesisMain(page);
-    await waitTexlabReady(page);
     await selectActivity(page, 'Outline');
 
     const tree = page.getByRole('tree', { name: 'Outline' });
@@ -229,14 +229,14 @@ test.describe('LSP (trusted project, real TexLab)', () => {
 });
 
 test.describe('LSP (untrusted project)', () => {
-  test('status bar says LSP is disabled, outline is unavailable and no completion popup appears (FR-03/10)', async ({ page }) => {
+  test('status bar says LSP is disabled, no completion popup appears, and the outline still works (FR-03/10)', async ({ page }) => {
     await openThesisMain(page, false);
     await expect(statusBar(page)).toContainText('LSP disabled — trust the project');
     await expect(statusBar(page)).not.toContainText('TexLab ready');
 
     await selectActivity(page, 'Outline');
-    await expect(page.getByText('The outline uses TexLab, which is unavailable (or the project is not trusted).')).toBeVisible();
-    await expect(page.getByRole('tree', { name: 'Outline' })).toHaveCount(0);
+    // The outline is parsed locally: no TexLab needed, so it works in untrusted projects too.
+    await expect(page.getByRole('tree', { name: 'Outline' }).getByRole('treeitem', { name: /Resultados/ })).toBeVisible();
 
     await editorContent(page).click();
     await newLineAfter(page, '\\tableofcontents');

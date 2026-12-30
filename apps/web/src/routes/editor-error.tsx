@@ -8,7 +8,7 @@ export function EditorError({ error, reset }: ErrorComponentProps) {
   return (
     <main id="main" tabIndex={-1} className="grid h-full place-items-center p-6">
       <div className="flex max-w-md flex-col items-center gap-3">
-        <ErrorState title={t('workspace.loadError')} error={error} onRetry={reset} />
+        <ErrorState title={t('editor.loadError')} error={error} onRetry={reset} />
         <Button asChild variant="ghost">
           <Link to="/projects">{t('errors.goToProjects')}</Link>
         </Button>

@@ -88,7 +88,7 @@ export const useLayoutStore = create<LayoutState>()(
       toggleSidebar: () => set((s) => ({ sidebarVisible: !s.sidebarVisible })),
       togglePanel: () => set((s) => ({ panelVisible: !s.panelVisible })),
       togglePdf: () => set((s) => ({ pdfVisible: !s.pdfVisible, editorVisible: s.pdfVisible ? true : s.editorVisible })),
-      // The editor can only hide while the PDF is showing (never an empty workspace).
+      // The editor can only hide while the PDF is showing (never an empty editor screen).
       toggleEditor: () => set((s) => (s.editorVisible ? { editorVisible: false, pdfVisible: true } : { editorVisible: true })),
       applyPreset: (preset) => set({ ...LAYOUT_PRESETS[preset] }),
       selectActivity: (activity) =>
@@ -102,8 +102,8 @@ export const useLayoutStore = create<LayoutState>()(
     }),
     {
       // Pane sizes and visibility are a per-browser UI preference kept in localStorage. Open
-      // tabs and the viewer state are per project and live in the server-side workspace
-      // session (features/recovery/use-workspace-session.ts).
+      // tabs and the viewer state are per project and live in the server-side project
+      // session (features/recovery/use-project-session.ts).
       name: 'latexws.layout.v1',
       storage: safeJSONStorage,
       version: 1,

@@ -1,5 +1,5 @@
 import 'i18next';
-import type { Catalog } from './es';
+import type { Catalog } from './en';
 
 declare module 'i18next' {
   interface CustomTypeOptions {

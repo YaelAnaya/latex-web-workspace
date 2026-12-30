@@ -72,7 +72,12 @@ export function MathInput({ mathlive, initialLatex, label, readOnly = false, aut
     field.environmentPopoverPolicy = 'off';
     field.menuItems = [];
     field.value = initialLatex;
-    if (autoFocus && !readOnly && !isTypingElsewhere(field)) field.focus();
+    if (autoFocus && !readOnly && !isTypingElsewhere(field)) {
+      // MathLive takes the focus 60 ms later and gives up if the active element changed meanwhile. When the
+      // control that led here is gone, the dialog's focus trap does change it: settle on the dialog first.
+      if (document.activeElement === document.body) host.closest<HTMLElement>('[role="dialog"]')?.focus();
+      field.focus();
+    }
     fieldRef.current = field;
     emitReady(unsupportedOf(field));
     return () => {

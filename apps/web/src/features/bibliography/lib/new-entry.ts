@@ -1,6 +1,6 @@
 /**
  * New-entry model: validation and BibTeX text generation for the "New entry" dialog (FR-11).
- * The generated text is a LOCALIZED insertion: the target file is never reserialized.
+ * The generated entry is registered in the library (ADR-0010), not written to a project file.
  */
 import { bracesBalanced, escapeBibtexText } from './escape';
 
@@ -103,31 +103,4 @@ export function serializeEntry(draft: EntryDraft): string {
   const width = rows.reduce((max, [name]) => Math.max(max, name.length), 0);
   const lines = rows.map(([name, value]) => `  ${name.padEnd(width)} = {${value}},`);
   return [`@${draft.type}{${draft.key.trim()},`, ...lines, '}'].join('\n');
-}
-
-/** Minimal view of the end of a document, enough to separate the new entry from what precedes. */
-export interface DocTail {
-  length: number;
-  /** Last two characters (fewer if the document is shorter). */
-  tail: string;
-}
-
-export interface EntryInsertion {
-  from: number;
-  insert: string;
-  /** Offsets of the entry text inside the document after the insertion. */
-  entryStart: number;
-  entryEnd: number;
-}
-
-/** Appends at the end of the document, separated by one blank line; never touches existing text. */
-export function planEntryInsertion(doc: DocTail, entryText: string): EntryInsertion {
-  let prefix = '';
-  if (doc.length > 0) {
-    if (doc.tail.endsWith('\n\n')) prefix = '';
-    else if (doc.tail.endsWith('\n')) prefix = '\n';
-    else prefix = '\n\n';
-  }
-  const entryStart = doc.length + prefix.length;
-  return { from: doc.length, insert: `${prefix}${entryText}\n`, entryStart, entryEnd: entryStart + entryText.length };
 }

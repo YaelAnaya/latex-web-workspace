@@ -1,6 +1,6 @@
 import { Text } from '@codemirror/state';
 import { describe, expect, it } from 'vitest';
-import { environmentsAt, inPreamble, scanHeadings, sectionPathAt } from './document-structure';
+import { scanHeadings, sectionPathAt } from './document-structure';
 
 const source = String.raw`\documentclass{article}
 \begin{document}
@@ -40,15 +40,4 @@ describe('document structure', () => {
     expect(sectionPathAt(headings, 0)).toEqual([]);
   });
 
-  it('open environments at a position (document excluded)', () => {
-    expect(environmentsAt(doc, at('Dos'))).toEqual(['itemize', 'enumerate']);
-    expect(environmentsAt(doc, at('Uno'))).toEqual(['itemize']);
-    expect(environmentsAt(doc, at('\\section{Tampoco}'))).toEqual(['verbatim']);
-    expect(environmentsAt(doc, at('Resultados'))).toEqual([]);
-  });
-
-  it('preamble detection', () => {
-    expect(inPreamble(doc, at('\\begin{document}'))).toBe(true);
-    expect(inPreamble(doc, at('Introducción'))).toBe(false);
-  });
 });

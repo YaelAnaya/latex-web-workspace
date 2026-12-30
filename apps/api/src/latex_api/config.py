@@ -68,6 +68,10 @@ class Settings(BaseSettings):
     artifacts_dir: Path = _DATA / "artifacts"
     requests_dir: Path = _DATA / "requests"
     results_dir: Path = _DATA / "results"
+    # Temporary PDFs of library references (ADR-0014). None = ``tmp/library-files`` next to the
+    # state directory: outside it on purpose, since these copies expire and are not backed up.
+    reference_files_dir: Path | None = None
+    reference_file_ttl_days: float = Field(default=30.0, gt=0, le=3650)
     allowed_hosts: Annotated[list[str], NoDecode] = Field(
         default_factory=lambda: list(DEFAULT_ALLOWED_HOSTS)
     )
@@ -152,6 +156,10 @@ class Settings(BaseSettings):
     @property
     def database_path(self) -> Path:
         return self.state_dir / "latexws.sqlite"
+
+    @property
+    def reference_files_path(self) -> Path:
+        return self.reference_files_dir or self.state_dir.parent / "tmp" / "library-files"
 
     def resolved_git_path(self) -> Path | None:
         """Absolute git executable (projects never influence this lookup)."""

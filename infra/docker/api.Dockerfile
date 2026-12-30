@@ -74,7 +74,7 @@ ARG APP_GID=10001
 RUN groupadd --system --gid "${APP_GID}" latexws \
     && useradd --system --uid "${APP_UID}" --gid "${APP_GID}" --no-create-home \
         --home-dir /nonexistent --shell /usr/sbin/nologin latexws \
-    && install -d -o "${APP_UID}" -g "${APP_GID}" -m 0700 /state /artifacts /requests \
+    && install -d -o "${APP_UID}" -g "${APP_GID}" -m 0700 /state /artifacts /requests /library-files \
     && install -d -o "${APP_UID}" -g "${APP_GID}" -m 0755 /results \
     && install -d -o "${APP_UID}" -g "${APP_GID}" -m 0755 /workspace
 
@@ -95,12 +95,13 @@ ENV PATH=/opt/venv/bin:/usr/local/bin:/usr/bin:/bin \
     LATEXWS_ARTIFACTS_DIR=/artifacts \
     LATEXWS_REQUESTS_DIR=/requests \
     LATEXWS_RESULTS_DIR=/results \
+    LATEXWS_REFERENCE_FILES_DIR=/library-files \
     LATEXWS_TEXLAB_PATH=/usr/local/bin/texlab
 
 # Compose mounts: WORKSPACE_DIR bind on /workspace, named volumes on /state, /artifacts,
-# /requests, /results (read-only). Run with read_only: true and tmpfs /tmp.
+# /requests, /library-files, /results (read-only). Run with read_only: true and tmpfs /tmp.
 # 0.0.0.0 is only reachable on the internal Compose network; the port is never published.
-VOLUME ["/state", "/artifacts", "/requests", "/results"]
+VOLUME ["/state", "/artifacts", "/requests", "/results", "/library-files"]
 
 USER 10001:10001
 WORKDIR /state

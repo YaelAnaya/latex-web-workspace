@@ -57,7 +57,7 @@ export function usePendingProposalCount(projectId: string): number {
 }
 
 /**
- * Workspace-level wiring: live refresh from `proposal.changed` plus the pending
+ * Editor-level wiring: live refresh from `proposal.changed` plus the pending
  * count for the activity rail badge. Mounted once, independent of the panel.
  */
 export function useProposalsBadge(projectId: string): number {
@@ -148,7 +148,7 @@ export function useRejectProposal(projectId: string) {
 
 /**
  * Keeps proposal queries fresh from the project event stream (`proposal.changed`),
- * and refetches after a resync (missed events). Mounted once per workspace.
+ * and refetches after a resync (missed events). Mounted once per open project.
  */
 export function useProposalEvents(projectId: string): void {
   const queryClient = useQueryClient();

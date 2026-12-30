@@ -274,7 +274,7 @@ class TreeNode:
 class ProjectFilesystem(Protocol):
     """Descriptor-based, symlink-free access to files below a project root.
 
-    ``root`` is the project's ``root_relative_path`` (relative to the workspace), ``path``
+    ``root`` is the project's ``root_relative_path`` (relative to the projects root), ``path``
     is relative to the project root. Missing files return ``None`` where documented.
     """
 

@@ -24,7 +24,7 @@ export function EditorPane({
   const hasTabs = tabs.length > 0;
 
   return (
-    <section aria-label={t('workspace.editor.tabsLabel')} className="flex h-full min-h-0 flex-col bg-background">
+    <section aria-label={t('editor.document.tabsLabel')} className="flex h-full min-h-0 flex-col bg-background">
       <EditorTabs onRequestClose={onRequestClose} {...(recoveryPending ? { recoveryPending } : {})} />
       {tools && hasTabs && <EditorToolbar tools={tools} />}
       <div
@@ -51,8 +51,8 @@ export function EditorPane({
               <EmptyMedia variant="icon">
                 <FileTextIcon />
               </EmptyMedia>
-              <EmptyTitle>{t('workspace.editor.noTabs')}</EmptyTitle>
-              <EmptyDescription>{t('workspace.editor.noTabsDescription')}</EmptyDescription>
+              <EmptyTitle>{t('editor.document.noTabs')}</EmptyTitle>
+              <EmptyDescription>{t('editor.document.noTabsDescription')}</EmptyDescription>
             </EmptyHeader>
           </Empty>
         )}

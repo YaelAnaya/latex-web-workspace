@@ -6,16 +6,16 @@
 import type { Page } from '@playwright/test';
 import { fixtureProject, listBuilds, startBuild, waitForBuild } from '../support/api';
 import { expectPdfRendered, pdfPane } from '../support/build';
-import { editorContent, editorCursor, editorTab, editorText, expect, mod, openFile, openWorkspace, placeCursor, test, withEditorView } from '../support/fixtures';
+import { editorContent, editorCursor, editorTab, editorText, expect, mod, openFile, openEditor, placeCursor, test, withEditorView } from '../support/fixtures';
 
 const INTRO = 'chapters/intro.tex';
 
-/** Trusted thesis, built through the API, workspace open with the PDF rendered and chapters/intro.tex active. */
+/** Trusted thesis, built through the API, editor open with the PDF rendered and chapters/intro.tex active. */
 async function openBuiltIntro(page: Page) {
   const fx = await fixtureProject('thesis', { trusted: true });
   const build = await waitForBuild(fx.project.id, (await startBuild(fx.project.id)).id, 110_000);
   expect(build.status, JSON.stringify(build)).toBe('succeeded');
-  await openWorkspace(page, fx.project.id);
+  await openEditor(page, fx.project.id);
   await expectPdfRendered(page, 2);
   await openFile(page, INTRO);
   return fx;

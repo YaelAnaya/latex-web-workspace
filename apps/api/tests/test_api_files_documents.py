@@ -20,13 +20,13 @@ def settings(settings):
 
 
 @pytest.fixture
-def thesis(client, workspace: Path) -> dict:
-    return register_thesis(client, workspace)
+def thesis(client, projects_root: Path) -> dict:
+    return register_thesis(client, projects_root)
 
 
 @pytest.fixture
-def root(workspace: Path, thesis) -> Path:
-    return workspace / "thesis"
+def root(projects_root: Path, thesis) -> Path:
+    return projects_root / "thesis"
 
 
 @pytest.fixture
@@ -492,17 +492,17 @@ def test_asset_upload_and_download(client, cli, thesis, root) -> None:
 
 
 @pytest.fixture
-def small_limits_client(settings, workspace):
+def small_limits_client(settings, projects_root):
     """An app configured (as an admin would) with 1 KiB source and asset limits."""
     small = settings.model_copy(update={"max_source_bytes": 1024, "max_asset_bytes": 1024})
     with TestClient(create_app(small)) as c:
         yield c
 
 
-def test_configured_size_limits_are_enforced(small_limits_client, workspace) -> None:
+def test_configured_size_limits_are_enforced(small_limits_client, projects_root) -> None:
     client = small_limits_client
-    pid = register_thesis(client, workspace)["id"]
-    root = workspace / "thesis"
+    pid = register_thesis(client, projects_root)["id"]
+    root = projects_root / "thesis"
     assert put_doc(client, pid, "ok.tex", "%" * 1024, CLI, create=True).status_code == 201
     r = put_doc(client, pid, "big.tex", "%" * 1025, CLI, create=True)
     assert_problem(r, 413, "FILE_TOO_LARGE")
@@ -719,7 +719,7 @@ def test_project_root_missing(client, cli, thesis, root) -> None:
 
     shutil.rmtree(root)
     r = get_doc(client, thesis["id"], "main.tex", cli)
-    assert_problem(r, 503, "PROJECT_ROOT_UNAVAILABLE")
+    assert_problem(r, 503, "PROJECT_FOLDER_UNAVAILABLE")
 
 
 def test_openapi_operation_ids_for_files() -> None:

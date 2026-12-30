@@ -1,0 +1,66 @@
+/*
+ * The import dialog's morphs (view transitions, see lib/view-transition.ts). The page behind does not
+ * change, so there is no root crossfade. Named groups morph position and size on the drawer curve;
+ * their contents crossfade through a slight blur so the two states read as one.
+ */
+::view-transition-old(root),
+::view-transition-new(root) {
+  animation: none;
+}
+
+::view-transition-group(.import-panel),
+::view-transition-group(.import-morph),
+::view-transition-group(.import-row) {
+  animation-duration: 260ms;
+  animation-timing-function: cubic-bezier(0.32, 0.72, 0, 1);
+}
+
+/* The panel is one surface that grows or shrinks: both snapshots keep their natural size, pinned to
+   the top and clipped by the morphing box, instead of being stretched. */
+::view-transition-old(.import-panel),
+::view-transition-new(.import-panel) {
+  height: 100%;
+  object-fit: none;
+  object-position: top;
+  animation-duration: 200ms;
+}
+
+::view-transition-old(.import-morph),
+::view-transition-old(.import-row) {
+  animation: import-vt-out 160ms cubic-bezier(0.23, 1, 0.32, 1) both;
+}
+
+::view-transition-new(.import-morph),
+::view-transition-new(.import-row) {
+  animation: import-vt-in 220ms cubic-bezier(0.23, 1, 0.32, 1) both;
+}
+
+/* A row arriving: a short drop into place. A row leaving: gone quickly, softer than it came. */
+::view-transition-new(.import-row):only-child {
+  animation: import-row-in 220ms cubic-bezier(0.23, 1, 0.32, 1) both;
+}
+
+::view-transition-old(.import-row):only-child {
+  animation: import-vt-out 120ms ease-out both;
+}
+
+@keyframes import-vt-out {
+  to {
+    opacity: 0;
+    filter: blur(2px);
+  }
+}
+
+@keyframes import-vt-in {
+  from {
+    opacity: 0;
+    filter: blur(2px);
+  }
+}
+
+@keyframes import-row-in {
+  from {
+    opacity: 0;
+    transform: translateY(-4px);
+  }
+}

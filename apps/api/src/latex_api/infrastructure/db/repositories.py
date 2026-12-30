@@ -13,18 +13,22 @@ from sqlalchemy.dialects.sqlite import insert as sqlite_insert
 from latex_api.domain.ports import (
     AuditRepository,
     ProjectRepository,
+    SpaceRepository,
     UnitOfWork,
-    WorkspaceRepository,
 )
 from latex_api.domain.projects import Engine as TexEngine
 from latex_api.domain.projects import Project, ProjectSettings, ProjectStatus
-from latex_api.domain.workspaces import Workspace
+from latex_api.domain.spaces import Space
 
 from . import tables as t
 from .build_repository import SqlBuildRepository
 from .editor_repositories import SqlDraftRepository, SqlLeaseRepository, SqlSessionRepository
 from .library_repository import SqlLibraryRepository
+from .organisation_repository import SqlOrganisationRepository
 from .patch_repository import SqlActivityRepository, SqlProposalRepository
+from .reading_repository import SqlAnnotationRepository, SqlFindingRepository
+from .reference_proposal_repository import SqlReferenceProposalRepository
+from .research_session_repository import SqlResearchSessionRepository
 from .timefmt import from_db, to_db
 
 
@@ -33,13 +37,13 @@ class SqlProjectRepository:
         self._c = conn
 
     def _query(self):  # type: ignore[no-untyped-def]
-        wp = t.workspace_project
-        workspace_id = (
-            select(wp.c.workspace_id)
+        wp = t.space_project
+        space_id = (
+            select(wp.c.space_id)
             .where(wp.c.project_id == t.project.c.id)
             .limit(1)
             .scalar_subquery()
-            .label("workspace_id")
+            .label("space_id")
         )
         return (
             select(
@@ -47,7 +51,7 @@ class SqlProjectRepository:
                 t.project_settings,
                 t.project_lifecycle.c.archived_at,
                 t.project_lifecycle.c.trashed_at,
-                workspace_id,
+                space_id,
             )
             .join(
                 t.project_settings, t.project_settings.c.project_id == t.project.c.id, isouter=True
@@ -81,7 +85,7 @@ class SqlProjectRepository:
             settings=settings,
             archived_at=from_db(m["archived_at"]) if m["archived_at"] else None,
             trashed_at=from_db(m["trashed_at"]) if m["trashed_at"] else None,
-            workspace_id=m["workspace_id"],
+            space_id=m["space_id"],
         )
 
     def get(self, project_id: str) -> Project | None:
@@ -94,7 +98,7 @@ class SqlProjectRepository:
         limit: int,
         after: tuple[datetime, str] | None,
         status: ProjectStatus = ProjectStatus.ALL,
-        workspace_id: str | None = None,
+        space_id: str | None = None,
         unassigned: bool = False,
     ) -> Sequence[Project]:
         q = self._query()
@@ -105,11 +109,9 @@ class SqlProjectRepository:
             q = q.where(lc.archived_at.is_not(None), lc.trashed_at.is_(None))
         elif status is ProjectStatus.TRASHED:
             q = q.where(lc.trashed_at.is_not(None))
-        wp = t.workspace_project.c
-        if workspace_id is not None:
-            q = q.where(
-                exists().where(wp.workspace_id == workspace_id, wp.project_id == t.project.c.id)
-            )
+        wp = t.space_project.c
+        if space_id is not None:
+            q = q.where(exists().where(wp.space_id == space_id, wp.project_id == t.project.c.id))
         elif unassigned:
             q = q.where(~exists().where(wp.project_id == t.project.c.id))
         if after is not None:
@@ -183,33 +185,33 @@ class SqlProjectRepository:
         self._c.execute(stmt.on_conflict_do_update(index_elements=["project_id"], set_=values))
 
 
-class SqlWorkspaceRepository:
+class SqlSpaceRepository:
     def __init__(self, conn: Connection) -> None:
         self._c = conn
 
     def _query(self):  # type: ignore[no-untyped-def]
-        wp, lc = t.workspace_project.c, t.project_lifecycle.c
+        wp, lc = t.space_project.c, t.project_lifecycle.c
         count = (
             select(func.count())
             .select_from(
-                t.workspace_project.join(
+                t.space_project.join(
                     t.project_lifecycle, lc.project_id == wp.project_id, isouter=True
                 )
             )
             .where(
-                wp.workspace_id == t.workspace.c.id,
+                wp.space_id == t.space.c.id,
                 lc.trashed_at.is_(None),
                 lc.archived_at.is_(None),
             )
             .scalar_subquery()
             .label("project_count")
         )
-        return select(t.workspace, count)
+        return select(t.space, count)
 
     @staticmethod
-    def _to_entity(row: Any) -> Workspace:
+    def _to_entity(row: Any) -> Space:
         m = row._mapping
-        return Workspace(
+        return Space(
             id=m["id"],
             name=m["name"],
             created_at=from_db(m["created_at"]),
@@ -217,63 +219,59 @@ class SqlWorkspaceRepository:
             project_count=int(m["project_count"] or 0),
         )
 
-    def list(self) -> Sequence[Workspace]:
-        q = self._query().order_by(func.lower(t.workspace.c.name), t.workspace.c.id)
+    def list(self) -> Sequence[Space]:
+        q = self._query().order_by(func.lower(t.space.c.name), t.space.c.id)
         return [self._to_entity(r) for r in self._c.execute(q)]
 
-    def get(self, workspace_id: str) -> Workspace | None:
-        row = self._c.execute(self._query().where(t.workspace.c.id == workspace_id)).first()
+    def get(self, space_id: str) -> Space | None:
+        row = self._c.execute(self._query().where(t.space.c.id == space_id)).first()
         return None if row is None else self._to_entity(row)
 
-    def find_by_name(self, name: str) -> Workspace | None:
-        q = self._query().where(func.lower(t.workspace.c.name) == name.lower())
+    def find_by_name(self, name: str) -> Space | None:
+        q = self._query().where(func.lower(t.space.c.name) == name.lower())
         row = self._c.execute(q).first()
         return None if row is None else self._to_entity(row)
 
-    def add(self, workspace: Workspace) -> None:
+    def add(self, space: Space) -> None:
         self._c.execute(
-            insert(t.workspace).values(
-                id=workspace.id,
-                name=workspace.name,
-                created_at=to_db(workspace.created_at),
-                updated_at=to_db(workspace.updated_at),
+            insert(t.space).values(
+                id=space.id,
+                name=space.name,
+                created_at=to_db(space.created_at),
+                updated_at=to_db(space.updated_at),
             )
         )
 
-    def rename(self, workspace_id: str, name: str, at: datetime) -> None:
+    def rename(self, space_id: str, name: str, at: datetime) -> None:
         self._c.execute(
-            update(t.workspace)
-            .where(t.workspace.c.id == workspace_id)
-            .values(name=name, updated_at=to_db(at))
+            update(t.space).where(t.space.c.id == space_id).values(name=name, updated_at=to_db(at))
         )
 
-    def delete(self, workspace_id: str) -> bool:
-        res = self._c.execute(delete(t.workspace).where(t.workspace.c.id == workspace_id))
+    def delete(self, space_id: str) -> bool:
+        res = self._c.execute(delete(t.space).where(t.space.c.id == space_id))
         return res.rowcount == 1
 
-    def move_project(self, project_id: str, workspace_id: str | None, at: datetime) -> bool:
-        wp = t.workspace_project.c
+    def move_project(self, project_id: str, space_id: str | None, at: datetime) -> bool:
+        wp = t.space_project.c
         current = self._c.execute(
-            select(wp.workspace_id).where(wp.project_id == project_id)
+            select(wp.space_id).where(wp.project_id == project_id)
         ).scalar_one_or_none()
-        if current == workspace_id:
+        if current == space_id:
             return False
         if current is not None:
-            self._c.execute(delete(t.workspace_project).where(wp.project_id == project_id))
-        if workspace_id is not None:
+            self._c.execute(delete(t.space_project).where(wp.project_id == project_id))
+        if space_id is not None:
             self._c.execute(
-                insert(t.workspace_project).values(
-                    workspace_id=workspace_id, project_id=project_id, added_at=to_db(at)
+                insert(t.space_project).values(
+                    space_id=space_id, project_id=project_id, added_at=to_db(at)
                 )
             )
         return True
 
-    def remove_project(self, workspace_id: str, project_id: str) -> bool:
-        wp = t.workspace_project.c
+    def remove_project(self, space_id: str, project_id: str) -> bool:
+        wp = t.space_project.c
         res = self._c.execute(
-            delete(t.workspace_project).where(
-                wp.workspace_id == workspace_id, wp.project_id == project_id
-            )
+            delete(t.space_project).where(wp.space_id == space_id, wp.project_id == project_id)
         )
         return res.rowcount == 1
 
@@ -323,7 +321,7 @@ class SqlUnitOfWork:
     """One connection + one transaction per use case. Rolls back unless committed."""
 
     projects: ProjectRepository
-    workspaces: WorkspaceRepository
+    spaces: SpaceRepository
     audit: AuditRepository
     builds: SqlBuildRepository
     leases: SqlLeaseRepository
@@ -332,6 +330,11 @@ class SqlUnitOfWork:
     proposals: SqlProposalRepository
     activity: SqlActivityRepository
     library: SqlLibraryRepository
+    organisation: SqlOrganisationRepository
+    reference_proposals: SqlReferenceProposalRepository
+    research_sessions: SqlResearchSessionRepository
+    annotations: SqlAnnotationRepository
+    findings: SqlFindingRepository
 
     def __init__(self, engine: Engine, *, write: bool) -> None:
         self._engine = engine
@@ -346,7 +349,7 @@ class SqlUnitOfWork:
         conn.begin()
         self._conn = conn
         self.projects = SqlProjectRepository(conn)
-        self.workspaces = SqlWorkspaceRepository(conn)
+        self.spaces = SqlSpaceRepository(conn)
         self.audit = SqlAuditRepository(conn)
         self.builds = SqlBuildRepository(conn)
         self.leases = SqlLeaseRepository(conn)
@@ -355,6 +358,11 @@ class SqlUnitOfWork:
         self.proposals = SqlProposalRepository(conn)
         self.activity = SqlActivityRepository(conn)
         self.library = SqlLibraryRepository(conn)
+        self.organisation = SqlOrganisationRepository(conn)
+        self.reference_proposals = SqlReferenceProposalRepository(conn)
+        self.research_sessions = SqlResearchSessionRepository(conn)
+        self.annotations = SqlAnnotationRepository(conn)
+        self.findings = SqlFindingRepository(conn)
         return self
 
     def commit(self) -> None:

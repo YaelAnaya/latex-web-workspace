@@ -67,6 +67,16 @@ vi.mock('../api', () => ({
   useBibliography: () => ({ data: bibState.override ?? serverIndex(), isPending: false, isFetching: false, error: null, refetch: bibState.refetch, ...bibState.result }),
 }));
 
+// The panel is rendered without a router: its links to the library page become plain anchors.
+vi.mock('@tanstack/react-router', async (original) => ({
+  ...(await original<Record<string, unknown>>()),
+  Link: ({ to, children, className }: { to: string; children: React.ReactNode; className?: string }) => (
+    <a href={to} className={className}>
+      {children}
+    </a>
+  ),
+}));
+
 vi.mock('@/features/editor/api', () => ({
   documentQueryOptions: (_projectId: string, path: string) =>
     queryOptions({ queryKey: ['doc', path], queryFn: () => Promise.resolve({ path, text: documents[path] ?? '', diskHash: 'h'.repeat(64), eol: 'LF', bom: false }) }),
@@ -154,42 +164,6 @@ describe('BibliographyPanel', () => {
     expect(panel.getAllByText('sin guardar')).toHaveLength(2); // every entry of a dirty buffer is live
     // The buffer parse replaces the server warning for extra.bib (the buffer is well-formed).
     await waitFor(() => expect(panel.queryByRole('button', { name: /aviso/ })).not.toBeInTheDocument());
-  });
-
-  it('adds an entry as ONE localized transaction at the end of the .bib buffer, opening it first', async () => {
-    const panel = renderPanel();
-    expect(session.has('refs.bib')).toBe(false);
-    const user = userEvent.setup();
-    await user.click(panel.getByRole('button', { name: 'Nueva entrada' }));
-    const dialog = screen.getByRole('dialog', { name: 'Nueva entrada' });
-    await user.selectOptions(within(dialog).getByLabelText('Archivo .bib'), 'refs.bib');
-
-    await user.type(within(dialog).getByLabelText(/^Clave/), 'Doe2020');
-    expect(within(dialog).getByText('Ya existe una entrada con esta clave.')).toBeInTheDocument(); // case-insensitive
-    await user.clear(within(dialog).getByLabelText(/^Clave/));
-    await user.type(within(dialog).getByLabelText(/^Clave/), 'newkey');
-    await user.type(within(dialog).getByLabelText(/^Autores/), 'R&D Team');
-    await user.type(within(dialog).getByLabelText(/^Título/), '100% of R_0');
-    await user.click(within(dialog).getByRole('button', { name: 'Añadir entrada' }));
-    // Required journal/year are missing: nothing was inserted.
-    expect(within(dialog).getAllByText('Este campo es obligatorio.')).toHaveLength(2);
-    expect(session.has('refs.bib')).toBe(false);
-
-    await user.type(within(dialog).getByLabelText(/^Revista/), 'Journal of Tests');
-    await user.type(within(dialog).getByLabelText(/^Año/), '2024');
-    await user.click(within(dialog).getByRole('button', { name: 'Añadir entrada' }));
-
-    await waitFor(() => expect(screen.queryByRole('dialog')).not.toBeInTheDocument());
-    expect(session.getActivePath()).toBe('refs.bib');
-    const text = session.getText('refs.bib')!;
-    expect(text.startsWith(REFS)).toBe(true); // everything that was there is untouched
-    expect(text.slice(REFS.length)).toBe(
-      '\n@article{newkey,\n  author  = {R\\&D Team},\n  title   = {100\\% of R\\_0},\n  journal = {Journal of Tests},\n  year    = {2024},\n}\n',
-    );
-    expect(transactions).toBe(1);
-    expect(session.isDirty('refs.bib')).toBe(true);
-    // The live buffer now contributes the entry to the list.
-    await waitFor(() => expect(panel.getByText('newkey')).toBeInTheDocument());
   });
 
   it('inserts citep / citet from the hover actions at the cursor of the active .tex buffer', async () => {
@@ -339,7 +313,10 @@ describe('BibliographyPanel', () => {
       bibState.override = { entries: [], warnings: [], files: ['refs.bib'] };
       try {
         const panel = renderPanel();
-        expect(panel.getByText('Sin entradas')).toBeInTheDocument();
+        // No entries of its own: the panel opens on the library, where references live.
+        expect(panel.getByRole('tab', { name: /Biblioteca/ })).toHaveAttribute('aria-selected', 'true');
+        await userEvent.click(panel.getByRole('tab', { name: /Proyecto/ }));
+        expect(panel.getByText('Sin entradas propias')).toBeInTheDocument();
         await userEvent.click(panel.getByRole('button', { name: 'Añadir entrada' }));
         expect(await screen.findByRole('dialog')).toBeInTheDocument();
       } finally {
@@ -497,6 +474,7 @@ describe('BibliographyPanel', () => {
       title: `Notas ${citekey}`,
       year: '2021',
       projectCount: 1,
+      projects: [{ id: 'p1', displayName: 'tesis' }],
       createdAt: NOW,
       updatedAt: NOW,
       ...over,
@@ -507,6 +485,16 @@ describe('BibliographyPanel', () => {
       library: ReturnType<typeof libRef>[];
       file: Status;
       create: (bibtex: string) => Response;
+      /** The import preview of one entry (where a looked-up citation stands). */
+      classify: () => Record<string, unknown>;
+      /** The DOI registries (ADR-0009): never the app's own API. */
+      registry: (url: URL) => Response;
+      asked: string[];
+      /** Keys the library holds with the very content the project has (after an import, or from the start). */
+      identical: Set<string>;
+      /** Preview and import whole payloads like the server (the move), instead of `classify`. */
+      importer: boolean;
+      usage: () => Response | null;
       calls: { method: string; path: string; body: unknown }[];
     };
     const json = (body: unknown, status = 200) => new Response(JSON.stringify(body), { status, headers: { 'content-type': 'application/json' } });
@@ -520,16 +508,59 @@ describe('BibliographyPanel', () => {
         library: [libRef('r1', 'lib2021'), libRef('r3', 'turing1950', { author: 'Alan Turing', title: 'Computing Machinery', year: '1950', projectCount: 0 })],
         file: { path: 'pliego.bib', state: 'synced', stale: false, referenceCount: 2, loaded: true, rootTex: 'main.tex' },
         create: () => json(libRef('r9', 'knuth1984'), 201),
+        classify: () => ({ status: 'new', existingId: null, reason: null }),
+        registry: () => new Response('Resource not found.', { status: 404 }),
+        asked: [],
+        identical: new Set(),
+        importer: false,
+        usage: () => null,
         calls: [],
       };
       vi.stubGlobal(
         'fetch',
         vi.fn(async (input: Request) => {
-          const url = new URL(input.url);
+          const url = new URL(typeof input === 'string' ? input : input.url);
+          if (url.hostname !== 'localhost') {
+            fake.asked.push(url.href);
+            return fake.registry(url);
+          }
           const text = input.method === 'GET' || input.method === 'DELETE' ? '' : await input.text();
           const body = text ? (JSON.parse(text) as unknown) : null;
           fake.calls.push({ method: input.method, path: `${url.pathname}${url.search}`, body });
           const p = url.pathname;
+          if (fake.importer && (p === '/api/v1/library/import/preview' || p === '/api/v1/library/import')) {
+            const { bibtex, resolutions = {} } = body as { bibtex: string; resolutions?: Record<string, string> };
+            const known = () => [...fake.library, ...fake.used];
+            const items = parseBibtex(bibtex).entries.map((entry) => {
+              const existing = known().find((r) => r.citekey.toLowerCase() === entry.key.toLowerCase());
+              const item = { citekey: entry.key, entryType: entry.type.toLowerCase(), title: null };
+              if (!existing) return { ...item, status: 'new', existingId: null, reason: null };
+              return fake.identical.has(existing.citekey) ? { ...item, status: 'identical', existingId: existing.id, reason: null } : { ...item, status: 'conflict', existingId: existing.id, reason: 'citekey' };
+            });
+            if (p.endsWith('/preview')) return json({ items, warnings: [] });
+            let created = 0;
+            let replaced = 0;
+            for (const item of items) {
+              if (item.status === 'new') {
+                fake.library.push(libRef(`m-${item.citekey}`, item.citekey, { projectCount: 0 }));
+                created += 1;
+              } else if (item.status === 'conflict' && resolutions[item.citekey] === 'replace') replaced += 1;
+              else continue;
+              fake.identical.add(item.citekey);
+            }
+            return json({ created, replaced, skipped: items.length - created - replaced });
+          }
+          if (p === '/api/v1/library/references/batch/usage') {
+            const refused = fake.usage();
+            if (refused) return refused;
+            const ids = (body as { referenceIds: string[] }).referenceIds;
+            const refs = fake.library.filter((r) => ids.includes(r.id));
+            fake.used.push(...refs.filter((r) => !fake.used.includes(r)));
+            return json({ items: refs });
+          }
+          if (p === '/api/v1/library/import/preview') return json({ items: [{ citekey: 'x', entryType: 'article', title: null, ...fake.classify() }], warnings: [] });
+          const one = /^\/api\/v1\/library\/references\/(\w+)$/.exec(p);
+          if (one && input.method === 'GET') return json({ ...fake.library.find((r) => r.id === one[1])!, projects: [] });
           if (p === '/api/v1/projects/p1/references' && input.method === 'GET') return json({ items: fake.used, total: fake.used.length, nextCursor: null });
           if (p === '/api/v1/projects/p1/library-file') return json(fake.file);
           if (p === '/api/v1/projects/p1/library-file/restore') return json({ ...fake.file, state: 'synced' });
@@ -671,6 +702,203 @@ describe('BibliographyPanel', () => {
       fake.create = () => problem(409, 'REFERENCE_CITEKEY_TAKEN');
       await user.click(knuth.getByRole('button', { name: 'Añadir a la biblioteca' }));
       expect(await panel.findByText('«knuth1984» ya está en la biblioteca.')).toBeInTheDocument();
+    });
+
+    describe('the library is where references are written (ADR-0010)', () => {
+      const fill = async (user: ReturnType<typeof userEvent.setup>, dialog: HTMLElement, key: string) => {
+        await user.clear(within(dialog).getByLabelText(/^Clave/));
+        await user.type(within(dialog).getByLabelText(/^Clave/), key);
+      };
+
+      it('"Nueva entrada" registers the entry in the library and uses it in the project; no .bib file is touched', async () => {
+        fake.create = () => {
+          const created = libRef('r9', 'newkey', { projectCount: 0 });
+          fake.library.push(created);
+          return json(created, 201);
+        };
+        const panel = renderPanel();
+        const user = userEvent.setup();
+        await user.click(panel.getByRole('button', { name: 'Nueva entrada' }));
+        const dialog = screen.getByRole('dialog', { name: 'Nueva entrada' });
+        expect(within(dialog).queryByLabelText('Archivo .bib')).not.toBeInTheDocument();
+
+        await fill(user, dialog, 'Doe2020');
+        expect(within(dialog).getByText('Ya existe una entrada con esta clave.')).toBeInTheDocument(); // the project has it (case-insensitive)
+        await fill(user, dialog, 'newkey');
+        await user.type(within(dialog).getByLabelText(/^Autores/), 'R&D Team');
+        await user.type(within(dialog).getByLabelText(/^Título/), '100% of R_0');
+        await user.click(within(dialog).getByRole('button', { name: 'Añadir entrada' }));
+        // Required journal/year are missing: nothing was sent.
+        expect(within(dialog).getAllByText('Este campo es obligatorio.')).toHaveLength(2);
+        expect(writes()).toEqual([]);
+
+        await user.type(within(dialog).getByLabelText(/^Revista/), 'Journal of Tests');
+        await user.type(within(dialog).getByLabelText(/^Año/), '2024');
+        await user.click(within(dialog).getByRole('button', { name: 'Añadir entrada' }));
+        await waitFor(() => expect(screen.queryByRole('dialog')).not.toBeInTheDocument());
+        expect(writes()).toEqual([
+          { method: 'POST', path: '/api/v1/library/references', body: { bibtex: '@article{newkey,\n  author  = {R\\&D Team},\n  title   = {100\\% of R\\_0},\n  journal = {Journal of Tests},\n  year    = {2024},\n}' } },
+          { method: 'PUT', path: '/api/v1/projects/p1/references/r9', body: null },
+        ]);
+        // Pliego writes nothing to the project's own .bib files.
+        expect(session.has('refs.bib')).toBe(false);
+        expect(transactions).toBe(0);
+        expect(panel.getByRole('tab', { name: /Biblioteca/ })).toHaveAttribute('aria-selected', 'true');
+        expect(panel.getByRole('status')).toHaveTextContent('«newkey» añadida a la biblioteca y al proyecto.');
+      });
+
+      it('"Nueva entrada" reports a key the library already has, and keeps the form', async () => {
+        fake.create = () => problem(409, 'REFERENCE_CITEKEY_TAKEN');
+        const panel = renderPanel();
+        const user = userEvent.setup();
+        await user.click(panel.getByRole('button', { name: 'Nueva entrada' }));
+        const dialog = screen.getByRole('dialog', { name: 'Nueva entrada' });
+        await fill(user, dialog, 'taken2024');
+        await user.type(within(dialog).getByLabelText(/^Autores/), 'A');
+        await user.type(within(dialog).getByLabelText(/^Título/), 'T');
+        await user.type(within(dialog).getByLabelText(/^Revista/), 'J');
+        await user.type(within(dialog).getByLabelText(/^Año/), '2024');
+        await user.click(within(dialog).getByRole('button', { name: 'Añadir entrada' }));
+        expect(await within(dialog).findByText('Ya existe una entrada con esta clave.')).toBeInTheDocument();
+        expect(writes().map((c) => c.path)).toEqual(['/api/v1/library/references']);
+        // Another key clears the error.
+        await fill(user, dialog, 'free2024');
+        expect(within(dialog).queryByText('Ya existe una entrada con esta clave.')).not.toBeInTheDocument();
+      });
+
+      const KNUTH = REFS.slice(REFS.indexOf('@book{knuth1984'), REFS.indexOf('}\n\n@article') + 1);
+      const DOE = REFS.slice(REFS.indexOf('@article{doe2020')).trimEnd();
+      const PAYLOAD = `@misc{extra1, title={Extra}}\n\n${KNUTH}\n\n${DOE}\n`;
+
+      const openMove = async (panel: ReturnType<typeof renderPanel>) => {
+        const user = userEvent.setup();
+        expect(panel.getByText('3 entradas están en archivos .bib del proyecto, fuera de la biblioteca.')).toBeInTheDocument();
+        await user.click(panel.getByRole('button', { name: 'Pasar a la biblioteca' }));
+        const dialog = await screen.findByRole('dialog', { name: 'Pasar las referencias del proyecto a la biblioteca' });
+        await within(dialog).findByRole('list', { name: 'Entradas del archivo' });
+        return { user, dialog };
+      };
+
+      it('"Pasar a la biblioteca" imports the project entries, uses them, takes them out of the .bib buffers and loads pliego.bib', async () => {
+        fake.importer = true;
+        fake.file = { ...fake.file, rootTex: 'thesis.tex' };
+        const panel = renderPanel();
+        const { user, dialog } = await openMove(panel);
+        // doe2020 is a different reference in the library: skipped by default, so it stays in refs.bib.
+        expect(within(dialog).getByText('2 nuevas')).toBeInTheDocument();
+        expect(within(dialog).getByText('1 en conflicto')).toBeInTheDocument();
+        expect(within(dialog).getByRole('radiogroup', { name: 'Qué hacer con «doe2020»' })).toBeInTheDocument();
+        // Reviewing changes nothing.
+        expect(writes()).toEqual([{ method: 'POST', path: '/api/v1/library/import/preview', body: { bibtex: PAYLOAD } }]);
+        expect(session.has('refs.bib')).toBe(false);
+
+        await user.click(within(dialog).getByRole('button', { name: 'Pasar 2 referencias' }));
+        const done = await screen.findByRole('dialog', { name: 'Referencias pasadas' });
+        expect(done).toHaveTextContent('2 referencias ya están en la biblioteca y en uso en este proyecto. 1 entrada se queda en los archivos .bib del proyecto.');
+        expect(done).toHaveTextContent('Guarda extra.bib, refs.bib, thesis.tex para aplicar el cambio; ⌘Z lo deshace en cada archivo.');
+        // The library first, then the project's usage: one import, one usage request.
+        const preview = { method: 'POST', path: '/api/v1/library/import/preview', body: { bibtex: PAYLOAD } };
+        expect(writes().slice(1)).toEqual([
+          preview,
+          { method: 'POST', path: '/api/v1/library/import', body: { bibtex: PAYLOAD, resolutions: { doe2020: 'skip' } } },
+          preview,
+          { method: 'POST', path: '/api/v1/library/references/batch/usage', body: { referenceIds: ['m-extra1', 'm-knuth1984'], projectId: 'p1', used: true } },
+        ]);
+        // The buffers: the moved entries are gone, the comment and the entry that stays are intact, all unsaved.
+        expect(session.getText('refs.bib')).toBe(`% Fixture bibliography: keep comments and unknown fields intact.\n${DOE}\n`);
+        expect(session.getText('extra.bib')).toBe('');
+        expect(session.getText('thesis.tex')).toBe(THESIS.replace('\\addbibresource{refs.bib}', '\\addbibresource{refs.bib}\n\\addbibresource{pliego.bib}'));
+        expect(['refs.bib', 'extra.bib', 'thesis.tex'].map((path) => session.isDirty(path))).toEqual([true, true, true]);
+        // Each edit is one undoable transaction.
+        expect(transactions).toBe(3);
+        act(() => void undo(view));
+        expect(session.getText('thesis.tex')).toBe(THESIS);
+
+        await user.click(within(done).getByRole('button', { name: 'Cerrar' }));
+        expect(panel.getByRole('tab', { name: /Biblioteca/ })).toHaveAttribute('aria-selected', 'true');
+      });
+
+      it('"Pasar a la biblioteca" touches no file when the project cannot use the references, and says where things stand', async () => {
+        fake.importer = true;
+        fake.usage = () => problem(409, 'PROJECT_TRASHED');
+        const panel = renderPanel();
+        const { user, dialog } = await openMove(panel);
+        await user.click(within(dialog).getByRole('button', { name: 'Pasar 2 referencias' }));
+        expect(await within(dialog).findByRole('alert')).toHaveTextContent('Las referencias están en la biblioteca, pero no se pudieron usar en el proyecto');
+        expect(session.has('refs.bib')).toBe(false);
+        expect(transactions).toBe(0);
+        // Trying again finishes the move: the library already has them, so nothing is imported twice.
+        fake.usage = () => null;
+        await user.click(within(dialog).getByRole('button', { name: 'Pasar 2 referencias' }));
+        await screen.findByRole('dialog', { name: 'Referencias pasadas' });
+        expect(writes().filter((c) => c.path === '/api/v1/library/import')).toHaveLength(1);
+        expect(session.getText('extra.bib')).toBe('');
+      });
+    });
+
+    describe('a link in "add from the library" (ADR-0009)', () => {
+      const CROSSREF = ' @inproceedings{He_2016, title={Deep Residual Learning for Image Recognition}, DOI={10.1109/cvpr.2016.90}, author={He, Kaiming and Zhang, Xiangyu}, year={2016} }';
+      const TIDY = '@inproceedings{he2016deep,\n  title = {Deep Residual Learning for Image Recognition},\n  doi = {10.1109/cvpr.2016.90},\n  author = {He, Kaiming and Zhang, Xiangyu},\n  year = {2016},\n}\n';
+      const LONG = { timeout: 4000 };
+
+      const pasteLink = async (panel: ReturnType<typeof renderPanel>, link: string) => {
+        await openLibrary(panel);
+        const user = userEvent.setup();
+        await user.click(panel.getByRole('button', { name: 'Añadir de la biblioteca' }));
+        await user.click(panel.getByRole('searchbox', { name: 'Buscar en la biblioteca' }));
+        await user.paste(link);
+        return user;
+      };
+
+      it('registers a new article in the library on its way to the project, then cites it', async () => {
+        session.open({ path: 'main.tex', text: MAIN, diskHash: 'm'.repeat(64) });
+        act(() => view.dispatch({ selection: { anchor: MAIN.indexOf('Hello') } }));
+        fake.registry = () => new Response(CROSSREF);
+        fake.create = () => {
+          const created = libRef('r9', 'he2016deep', { projectCount: 0 });
+          fake.library.push(created);
+          return json(created, 201);
+        };
+        const panel = renderPanel();
+        const user = await pasteLink(panel, 'https://doi.org/10.1109/CVPR.2016.90');
+        const result = await panel.findByRole('list', { name: 'Cita del enlace' }, LONG);
+        expect(result).toHaveTextContent('Aún no está en la biblioteca');
+        expect(result).toHaveTextContent('Deep Residual Learning for Image Recognition');
+        expect(fake.asked).toEqual(['https://api.crossref.org/works/10.1109/CVPR.2016.90/transform/application/x-bibtex']);
+        // Looking it up writes nothing: the row is the review.
+        expect(writes().filter((c) => c.path !== '/api/v1/library/import/preview')).toEqual([]);
+
+        await user.click(within(result).getByRole('button', { name: 'Añadir he2016deep a la biblioteca y citarla' }));
+        await waitFor(() => expect(session.getText('main.tex')).toContain('\\cite{he2016deep}Hello'));
+        expect(writes().filter((c) => c.path !== '/api/v1/library/import/preview')).toEqual([
+          { method: 'POST', path: '/api/v1/library/references', body: { bibtex: TIDY } },
+          { method: 'PUT', path: '/api/v1/projects/p1/references/r9', body: null },
+        ]);
+        expect(panel.getByRole('status')).toHaveTextContent('Insertado \\cite{he2016deep}; «he2016deep» añadida a la biblioteca y al proyecto.');
+      });
+
+      it('offers the reference the library already has for that article instead of a second record', async () => {
+        fake.registry = () => new Response(CROSSREF);
+        fake.classify = () => ({ status: 'conflict', existingId: 'r3', reason: 'doi' });
+        const panel = renderPanel();
+        const user = await pasteLink(panel, '10.1109/CVPR.2016.90');
+        const result = await panel.findByRole('list', { name: 'Cita del enlace' }, LONG);
+        expect(result).toHaveTextContent('Ya está en la biblioteca');
+        expect(result).toHaveTextContent('turing1950');
+        await user.click(within(result).getByRole('button', { name: 'Añadir turing1950 al proyecto' }));
+        await waitFor(() => expect(writes()).toContainEqual({ method: 'PUT', path: '/api/v1/projects/p1/references/r3', body: null }));
+        expect(writes().some((c) => c.path === '/api/v1/library/references')).toBe(false);
+        expect(await panel.findByText('«turing1950» añadida al proyecto.')).toBeInTheDocument();
+      });
+
+      it('explains a link it cannot use without asking any registry', async () => {
+        const panel = renderPanel();
+        await pasteLink(panel, 'https://ieeexplore.ieee.org/document/7780459');
+        const alert = await panel.findByRole('alert', {}, LONG);
+        expect(alert).toHaveTextContent('Los enlaces de IEEE Xplore no incluyen el DOI.');
+        expect(within(alert).getByRole('link', { name: 'Abrir la biblioteca' })).toHaveAttribute('href', '/library');
+        expect(fake.asked).toEqual([]);
+      });
     });
   });
 });

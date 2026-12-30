@@ -112,7 +112,7 @@ def diff_snapshots(old: Snapshot, new: Snapshot) -> list[tuple[str, dict[str, An
 @dataclass(eq=False)
 class _ProjectWatch:
     project_id: str
-    root: str  # project root, relative to the workspace
+    root: str  # project folder, relative to the projects root
     snapshot: Snapshot | None = None
     task: asyncio.Task[None] | None = None
     stop: asyncio.Event | None = None
@@ -308,7 +308,7 @@ class WatcherSupervisor:
 
     async def _run_watch(self, watch: _ProjectWatch) -> None:
         try:
-            # realpath of the workspace + symlink-free components: already canonical.
+            # realpath of the projects root + symlink-free components: already canonical.
             real_root = str(await asyncio.to_thread(self._fs.project_real_path, watch.root))
             async with self._locks.ahold(watch.project_id):
                 await asyncio.to_thread(self._rescan, watch)

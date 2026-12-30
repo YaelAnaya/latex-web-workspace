@@ -12,11 +12,13 @@ from __future__ import annotations
 
 import re
 import unicodedata
-from collections.abc import Sequence
+from collections.abc import Mapping, Sequence
+from contextlib import AbstractContextManager
 from dataclasses import dataclass
 from datetime import datetime
 from enum import StrEnum
-from typing import Protocol
+from pathlib import Path
+from typing import BinaryIO, Protocol
 
 from .errors import InvalidInput
 
@@ -136,19 +138,44 @@ def limit_problem(data: ReferenceData) -> str | None:
 
 
 @dataclass(frozen=True, slots=True)
-class Reference:
-    id: str
-    data: ReferenceData
-    created_at: datetime
-    updated_at: datetime
-    #: Number of projects that use it (filled by queries).
-    project_count: int = 0
+class ReferenceFile:
+    """The temporary PDF of a reference (ADR-0014); its bytes are in the file store."""
+
+    original_name: str
+    size_bytes: int
+    added_at: datetime
+    expires_at: datetime
 
 
 @dataclass(frozen=True, slots=True)
 class ProjectRef:
     id: str
     display_name: str
+
+
+@dataclass(frozen=True, slots=True)
+class LabelRef:
+    """A collection or a tag as its references name it (``color`` only for tags)."""
+
+    id: str
+    name: str
+    color: str | None = None
+
+
+@dataclass(frozen=True, slots=True)
+class Reference:
+    id: str
+    data: ReferenceData
+    created_at: datetime
+    updated_at: datetime
+    #: Projects that use it, by name (filled by queries).
+    projects: tuple[ProjectRef, ...] = ()
+    file: ReferenceFile | None = None
+    #: How a person organised it (ADR-0016); also filled by queries.
+    collections: tuple[LabelRef, ...] = ()
+    tags: tuple[LabelRef, ...] = ()
+    favorite: bool = False
+    reading_state: str = "unread"
 
 
 class LibraryFileState(StrEnum):
@@ -194,9 +221,32 @@ class LibraryRepository(Protocol):
     def replace(self, reference_id: str, data: ReferenceData, at: datetime) -> None: ...
     def delete(self, reference_id: str) -> bool: ...
     def projects_using(self, reference_ids: Sequence[str]) -> Sequence[str]: ...
-    def project_refs(self, reference_id: str) -> Sequence[ProjectRef]: ...
     def add_usage(self, project_id: str, reference_id: str, at: datetime) -> bool: ...
     def remove_usage(self, project_id: str, reference_id: str) -> bool: ...
     def usage_count(self, project_id: str) -> int: ...
     def file_record(self, project_id: str) -> LibraryFileRecord | None: ...
     def save_file_record(self, record: LibraryFileRecord) -> None: ...
+    def save_file(self, reference_id: str, file: ReferenceFile) -> None: ...
+    def renew_file(self, reference_id: str, expires_at: datetime) -> None: ...
+    def delete_files(self, reference_ids: Sequence[str] | None) -> None:
+        """Forget the PDFs of these references (``None``: of all of them)."""
+        ...
+
+    def file_expirations(self) -> Mapping[str, datetime]: ...
+
+
+@dataclass(frozen=True, slots=True)
+class StagedPdf:
+    """An upload already checked, waiting to be published."""
+
+    path: Path
+    size: int
+
+
+class ReferenceFileStore(Protocol):
+    def path(self, reference_id: str) -> Path: ...
+    def stage(self, source: BinaryIO) -> AbstractContextManager[StagedPdf]: ...
+    def publish(self, staged: StagedPdf, reference_id: str) -> None: ...
+    def delete(self, reference_id: str) -> None: ...
+    def ids(self) -> set[str]: ...
+    def delete_stale_parts(self) -> None: ...

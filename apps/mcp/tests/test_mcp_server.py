@@ -31,13 +31,43 @@ EXPECTED_TOOLS = {
     "start_build",
     "cancel_build",
     "get_git_status",
+    "get_reference",
+    "list_collections",
+    "list_research_sessions",
+    "get_research_session",
+    "list_research_candidates",
+    "get_import_proposal",
+    "list_research_findings",
+    "create_research_session",
+    "record_search_query",
+    "update_research_session",
+    "complete_research_session",
+    "propose_paper_review",
+    "propose_evidence",
+    "propose_research_gap",
+    "propose_reference_import",
 }
-READ_ONLY = EXPECTED_TOOLS - {"propose_patch", "apply_patch", "start_build", "cancel_build"}
+RESEARCH = {
+    "create_research_session",
+    "record_search_query",
+    "update_research_session",
+    "complete_research_session",
+    "propose_paper_review",
+    "propose_evidence",
+    "propose_research_gap",
+}
+READ_ONLY = (
+    EXPECTED_TOOLS
+    - {"propose_patch", "apply_patch", "start_build", "cancel_build", "propose_reference_import"}
+    - RESEARCH
+)
 BY_FLAG = {
     "propose": {"propose_patch", "get_proposal"},
     "apply": {"apply_patch"},
     "build": {"start_build", "cancel_build"},
     "git_read": {"get_git_status"},
+    "research": RESEARCH,
+    "library_proposals": {"propose_reference_import"},
 }
 
 
@@ -375,7 +405,7 @@ async def test_resource_list_is_paginated(live_api: LiveApi, thesis) -> None:
 async def test_resource_of_another_project_is_refused(
     live_api: LiveApi, thesis, human: LatexwsClient
 ) -> None:
-    other_root = live_api.workspace / "other"
+    other_root = live_api.projects_root / "other"
     other_root.mkdir()
     (other_root / "main.tex").write_text("\\documentclass{article}\n")
     other = human.register_project("other")
@@ -395,8 +425,8 @@ async def test_resource_of_another_project_is_refused(
 async def test_tools_cannot_target_another_project(
     live_api: LiveApi, thesis, human: LatexwsClient
 ) -> None:
-    (live_api.workspace / "other").mkdir()
-    (live_api.workspace / "other" / "main.tex").write_text("x\n")
+    (live_api.projects_root / "other").mkdir()
+    (live_api.projects_root / "other" / "main.tex").write_text("x\n")
     other = human.register_project("other")
     async with connect(live_api, thesis["id"], **FULL) as client:
         for name, args in (

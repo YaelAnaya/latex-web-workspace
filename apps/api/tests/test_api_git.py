@@ -30,8 +30,8 @@ def trusted(client: TestClient, project: dict) -> dict:
 
 
 @pytest.fixture
-def root(workspace: Path, project: dict) -> Path:
-    return workspace / project["rootRelativePath"]
+def root(projects_root: Path, project: dict) -> Path:
+    return projects_root / project["rootRelativePath"]
 
 
 @pytest.fixture
@@ -239,9 +239,9 @@ def test_detached_head_blocks_commit(
 
 
 def test_init_refused_inside_parent_repository(
-    client: TestClient, trusted: dict, workspace: Path, root: Path, h: dict[str, str]
+    client: TestClient, trusted: dict, projects_root: Path, root: Path, h: dict[str, str]
 ) -> None:
-    init_repo(workspace, commit=False)
+    init_repo(projects_root, commit=False)
     st = _status(client, trusted, h)
     assert st["repository"] is False and st["parentRepository"] is True
     assert_problem(client.post(_url(trusted, "init"), headers=h), 409, "GIT_PARENT_REPOSITORY")

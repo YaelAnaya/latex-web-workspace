@@ -20,8 +20,8 @@ def sha(data: bytes) -> str:
     return hashlib.sha256(data).hexdigest()
 
 
-def register_thesis(client: TestClient, workspace: Path, name: str = "thesis"):
-    shutil.copytree(THESIS, workspace / name)
+def register_thesis(client: TestClient, projects_root: Path, name: str = "thesis"):
+    shutil.copytree(THESIS, projects_root / name)
     r = client.post("/api/v1/projects", json={"rootRelativePath": name}, headers=CLI)
     assert r.status_code == 201, r.text
     return r.json()

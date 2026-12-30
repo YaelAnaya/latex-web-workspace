@@ -97,7 +97,8 @@ def test_ws_subscribe_live_and_heartbeat(client: TestClient, project) -> None:
         epoch = hello["epoch"]
         r = client.patch(f"/api/v1/projects/{pid}/settings", json={"autoSave": True}, headers=CLI)
         assert r.status_code == 200
-        event = _recv(ws)
+        # Heartbeats (every 0.2s here) may interleave before the event on a slow runner.
+        event = _recv_until(ws, "project.changed")
         assert event == {
             "schemaVersion": 1,
             "epoch": epoch,

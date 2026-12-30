@@ -1,7 +1,7 @@
 import { ApiError } from '@latexws/api-client';
 import { act, renderHook, waitFor } from '@testing-library/react';
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
-import type { EditorWorkspace } from '@/features/editor/lib/editor-workspace';
+import type { ProjectEditor } from '@/features/editor/lib/project-editor';
 import type { Draft, DraftWriteRequest } from '@/lib/api-contract';
 import { DraftPersister } from './lib/draft-persister';
 import { createMemoryDraftStore, type LocalDraft, type LocalDraftStore } from './lib/local-drafts';
@@ -67,12 +67,12 @@ async function putDraft(body: DraftWriteRequest): Promise<Draft> {
   return asDraft(stored);
 }
 
-/* ---------- fake editor workspace ---------- */
+/* ---------- fake editor projectEditor ---------- */
 
-function fakeWorkspace() {
+function fakeSpace() {
   const buffers = new Map<string, { text: string; version: number }>();
   let versions = 10; // like EditorSession: monotonic across the session
-  const workspace = {
+  const projectEditor = {
     documents: {
       open: vi.fn(async (path: string) => {
         if (!buffers.has(path)) buffers.set(path, { text: 'disk', version: 0 });
@@ -89,7 +89,7 @@ function fakeWorkspace() {
       isDirty: (path: string) => (buffers.get(path)?.text ?? 'disk') !== 'disk',
     },
   };
-  return { workspace: workspace as unknown as EditorWorkspace, buffers };
+  return { projectEditor: projectEditor as unknown as ProjectEditor, buffers };
 }
 
 const A: StoredDraft = { path: 'main.tex', text: 'A: unsaved work', generation: 'crashed', bufferVersion: 5, updatedAt: '2026-01-01T00:00:00Z' };
@@ -151,10 +151,10 @@ describe('useRecovery + DraftPersister (FR-12)', () => {
   afterEach(() => persister.dispose());
 
   async function setup() {
-    const { workspace, buffers } = fakeWorkspace();
-    const hook = renderHook(() => useRecovery({ projectId: 'p1', workspace, drafts: persister, ready: true, ownGeneration: 'new-tab' }));
+    const { projectEditor, buffers } = fakeSpace();
+    const hook = renderHook(() => useRecovery({ projectId: 'p1', projectEditor, drafts: persister, ready: true, ownGeneration: 'new-tab' }));
     await waitFor(() => expect(hook.result.current.dialogOpen).toBe(true));
-    return { hook, workspace, buffers };
+    return { hook, projectEditor, buffers };
   }
 
   /** "Later", then typing in the same file: our draft is refused and kept locally. */
@@ -176,12 +176,12 @@ describe('useRecovery + DraftPersister (FR-12)', () => {
   });
 
   it('Restore puts the original text in the buffer and the next draft supersedes it', async () => {
-    const { hook, workspace, buffers } = await setup();
+    const { hook, projectEditor, buffers } = await setup();
     await laterThenType(hook);
     await act(async () => {
       expect(await hook.result.current.restore(hook.result.current.drafts[0]!)).toBe(true);
     });
-    expect(workspace.session.replaceContent).toHaveBeenCalledWith(expect.objectContaining({ path: 'main.tex', text: 'A: unsaved work' }), { asBase: false });
+    expect(projectEditor.session.replaceContent).toHaveBeenCalledWith(expect.objectContaining({ path: 'main.tex', text: 'A: unsaved work' }), { asBase: false });
     expect(hook.result.current.pendingPaths).toEqual([]);
     expect(hook.result.current.drafts).toEqual([]);
     const version = buffers.get('main.tex')!.version;
@@ -222,13 +222,13 @@ describe('useRecovery + DraftPersister (FR-12)', () => {
     await laterThenType(first.hook);
     first.hook.unmount();
     // New page: a new generation and a new persister; IndexedDB still has "disk+x".
-    const { workspace } = fakeWorkspace();
-    const next = renderHook(() => useRecovery({ projectId: 'p1', workspace, drafts: new DraftPersister({ projectId: 'p1', put: putDraft, remove: async () => undefined, local: store, getGeneration: () => 'reloaded' }), ready: true, ownGeneration: 'reloaded' }));
+    const { projectEditor } = fakeSpace();
+    const next = renderHook(() => useRecovery({ projectId: 'p1', projectEditor, drafts: new DraftPersister({ projectId: 'p1', put: putDraft, remove: async () => undefined, local: store, getGeneration: () => 'reloaded' }), ready: true, ownGeneration: 'reloaded' }));
     await waitFor(() => expect(next.result.current.drafts).toHaveLength(2));
     const original = next.result.current.drafts.find((d) => d.source === 'server')!;
     await act(async () => {
       await next.result.current.restore(original);
     });
-    expect(workspace.session.replaceContent).toHaveBeenCalledWith(expect.objectContaining({ text: 'A: unsaved work' }), { asBase: false });
+    expect(projectEditor.session.replaceContent).toHaveBeenCalledWith(expect.objectContaining({ text: 'A: unsaved work' }), { asBase: false });
   });
 });

@@ -2,13 +2,17 @@ import { useQueryClient } from '@tanstack/react-query';
 import { useEffect, useRef } from 'react';
 import { useTranslation } from 'react-i18next';
 import { toast } from '@/components/app/toast/toast-store';
+import { citationAt } from '@/features/bibliography/lib/cited';
 import { formatAuthors, plainText } from '@/features/bibliography/lib/format';
 import type { ServerIndex } from '@/features/bibliography/lib/merge';
 import { EVENT_TYPES, useProjectEvents } from '@/features/editor-shell/lib/events';
-import type { EditorWorkspace } from '@/features/editor/lib/editor-workspace';
+import type { ProjectEditor } from '@/features/editor/lib/project-editor';
 import type { Reference } from '@/lib/api-contract';
 import { queryKeys } from '@/lib/query-keys';
-import { invalidateLibrary, searchReferences, setReferenceUsage } from './api';
+import { findingsQueryOptions } from '@/features/research/findings-api';
+import { annotationsQueryOptions } from './annotations-api';
+import { invalidateLibrary, projectReferencesQueryOptions, searchReferences, setReferenceUsage } from './api';
+import { renderCitationCard } from './lib/citation-card';
 import { libraryCompletionSource, type LibraryCompletionHooks } from './lib/completion';
 import { keyId } from './lib/reference';
 import { useLibraryErrorMessage } from './use-library-error';
@@ -24,9 +28,10 @@ const TEX_FILE = /\.tex$/i;
  *   loads `pliego.bib`.
  * - Completion inside `\cite{…}` also offers library references the project does not know yet;
  *   picking one uses it in the project.
+ * - Hovering a citation of the library shows its card instead of the server's.
  */
-export function useLibrarySync(projectId: string, workspace: EditorWorkspace): void {
-  const { t } = useTranslation();
+export function useLibrarySync(projectId: string, projectEditor: ProjectEditor): void {
+  const { t, i18n } = useTranslation();
   const queryClient = useQueryClient();
   const errorMessage = useLibraryErrorMessage();
   const keys = queryKeys.project(projectId);
@@ -50,7 +55,7 @@ export function useLibrarySync(projectId: string, workspace: EditorWorkspace): v
   const hooks = useRef<LibraryCompletionHooks | null>(null);
   useEffect(() => {
     hooks.current = {
-      section: t('workspace.bibliography.library.completionSection'),
+      section: t('editor.bibliography.library.completionSection'),
       search: async (prefix, signal) => {
         // Keys TexLab already offers: the project's .bib files and pliego.bib (the references in use).
         const index = queryClient.getQueryData<ServerIndex>(keys.bibliography());
@@ -69,12 +74,43 @@ export function useLibrarySync(projectId: string, workspace: EditorWorkspace): v
       use: (item) => {
         setReferenceUsage(projectId, item.id, true)
           .then(() => invalidateLibrary(queryClient, [projectId]))
-          .catch((error: unknown) => toast({ tone: 'error', title: t('workspace.bibliography.library.status.failed', { message: errorMessage(error) }) }));
+          .catch((error: unknown) => toast({ tone: 'error', title: t('editor.bibliography.library.status.failed', { message: errorMessage(error) }) }));
       },
     };
   });
   useEffect(() => {
-    workspace.setExtraCompletion(libraryCompletionSource(() => hooks.current));
-    return () => workspace.setExtraCompletion(null);
-  }, [workspace]);
+    projectEditor.setExtraCompletion(libraryCompletionSource(() => hooks.current));
+    return () => projectEditor.setExtraCompletion(null);
+  }, [projectEditor]);
+
+  useEffect(() => {
+    projectEditor.setHoverCard((state, pos) => {
+      const hit = citationAt(state.doc.toString(), pos);
+      if (!hit) return null;
+      return (async () => {
+        const references = await queryClient.ensureQueryData(projectReferencesQueryOptions(projectId));
+        const reference = references.find((r) => keyId(r.citekey) === keyId(hit.key));
+        if (!reference) return null;
+        // The card is useful without them: a failure only leaves them out.
+        const [annotations, findings] = await Promise.all([
+          queryClient.fetchQuery({ ...annotationsQueryOptions(reference.id), staleTime: 30_000 }).catch(() => []),
+          queryClient.fetchQuery({ ...findingsQueryOptions(projectId), staleTime: 30_000 }).catch(() => []),
+        ]);
+        const dom = renderCitationCard(
+          { reference, annotations, findings },
+          {
+            openPdf: t(reference.file ? 'views.library.pdf.open' : 'views.library.reader.openNotes'),
+            notes: t('views.library.reader.notes'),
+            evidence: t('research.evidence'),
+            page: (page) => t('editor.pdf.pageLabel', { page }),
+            state: (f) => `${t(`research.kind.${f.kind}`)}, ${t(`research.status.${f.status}`)}`,
+            more: (count) => t('research.more', { count }),
+          },
+          i18n.language,
+        );
+        return { from: hit.from, to: hit.to, dom };
+      })();
+    });
+    return () => projectEditor.setHoverCard(null);
+  }, [projectEditor, projectId, queryClient, t, i18n]);
 }

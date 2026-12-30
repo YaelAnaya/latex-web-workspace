@@ -38,7 +38,7 @@ export function PdfThumbnails({ doc, pageSizes, currentIndex, onGoToPage }: PdfT
           <button
             key={i}
             type="button"
-            aria-label={t('workspace.pdf.goToPage', { page: i + 1 })}
+            aria-label={t('editor.pdf.goToPage', { page: i + 1 })}
             aria-current={current ? 'page' : undefined}
             onClick={() => onGoToPage(i)}
             className={cn(

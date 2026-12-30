@@ -124,7 +124,7 @@ export function CompileControls({ controller }: { controller: BuildController })
   const state = compileState(controller.status, controller.starting, warnings);
   const summary = useBuildSummary(controller.status);
   return (
-    <div role="group" aria-label={t('workspace.toolbar.compiler')} className="flex items-center gap-1">
+    <div role="group" aria-label={t('editor.toolbar.compiler')} className="flex items-center gap-1">
       <span role="status" className="sr-only">
         {summary}
       </span>

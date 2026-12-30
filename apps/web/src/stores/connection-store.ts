@@ -11,7 +11,7 @@ interface ConnectionState {
 /**
  * Connection indicator (UX brief §8). Fed by browser online/offline events
  * (see useConnectionMonitor) and by the project events WebSocket
- * (see features/editor/use-editor-workspace.ts; epoch/seq tracking lives in the workspace feature).
+ * (see features/editor/use-project-editor.ts; epoch/seq tracking lives in editor-shell/lib/events.ts).
  */
 export const useConnectionStore = create<ConnectionState>()((set) => ({
   status: typeof navigator !== 'undefined' && navigator.onLine === false ? CONNECTION.OFFLINE : CONNECTION.ONLINE,

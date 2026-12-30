@@ -15,7 +15,7 @@ export const WEB_ORIGIN = `http://127.0.0.1:${WEB_PORT}`;
 
 export interface StackDirs {
   root: string;
-  workspace: string;
+  projectsRoot: string;
   state: string;
   artifacts: string;
   requests: string;
@@ -39,7 +39,7 @@ export function makeDirs(): StackDirs {
 export function dirsFor(root: string): StackDirs {
   return {
     root,
-    workspace: path.join(root, 'workspace'),
+    projectsRoot: path.join(root, 'workspace'),
     state: path.join(root, 'state'),
     artifacts: path.join(root, 'artifacts'),
     requests: path.join(root, 'requests'),
@@ -55,7 +55,7 @@ export function stackEnv(dirs: StackDirs): NodeJS.ProcessEnv {
     LATEXWS_DEV_MODE: 'true',
     LATEXWS_PORT: String(API_PORT),
     LATEXWS_HOST: '127.0.0.1',
-    LATEXWS_PROJECTS_ROOT: dirs.workspace,
+    LATEXWS_PROJECTS_ROOT: dirs.projectsRoot,
     LATEXWS_STATE_DIR: dirs.state,
     LATEXWS_ARTIFACTS_DIR: dirs.artifacts,
     LATEXWS_REQUESTS_DIR: dirs.requests,

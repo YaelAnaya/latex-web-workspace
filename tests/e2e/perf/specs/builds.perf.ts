@@ -10,7 +10,7 @@
 import fs from 'node:fs';
 import path from 'node:path';
 import { api, fixtureProject, listBuilds } from '../../support/api';
-import { editorTab, expect, openFile, openWorkspace, test, withEditorView } from '../../support/fixtures';
+import { editorTab, expect, openFile, openEditor, test, withEditorView } from '../../support/fixtures';
 import { writeBigPdfProject, writeLongTex } from '../fixtures';
 import { installProbes, waitMark } from '../probes';
 import { record, summarize } from '../report';
@@ -61,7 +61,7 @@ test('save → auto build → PDF swap in the viewer (thesis)', async ({ page, b
   const settings = await api<{ settings: { debounceMs: number } }>('GET', `/projects/${project.id}`);
 
   await installProbes(page, { pdf: true });
-  await openWorkspace(page, project.id);
+  await openEditor(page, project.id);
   await openFile(page, 'main.tex');
   await waitMark(page, 'pdf1');
 

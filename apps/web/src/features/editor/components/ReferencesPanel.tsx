@@ -3,14 +3,14 @@ import { useSyncExternalStore } from 'react';
 import { useTranslation } from 'react-i18next';
 import { EmptyState } from '@/components/app/states/EmptyState';
 import { PanelSkeleton } from '@/components/app/states/Skeletons';
-import type { EditorWorkspace } from '../lib/editor-workspace';
+import type { ProjectEditor } from '../lib/project-editor';
 import type { LspLocation } from '../lib/lsp-adapter';
 import { groupByPath } from '../lib/locations';
 
 /** Bottom panel "References" tab: LSP references / multiple definitions, grouped by file. */
-export function ReferencesPanel({ workspace }: { workspace: EditorWorkspace }) {
+export function ReferencesPanel({ projectEditor }: { projectEditor: ProjectEditor }) {
   const { t } = useTranslation();
-  const state = useSyncExternalStore(workspace.references.subscribe, workspace.references.getSnapshot, workspace.references.getSnapshot);
+  const state = useSyncExternalStore(projectEditor.references.subscribe, projectEditor.references.getSnapshot, projectEditor.references.getSnapshot);
 
   if (state.status === 'loading') return <PanelSkeleton variant="lines" rows={5} label={t('docs.references.loading')} />;
   if (state.status === 'idle') return <EmptyState size="panel" illustration="references" title={t('docs.references.emptyTitle')} description={t('docs.references.hint')} />;
@@ -25,7 +25,7 @@ export function ReferencesPanel({ workspace }: { workspace: EditorWorkspace }) {
 
   const groups = groupByPath(state.locations);
   const lineText = (location: LspLocation) => {
-    const doc = workspace.session.getState(location.path)?.doc;
+    const doc = projectEditor.session.getState(location.path)?.doc;
     if (!doc || location.range.start.line + 1 > doc.lines) return null;
     return doc.line(location.range.start.line + 1).text.trim();
   };
@@ -39,7 +39,7 @@ export function ReferencesPanel({ workspace }: { workspace: EditorWorkspace }) {
           query: state.query,
         })}
       </p>
-      <ul className="min-h-0 flex-1 overflow-auto pb-2" aria-label={t('workspace.panel.references')}>
+      <ul className="min-h-0 flex-1 overflow-auto pb-2" aria-label={t('editor.panel.references')}>
         {groups.map(([path, list]) => (
           <li key={path}>
             <p className="flex items-center gap-1.5 px-3 py-1 font-medium">
@@ -54,7 +54,7 @@ export function ReferencesPanel({ workspace }: { workspace: EditorWorkspace }) {
                   <li key={`${location.range.start.line}:${location.range.start.character}`}>
                     <button
                       type="button"
-                      onClick={() => void workspace.reveal(location)}
+                      onClick={() => void projectEditor.reveal(location)}
                       className="flex w-full items-baseline gap-2 py-0.5 pr-3 pl-8 text-left outline-none hover:bg-muted focus-visible:outline-2 focus-visible:-outline-offset-2 focus-visible:outline-ring"
                     >
                       <span className="shrink-0 font-mono text-[12px] text-muted-foreground tabular-nums">

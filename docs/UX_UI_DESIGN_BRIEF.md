@@ -7,9 +7,9 @@
 - The code and PDF take up most of the space. Show controls relevant to the context, not a metrics dashboard.
 - The user always identifies the active file, unsaved changes, compiled root and PDF freshness.
 - Frequent operations via keyboard; destructive actions with specific confirmation; waiting states do not block editing.
-- Light-first design with an equivalent dark theme, subtle borders, no decorative shadows, legible typography and density tuned for desktop. The interface uses Spanish/English via translation keys; MVP ships Spanish and English if text review is included, at minimum Spanish with a prepared i18n architecture.
+- Light-first design with an equivalent dark theme, subtle borders, no decorative shadows, legible typography and density tuned for desktop. The interface is written in English first (the source language and the default, [ADR-0008](adr/ADR-0008-vocabulary.md)) and translated to Spanish through typed translation keys; the vocabulary is in [GLOSSARY.md](GLOSSARY.md).
 
-## 2. Main workspace
+## 2. Editor
 
 ```text
 ┌──────────────────────────────────────────────────────────────────────────────────────┐
@@ -71,13 +71,21 @@ Starting values subject to contrast measured per combination, not WCAG certifica
 
 ## 4. Visual builders
 
+Both builders are one dialog of three steps with a fixed size (736×512, smaller on small windows): one decision per view, and nothing moves while editing. Content scrolls inside the step; long text is truncated with its full value at hand. Messages (missing package, validation, undo, document changed) use one reserved footer line, one at a time, with their action. The step list is free navigation, not a gate. Cmd/Ctrl+Enter inserts from any step, or goes to what is missing. Escape closes submenus and then the dialog; closing with edits asks first; focus returns to the editor.
+
 ### Equation Builder
 
-Dialog approx. 720×520 adaptable to window. Header: Insert equation + file context. Categorized palette (Greek letters, relations, operators, fractions, roots, matrices), MathLive centered with optional virtual keyboard; selector Inline / Display / Numbered; copyable generated-code section and package warnings. Footer Cancel / Insert. In edit mode show original and preview; do not promise conversion of unsupported macros. Tab key cycles through controls without trapping the user in the mathfield; Escape closes submenus and then the dialog; restore focus. If there are pending changes in the builder, confirm closing if they would be lost.
+1. **Template**: blank or a common shape with empty boxes. Replacing a written formula can be undone.
+2. **Formula**: MathLive field over a strip of symbols of constant height (structures, Greek, relations, operators). A toggle swaps the field for its LaTeX; it is also the fallback when MathLive cannot load. Unsupported macros are reported, never converted.
+3. **Placement**: inline / display / numbered, each drawn with the formula. The proposal follows the cursor (inside a sentence or on its own line). Numbered accepts a label.
+
+Editing a selected expression opens on step 2. MathLive's own keyboard stays off.
 
 ### Table Builder
 
-Dialog 840×560 adaptable, dimensions toolbar, header, column alignment and style (plain / grid / booktabs). Editable grid with Tab and arrow navigation, add/remove rows/columns; cells show text/raw mode. Inspector: caption, label, optional `table` wrapper, package requirements. Generated-code preview in separate panel; do not simulate exact typographic equivalence with PDF. Deleting rows with data requires confirmation. Insert disabled with inline validations; cancel without editing the file.
+1. **Size**: 8×8 picker, exact numbers, or paste cells from a spreadsheet.
+2. **Content**: editable grid with arrow, Tab and Enter navigation. The header of each row and column holds its actions (align, insert, delete); + adds at the edges. A bar shows the full text of the active cell and marks it as raw LaTeX. Deleting text is immediate and can be undone.
+3. **Style**: lines (booktabs / grid / none), header row, floating table with caption and label, beside an approximate preview or the generated code. The PDF is the reference for the final look.
 
 ## 5. Shortcuts and accessibility
 
@@ -92,9 +100,13 @@ Dialog 840×560 adaptable, dimensions toolbar, header, column alignment and styl
 | Forward SyncTeX | Toolbar action and Ctrl/Cmd+Shift+Enter (validate collisions) |
 | Inverse SyncTeX | Alt+Click on PDF + keyboard action «Go to source from selected point» |
 | Undo / redo | Ctrl/Cmd+Z / Ctrl/Cmd+Shift+Z |
+| Delete line | Cmd+Backspace (only the selection, if any) / Shift+Cmd/Ctrl+K |
+| New line below / above | Alt+Enter / Shift+Alt+Enter |
+| Move / duplicate line | Alt+Up/Down / Shift+Alt+Down |
+| Bold / italic / inline math (toggle) | Ctrl/Cmd+Shift+B / I / M |
 | Location navigation | Alt+Left/Right (adapt if OS intercepts) |
 
-Shortcuts are not OS-global; a single keymap per context, without conflict with MathLive/CM6 or native shortcuts. All with equivalent menu item. Focus trap in dialogs, aria-live for build status without announcing every line, tree/tablist/grid semantics, labels on icon buttons, escape and focus restoration. The viewer will have a text layer and accessible page navigation; validate limitations of PDFs without structure. Testing with VoiceOver/NVDA and keyboard. Do not rely only on drag (resizers with arrows and controls). Support UI zoom and fonts; verify 900×600.
+The full list is in the ⋯ panel → Keyboard shortcuts. Shortcuts are not OS-global; a single keymap per context, without conflict with MathLive/CM6 or native shortcuts. All with equivalent menu item. Focus trap in dialogs, aria-live for build status without announcing every line, tree/tablist/grid semantics, labels on icon buttons, escape and focus restoration. The viewer will have a text layer and accessible page navigation; validate limitations of PDFs without structure. Testing with VoiceOver/NVDA and keyboard. Do not rely only on drag (resizers with arrows and controls). Support UI zoom and fonts; verify 900×600.
 
 ## 6. Error states and microcopy
 
@@ -111,7 +123,7 @@ Shortcuts are not OS-global; a single keymap per context, without conflict with 
 
 ## 7. Design deliverables and validation
 
-Before implementing complex screens, prepare wireframes of Welcome, Workspace, Build error, Recovery, Git, Equation and Table; component and state variants; optional navigable prototype. No Figma files are included in this specification. Criterion: traceable APP_FLOW flows, defined error states, verified contrasts, usable keyboard navigation and recovery. Validate with 5–8 users per PRD; iterate before publishing Docker images.
+Before implementing complex screens, prepare wireframes of Welcome, Editor, Build error, Recovery, Git, Equation and Table; component and state variants; optional navigable prototype. No Figma files are included in this specification. Criterion: traceable APP_FLOW flows, defined error states, verified contrasts, usable keyboard navigation and recovery. Validate with 5–8 users per PRD; iterate before publishing Docker images.
 
 ## 8. Web-version-specific interactions and agents
 

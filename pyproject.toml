@@ -14,6 +14,7 @@ members = [
   "apps/worker",
   "apps/cli",
   "apps/mcp",
+  "apps/research",
 ]
 
 [dependency-groups]
@@ -44,7 +45,9 @@ testpaths = [
   "apps/worker/tests",
   "apps/cli/tests",
   "apps/mcp/tests",
+  "apps/research/tests",
   "packages/python-client/tests",
+  "integrations/claude-code/tests",
 ]
 pythonpath = [
   "apps/api/tests",

@@ -13,6 +13,9 @@ import json
 from typing import Any
 
 from latexws_client import LatexwsClient
+from latexws_contracts import reading as reading_dto
+from latexws_contracts import reference_proposals as refprop_dto
+from latexws_contracts import research_sessions as sessions_dto
 from pydantic import BaseModel
 
 from .envelope import Envelope, fail, ok
@@ -160,6 +163,190 @@ def search_library(
     ]
     data = {"total": page.total, "items": items}
     return ok(data, untrusted=["items[]"], truncated=page.total > len(items))
+
+
+def get_reference(client: LatexwsClient, pid: str, citekey: str) -> Envelope:
+    """One library reference with its BibTeX fields, by citation key."""
+    page = client.list_references(query=citekey, limit=200)
+    wanted = citekey.casefold()
+    found = next((r for r in page.items if r.citekey.casefold() == wanted), None)
+    if found is None:
+        return fail("REFERENCE_NOT_FOUND", "no library reference has that citation key", status=404)
+    detail = client.get_reference(found.id)
+    data = dump(detail)
+    # Other projects of the user are none of this process's business.
+    projects = data.pop("projects", [])
+    data["usedInProject"] = any(p.get("id") == pid for p in projects)
+    return ok(data, untrusted=["*"])
+
+
+def list_collections(client: LatexwsClient, pid: str) -> Envelope:
+    """Flat and with the path of each one: an agent only needs to recognise and name them."""
+    found = {c.id: c for c in client.list_collections().items}
+
+    def path(collection_id: str) -> str:
+        names: list[str] = []
+        at: str | None = collection_id
+        while at is not None and at in found and len(names) <= len(found):
+            names.append(found[at].name)
+            at = found[at].parent_id
+        return " / ".join(reversed(names))
+
+    items = [
+        {"collectionId": c.id, "path": path(c.id), "referenceCount": c.reference_count}
+        for c in found.values()
+    ]
+    items.sort(key=lambda i: str(i["path"]).casefold())
+    return ok({"total": len(items), "items": items}, untrusted=["items[].path"])
+
+
+# -- research (ADR-0013) ---------------------------------------------------------------------
+
+_SESSION_TEXT = ["name", "objective", "inclusionCriteria", "exclusionCriteria", "notes"]
+
+
+def list_research_sessions(client: LatexwsClient, pid: str) -> Envelope:
+    data = dump(client.list_research_sessions(pid))
+    data["total"] = len(data["items"])
+    return ok(data, untrusted=[f"items[].{f}" for f in _SESSION_TEXT])
+
+
+def get_research_session(client: LatexwsClient, pid: str, session_id: str) -> Envelope:
+    data = dump(client.get_research_session(pid, session_id))
+    data["items"] = data.pop("queries")  # ``items`` is what an oversized result is cut on
+    return ok(data, untrusted=[*_SESSION_TEXT, "items[]"])
+
+
+def list_research_candidates(
+    client: LatexwsClient,
+    pid: str,
+    session_id: str | None,
+    status: refprop_dto.ReferenceProposalStatus | None,
+    offset: int,
+    limit: int,
+) -> Envelope:
+    """Compact on purpose: a search is resumed from it, so it has to list many."""
+    found = client.list_research_candidates(pid, session_id=session_id, status=status).items
+    page = found[offset : offset + limit]
+    end = offset + len(page)
+    items = [
+        {
+            "proposalId": p.id,
+            "citekey": p.citekey,
+            "title": p.title,
+            "year": p.year,
+            "doi": p.doi,
+            "status": p.status,
+            "decisionReason": p.decision_reason,
+            "sources": p.sources,
+            "sessionId": p.session_id,
+            "importId": p.import_id,
+        }
+        for p in page
+    ]
+    data = {
+        "total": len(found),
+        "items": items,
+        "nextOffset": end if end < len(found) else None,
+    }
+    return ok(data, untrusted=["items[]"])
+
+
+def get_import_proposal(client: LatexwsClient, pid: str, import_id: str) -> Envelope:
+    return ok(dump(client.get_reference_import(pid, import_id)), untrusted=["items[]"])
+
+
+def create_research_session(
+    client: LatexwsClient, pid: str, session: sessions_dto.ResearchSessionCreate
+) -> Envelope:
+    return ok(dump(client.create_research_session(pid, session)))
+
+
+def update_research_session(
+    client: LatexwsClient, pid: str, session_id: str, changes: sessions_dto.ResearchSessionUpdate
+) -> Envelope:
+    return ok(dump(client.update_research_session(pid, session_id, changes)))
+
+
+def record_search_query(
+    client: LatexwsClient, pid: str, session_id: str, query: sessions_dto.ResearchQueryCreate
+) -> Envelope:
+    return ok(dump(client.record_research_query(pid, session_id, query)))
+
+
+def propose_reference_import(
+    client: LatexwsClient, pid: str, batch: refprop_dto.ReferenceImportRequest
+) -> Envelope:
+    data = dump(client.propose_reference_import(pid, batch))
+    data["next"] = (
+        "The library was NOT modified. The user decides in Pliego: Library > Proposals. "
+        "Check get_import_proposal for the decisions; you cannot accept or reject."
+    )
+    return ok(data, untrusted=["items[]"])
+
+
+# -- findings (ADR-0018) ---------------------------------------------------------------------
+
+_FINDING_NEXT = (
+    "It waits for the user, who checks it against the source in Pliego (project > Research). "
+    "You cannot decide on it."
+)
+
+
+def list_research_findings(
+    client: LatexwsClient,
+    pid: str,
+    kind: reading_dto.FindingKind | None,
+    status: reading_dto.FindingStatus | None,
+    citekey: str | None,
+    query: str | None,
+    offset: int,
+    limit: int,
+) -> Envelope:
+    terms = (query or "").casefold().split()
+
+    def wanted(f: reading_dto.ResearchFinding) -> bool:
+        text = " ".join((f.statement, f.dimension, f.quote, *f.sections.values())).casefold()
+        return (
+            (kind is None or f.kind == kind)
+            and (status is None or f.status == status)
+            and (citekey is None or (f.citekey or "").casefold() == citekey.casefold())
+            and all(term in text for term in terms)
+        )
+
+    every = client.list_research_findings(pid).items
+    found = [f for f in every if wanted(f)]
+    page = found[offset : offset + limit]
+    end = offset + len(page)
+    data = {
+        "total": len(found),
+        "dimensions": sorted({f.dimension for f in every if f.dimension}),
+        "items": [dump(f) for f in page],
+        "nextOffset": end if end < len(found) else None,
+    }
+    return ok(data, untrusted=["items[]", "dimensions[]"])
+
+
+def _proposed(finding: reading_dto.ResearchFinding) -> Envelope:
+    return ok({**dump(finding), "next": _FINDING_NEXT}, untrusted=["statement", "quote"])
+
+
+def propose_paper_review(
+    client: LatexwsClient, pid: str, review: reading_dto.PaperReviewProposal
+) -> Envelope:
+    return _proposed(client.propose_paper_review(pid, review))
+
+
+def propose_evidence(
+    client: LatexwsClient, pid: str, evidence: reading_dto.EvidenceProposal
+) -> Envelope:
+    return _proposed(client.propose_evidence(pid, evidence))
+
+
+def propose_research_gap(
+    client: LatexwsClient, pid: str, gap: reading_dto.ResearchGapProposal
+) -> Envelope:
+    return _proposed(client.propose_research_gap(pid, gap))
 
 
 def get_build(client: LatexwsClient, pid: str, build_id: str) -> Envelope:

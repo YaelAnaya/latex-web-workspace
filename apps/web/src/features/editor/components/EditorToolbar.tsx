@@ -38,7 +38,6 @@ import { SHORTCUT_LABELS } from '@/features/editor-shell/shortcuts';
 import { cn } from '@/lib/utils';
 import { useEditorSessionInstance } from '../editor-context';
 import { editCommands } from '../lib/edit-commands';
-import { EditorBreadcrumb } from './EditorBreadcrumb';
 
 export interface EditorTools {
   /** A writable .tex document is active. */
@@ -47,15 +46,13 @@ export interface EditorTools {
   onTable: () => void;
   /** Opens the citations panel (project bibliography). */
   onCite: () => void;
-  /** Shows/hides the Outline side panel from the breadcrumb bar. */
+  /** Shows/hides the Outline side panel from the editor bar. */
   outline?: { open: boolean; toggle: () => void };
 }
 
 const STROKE = 1.5;
 const SLOT = 32;
 const GAP = 11;
-/** Width kept for the breadcrumb before formatting groups move into "⋯". */
-const BREADCRUMB_MIN = 200;
 const iconButton =
   'relative grid size-8 shrink-0 place-items-center text-foreground outline-none transition-transform duration-150 ease-out hover:bg-muted focus-visible:outline-2 focus-visible:outline-solid focus-visible:-outline-offset-2 focus-visible:outline-ring active:scale-[0.96] disabled:pointer-events-none disabled:opacity-40 data-[state=open]:bg-muted';
 
@@ -89,9 +86,8 @@ const GROUPS: Tool[][] = [
 ];
 
 /**
- * Editor bar (Estructura): Outline toggle and the cursor's breadcrumb on the left, tools on the
- * right. Undo/redo, Insert and Cite stay; formatting groups that do not fit next to the breadcrumb
- * go behind "⋯" (never wraps, never covers the PDF).
+ * Editor bar (Estructura): Outline toggle on the left, tools on the right. Undo/redo, Insert and
+ * Cite stay; formatting groups that do not fit go behind "⋯" (never wraps, never covers the PDF).
  */
 export function EditorToolbar({ tools }: { tools: EditorTools }) {
   const { t } = useTranslation();
@@ -111,10 +107,10 @@ export function EditorToolbar({ tools }: { tools: EditorTools }) {
     const view = session.getView();
     if (view) fn(view);
   };
-  const label = (id: string) => t(`workspace.editorToolbar.${id}` as 'workspace.editorToolbar.bold');
+  const label = (id: string) => t(`editor.formatBar.${id}` as 'editor.formatBar.bold');
 
   // Fixed: undo, redo, Insert (~96px), Cite; reserve the overflow button.
-  let budget = width - BREADCRUMB_MIN - (tools.outline ? SLOT : 0) - SLOT * 2 - 96 - SLOT - SLOT - GAP * 2 - 8;
+  let budget = width - (tools.outline ? SLOT : 0) - SLOT * 2 - 96 - SLOT - SLOT - GAP * 2 - 8;
   const visible: Tool[][] = [];
   const hidden: Tool[] = [];
   for (const group of GROUPS) {
@@ -150,15 +146,15 @@ export function EditorToolbar({ tools }: { tools: EditorTools }) {
           <TooltipContent>{label('outline')}</TooltipContent>
         </Tooltip>
       )}
-      <EditorBreadcrumb />
-      <div role="toolbar" aria-label={t('workspace.editorToolbar.label')} className="flex shrink-0 items-center gap-0.5">
+      <div className="min-w-0 flex-1" />
+      <div role="toolbar" aria-label={t('editor.formatBar.label')} className="flex shrink-0 items-center gap-0.5">
       {button({ id: 'undo', icon: Undo2Icon, run: editCommands.undo })}
       {button({ id: 'redo', icon: Redo2Icon, run: editCommands.redo })}
       {divider}
       <DropdownMenu>
         <DropdownMenuTrigger disabled={disabled} className={cn(iconButton, 'flex w-auto gap-1 px-2 text-[13px]')}>
           <SigmaIcon aria-hidden strokeWidth={STROKE} className="size-4" />
-          {t('workspace.toolbar.insert')}
+          {t('editor.toolbar.insert')}
           <ChevronDownIcon aria-hidden strokeWidth={STROKE} className="size-3.5 text-muted-foreground" />
         </DropdownMenuTrigger>
         <DropdownMenuContent
@@ -178,7 +174,7 @@ export function EditorToolbar({ tools }: { tools: EditorTools }) {
             }}
           >
             <SigmaIcon />
-            {t('workspace.toolbar.equation')}
+            {t('editor.toolbar.equation')}
             <DropdownMenuShortcut>{SHORTCUT_LABELS.insertEquation()}</DropdownMenuShortcut>
           </DropdownMenuItem>
           <DropdownMenuItem
@@ -188,7 +184,7 @@ export function EditorToolbar({ tools }: { tools: EditorTools }) {
             }}
           >
             <TableIcon />
-            {t('workspace.toolbar.table')}
+            {t('editor.toolbar.table')}
             <DropdownMenuShortcut>{SHORTCUT_LABELS.insertTable()}</DropdownMenuShortcut>
           </DropdownMenuItem>
           <DropdownMenuSeparator />
@@ -220,7 +216,7 @@ export function EditorToolbar({ tools }: { tools: EditorTools }) {
       ))}
       {hidden.length > 0 && (
         <DropdownMenu>
-          <DropdownMenuTrigger disabled={disabled} aria-label={t('workspace.editorToolbar.more', { count: hidden.length })} className={iconButton}>
+          <DropdownMenuTrigger disabled={disabled} aria-label={t('editor.formatBar.more', { count: hidden.length })} className={iconButton}>
             <EllipsisIcon aria-hidden strokeWidth={STROKE} className="size-4" />
           </DropdownMenuTrigger>
           <DropdownMenuContent align="end" className="w-56">

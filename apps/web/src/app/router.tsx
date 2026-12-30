@@ -8,12 +8,15 @@ import {
   redirect,
   type RouterHistory,
 } from '@tanstack/react-router';
+import { isConfigSection, type ConfigSectionId } from '@/features/config/lib/sections';
 import { projectQueryOptions } from '@/features/projects/api';
 import { AppShell } from '@/features/shell/AppShell';
 import { NotFound, RootErrorBoundary, RootLayout } from '@/routes/root';
 import { AppLayout } from '@/routes/app-layout';
 import { ProjectsPage } from '@/routes/projects';
 import { RoutePending } from '@/routes/pending';
+import { validateResearchSearch } from '@/features/research/lib/findings';
+import { validateLibrarySearch } from '@/features/library/lib/library-search';
 
 export interface RouterContext {
   queryClient: QueryClient;
@@ -54,16 +57,39 @@ export const projectsRoute = createRoute({
   component: ProjectsPage,
 });
 
-export const workspaceViewRoute = createRoute({
+export const spaceViewRoute = createRoute({
   getParentRoute: () => shellRoute,
-  path: '/workspaces/$workspaceId',
-  component: lazyRouteComponent(() => import('@/routes/workspace-view'), 'WorkspaceViewPage'),
+  path: '/spaces/$spaceId',
+  component: lazyRouteComponent(() => import('@/routes/space-view'), 'SpaceViewPage'),
 });
 
 export const libraryRoute = createRoute({
   getParentRoute: () => shellRoute,
   path: '/library',
+  validateSearch: validateLibrarySearch,
   component: lazyRouteComponent(() => import('@/routes/library'), 'LibraryPage'),
+});
+
+/** The PDF of a reference with its notes, full screen (ADR-0017). */
+export const readerRoute = createRoute({
+  getParentRoute: () => appRoute,
+  path: '/library/$referenceId/read',
+  component: lazyRouteComponent(() => import('@/routes/reader'), 'ReaderPage'),
+});
+
+export const researchRoute = createRoute({
+  getParentRoute: () => shellRoute,
+  path: '/research',
+  component: lazyRouteComponent(() => import('@/routes/research'), 'ResearchPage'),
+});
+
+export const projectResearchRoute = createRoute({
+  getParentRoute: () => shellRoute,
+  path: '/projects/$projectId/research',
+  validateSearch: validateResearchSearch,
+  loader: ({ context, params }) => context.queryClient.ensureQueryData(projectQueryOptions(params.projectId, context.api)),
+  pendingComponent: RoutePending,
+  component: lazyRouteComponent(() => import('@/routes/project-research'), 'ProjectResearchPage'),
 });
 
 export const archiveRoute = createRoute({
@@ -81,6 +107,8 @@ export const trashRoute = createRoute({
 export const configRoute = createRoute({
   getParentRoute: () => shellRoute,
   path: '/config',
+  /** `?s=` is the open section; anything unknown falls back to the first one. */
+  validateSearch: (search: Record<string, unknown>): { s?: ConfigSectionId } => (isConfigSection(search.s) ? { s: search.s } : {}),
   component: lazyRouteComponent(() => import('@/routes/config'), 'ConfigPage'),
 });
 
@@ -113,8 +141,9 @@ export const editorRoute = createRoute({
 export const routeTree = rootRoute.addChildren([
   indexRoute,
   appRoute.addChildren([
-    shellRoute.addChildren([projectsRoute, workspaceViewRoute, libraryRoute, archiveRoute, trashRoute, configRoute, projectSettingsRoute]),
+    shellRoute.addChildren([projectsRoute, spaceViewRoute, libraryRoute, researchRoute, archiveRoute, trashRoute, configRoute, projectSettingsRoute, projectResearchRoute]),
     editorRoute,
+    readerRoute,
     settingsRedirectRoute,
   ]),
 ]);

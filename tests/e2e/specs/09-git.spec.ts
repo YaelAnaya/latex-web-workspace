@@ -9,7 +9,7 @@ import { execFileSync } from 'node:child_process';
 import fs from 'node:fs';
 import path from 'node:path';
 import { api, fixtureProject } from '../support/api';
-import { editorText, expect, expectDirty, openFile, openWorkspace, placeCursor, saveActive, selectActivity, test } from '../support/fixtures';
+import { editorText, expect, expectDirty, openFile, openEditor, placeCursor, saveActive, selectActivity, test } from '../support/fixtures';
 
 function git(dir: string, ...args: string[]): string {
   return execFileSync('git', args, { cwd: dir, encoding: 'utf8', env: { ...process.env, GIT_CONFIG_GLOBAL: '/dev/null', GIT_CONFIG_SYSTEM: '/dev/null' } }).trimEnd();
@@ -26,7 +26,7 @@ test.describe('git', () => {
   test('init, initial commit, selective stage + diff + commit, history; unstaged bytes preserved', async ({ page }) => {
     const { project, dir } = await fixtureProject('thesis', { trusted: true });
     await clearGitIdentity();
-    await openWorkspace(page, project.id);
+    await openEditor(page, project.id);
     await selectActivity(page, 'Source control');
 
     // Not a repository: explicit init (never automatic).
@@ -119,7 +119,7 @@ test.describe('git', () => {
   test('unsaved editor buffers are flagged in the changed-files list', async ({ page }) => {
     const { project, dir } = await fixtureProject('thesis', { trusted: true });
     await clearGitIdentity();
-    await openWorkspace(page, project.id);
+    await openEditor(page, project.id);
     await selectActivity(page, 'Source control');
     await page.getByRole('button', { name: 'Initialize repository' }).click();
     await page.getByRole('button', { name: 'Stage all in Untracked files' }).click();
@@ -155,7 +155,7 @@ test.describe('git', () => {
 
   test('untrusted projects get no Git access', async ({ page }) => {
     const { project, dir } = await fixtureProject('thesis', { trusted: false });
-    await openWorkspace(page, project.id);
+    await openEditor(page, project.id);
     await selectActivity(page, 'Source control');
     await expect(page.getByText('Git is only available in trusted projects')).toBeVisible();
     await expect(page.getByRole('button', { name: 'Initialize repository' })).toHaveCount(0);

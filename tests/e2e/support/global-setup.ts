@@ -68,7 +68,7 @@ export default async function globalSetup(_config: FullConfig): Promise<() => Pr
 
     // Visible to every test worker (Playwright forwards globalSetup's process.env).
     process.env.E2E_ROOT = dirs.root;
-    process.env.E2E_WORKSPACE = dirs.workspace;
+    process.env.E2E_WORKSPACE = dirs.projectsRoot;
     process.env.E2E_LOGS = dirs.logs;
     console.log(`[e2e] stack up: api ${API_ORIGIN}, web ${WEB_ORIGIN} (${mode}), data ${dirs.root}`);
   } catch (error) {

@@ -12,7 +12,7 @@ from cli_support import Cli, LiveApi, copy_fixture
 def test_project_lifecycle_json(live_cli: Cli, live_api: LiveApi) -> None:
     created = live_cli.json("project", "create", "--name", "My Paper", "--path", "paper")
     assert created["displayName"] == "My Paper" and created["trusted"] is False
-    assert (live_api.workspace / "paper" / "main.tex").is_file()  # template was applied
+    assert (live_api.projects_root / "paper" / "main.tex").is_file()  # template was applied
     listed = live_cli.json("project", "list")
     assert [p["id"] for p in listed["items"]] == [created["id"]]
     info = live_cli.json("project", "info", "--project", created["id"])
@@ -32,8 +32,8 @@ def test_register_existing_directory(live_cli: Cli, live_api: LiveApi) -> None:
 def test_project_reference_by_uuid_name_alias_and_ambiguity(
     live_cli: Cli, live_api: LiveApi
 ) -> None:
-    (live_api.workspace / "a").mkdir()
-    (live_api.workspace / "b").mkdir()
+    (live_api.projects_root / "a").mkdir()
+    (live_api.projects_root / "b").mkdir()
     a = live_cli.json("project", "create", "--name", "Alpha", "--path", "a/paper")
 
     b = live_cli.json("project", "create", "--name", "Beta", "--path", "b/paper")
@@ -91,7 +91,7 @@ def test_file_list_read_write_cycle(
     assert raw.stdout == doc["text"] and doc["diskHash"] in raw.stderr  # raw text, hash on stderr
 
     new_text = doc["text"].replace("\\end{document}", "Hello wörld.\n\\end{document}")
-    src = live_api.workspace.parent / "new_main.tex"
+    src = live_api.projects_root.parent / "new_main.tex"
     src.write_text(new_text, encoding="utf-8")
     wrote = live_cli.json(
         "file",
@@ -106,14 +106,14 @@ def test_file_list_read_write_cycle(
         doc["diskHash"],
     )
     assert wrote["created"] is False and wrote["diskHash"] != doc["diskHash"]
-    assert "Hello wörld." in (live_api.workspace / "paper" / "main.tex").read_text("utf-8")
+    assert "Hello wörld." in (live_api.projects_root / "paper" / "main.tex").read_text("utf-8")
 
 
 def test_write_compare_and_swap_conflict_is_exit_5_and_applies_nothing(
     live_cli: Cli, project: dict[str, Any], live_api: LiveApi, tmp_path: Path
 ) -> None:
     base = read_json(live_cli, "main.tex")["diskHash"]
-    on_disk = live_api.workspace / "paper" / "main.tex"
+    on_disk = live_api.projects_root / "paper" / "main.tex"
     on_disk.write_text("changed behind your back\n", encoding="utf-8")
     src = tmp_path / "mine.tex"
     src.write_text("my version\n", encoding="utf-8")
@@ -204,7 +204,7 @@ def test_create_from_stdin_and_create_conflict(
         "file", "write", "-p", "paper", "--path", "notes.tex", "--create", input="\\section{A}\n"
     )
     assert out["created"] is True
-    assert (live_api.workspace / "paper" / "notes.tex").read_text() == "\\section{A}\n"
+    assert (live_api.projects_root / "paper" / "notes.tex").read_text() == "\\section{A}\n"
     again = live_cli.run(
         "file", "write", "-p", "paper", "--path", "notes.tex", "--create", "--from", "-", input="x"
     )
@@ -217,7 +217,7 @@ def test_crlf_input_is_preserved_as_crlf(
     src = tmp_path / "w.tex"
     src.write_bytes(b"line1\r\nline2\r\n")
     live_cli.json("file", "write", "-p", "paper", "--path", "w.tex", "--create", "--from", str(src))
-    assert (live_api.workspace / "paper" / "w.tex").read_bytes() == b"line1\r\nline2\r\n"
+    assert (live_api.projects_root / "paper" / "w.tex").read_bytes() == b"line1\r\nline2\r\n"
     doc = read_json(live_cli, "w.tex")
     assert doc["eol"] == "CRLF" and doc["text"] == "line1\nline2\n"
 
@@ -230,7 +230,7 @@ def test_unicode_paths_and_content(
     path = "capítulos/日本語/ünï cödé 🙂.tex"
     text = "Grüße — 数学 ∑ ✓\n"
     live_cli.json("file", "write", "-p", "paper", "--path", path, "--create", input=text)
-    assert (live_api.workspace / "paper" / path).read_text("utf-8") == text
+    assert (live_api.projects_root / "paper" / path).read_text("utf-8") == text
     assert read_json(live_cli, path)["text"] == text
     assert live_cli.run("file", "read", "-p", "paper", "--path", path).stdout == text
     listing = live_cli.json("file", "list", "-p", "paper", "--path", "capítulos/日本語")
@@ -251,13 +251,15 @@ def test_mkdir_rename_directory_and_delete_flow(
     live_cli.json("file", "mkdir", "-p", "paper", "--path", "chapters")
     live_cli.json("file", "write", "-p", "paper", "--path", "chapters/a.tex", "--create", input="a")
     moved = live_cli.json("file", "rename", "-p", "paper", "--from", "chapters", "--to", "parts")
-    assert moved["kind"] == "dir" and (live_api.workspace / "paper" / "parts" / "a.tex").exists()
+    assert (
+        moved["kind"] == "dir" and (live_api.projects_root / "paper" / "parts" / "a.tex").exists()
+    )
     clash = live_cli.run("file", "rename", "-p", "paper", "--from", "parts", "--to", "main.tex")
     assert clash.exit_code == 5
     nope = live_cli.run("file", "rename", "-p", "paper", "--from", "ghost.tex", "--to", "x.tex")
     assert nope.exit_code == 4
 
-    target = live_api.workspace / "paper" / "parts" / "a.tex"
+    target = live_api.projects_root / "paper" / "parts" / "a.tex"
     refused = live_cli.run("file", "delete", "-p", "paper", "--path", "parts/a.tex", input="n\n")
     assert refused.exit_code == 1 and target.exists()
     unattended = live_cli.run("file", "delete", "-p", "paper", "--path", "parts/a.tex")
@@ -275,7 +277,9 @@ def test_mkdir_rename_directory_and_delete_flow(
     )
     assert stale.exit_code == 5 and target.exists()
     done = live_cli.json("file", "delete", "-p", "paper", "--path", "parts", "--yes")
-    assert done == {"deleted": "parts"} and not (live_api.workspace / "paper" / "parts").exists()
+    assert (
+        done == {"deleted": "parts"} and not (live_api.projects_root / "paper" / "parts").exists()
+    )
 
 
 def test_upload_asset_and_traversal_is_rejected(
@@ -294,12 +298,14 @@ def test_upload_asset_and_traversal_is_rejected(
         "file", "upload", "-p", "paper", "--path", "figs/big.png", "--from", str(big)
     )
     assert uploaded["size"] == big.stat().st_size
-    assert (live_api.workspace / "paper" / "figs" / "big.png").stat().st_size == big.stat().st_size
+    assert (
+        live_api.projects_root / "paper" / "figs" / "big.png"
+    ).stat().st_size == big.stat().st_size
     evil = live_cli.run("file", "read", "-p", "paper", "--path", "../../etc/passwd")
     assert evil.exit_code == 2
     evil_write = live_cli.run(
         "file", "write", "-p", "paper", "--path", "../x.tex", "--create", input="x"
     )
-    assert evil_write.exit_code == 2 and not (live_api.workspace / "x.tex").exists()
+    assert evil_write.exit_code == 2 and not (live_api.projects_root / "x.tex").exists()
     missing = live_cli.run("file", "read", "-p", "paper", "--path", "nope.tex")
     assert missing.exit_code == 4

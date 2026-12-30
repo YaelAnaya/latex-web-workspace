@@ -76,8 +76,8 @@ def test_event_socket_without_origin_is_rejected_before_accept(client, project) 
 
 
 @pytest.fixture
-def thesis(client: TestClient, workspace: Path) -> dict:
-    shutil.copytree(THESIS, workspace / "thesis")
+def thesis(client: TestClient, projects_root: Path) -> dict:
+    shutil.copytree(THESIS, projects_root / "thesis")
     r = client.post("/api/v1/projects", json={"rootRelativePath": "thesis"}, headers=CLI)
     project = r.json()
     r = client.put(f"/api/v1/projects/{project['id']}/trust", json={"trusted": True}, headers=CLI)

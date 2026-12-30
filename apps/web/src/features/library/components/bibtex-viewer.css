@@ -1,0 +1,17 @@
+.bib-command { color: var(--code-command); }
+.bib-keyword { color: var(--code-keyword); }
+.bib-comment { color: var(--code-comment); font-style: italic; }
+.bib-number { color: var(--code-math); }
+.bib-string { color: var(--code-string); }
+.bib-key { color: var(--code-citation); font-weight: 500; }
+.bib-punct { color: var(--code-delimiter); }
+
+/* 12px on a 20px line, so the code shares the grid of the rows above it. */
+.bib-code { font: 12px/20px var(--font-mono); tab-size: 2; font-variant-ligatures: none; }
+/* A wrapped line hangs under its own value, never under the line's indent. */
+.bib-line { white-space: pre-wrap; overflow-wrap: anywhere; padding-left: calc(var(--hang) * 1ch); text-indent: calc(var(--hang) * -1ch); }
+.bib-nowrap .bib-line { white-space: pre; }
+.bib-code .cm-editor { height: auto; font-size: 12px; background: transparent; }
+.bib-code .cm-scroller { line-height: 20px; }
+.bib-code .cm-content { padding-block: 0; }
+.bib-code .cm-gutters { background: transparent; border: 0; }

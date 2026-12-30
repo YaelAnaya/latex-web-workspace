@@ -43,17 +43,17 @@ export function projectsQueryOptions(client: ApiClient = api) {
 
 export const useProjects = () => useQuery(projectsQueryOptions());
 
-/** Root views: one lifecycle status, optionally one workspace; most recently opened first. */
-export function filteredProjectsQueryOptions(status: ProjectStatus, workspaceId: string | null = null) {
+/** Root views: one lifecycle status, optionally one space; most recently opened first. */
+export function filteredProjectsQueryOptions(status: ProjectStatus, spaceId: string | null = null) {
   return queryOptions({
-    queryKey: queryKeys.projects.filtered(status, workspaceId),
+    queryKey: queryKeys.projects.filtered(status, spaceId),
     queryFn: async ({ signal }) => {
       const items: Project[] = [];
       let cursor: string | null | undefined;
       do {
-        const query: { limit: number; status: ProjectStatus; cursor?: string; workspace?: string } = { limit: 200, status };
+        const query: { limit: number; status: ProjectStatus; cursor?: string; space?: string } = { limit: 200, status };
         if (cursor) query.cursor = cursor;
-        if (workspaceId) query.workspace = workspaceId;
+        if (spaceId) query.space = spaceId;
         const { data } = await api.typed.GET('/api/v1/projects', { params: { query }, signal });
         items.push(...data!.items);
         cursor = data!.nextCursor;
@@ -63,8 +63,8 @@ export function filteredProjectsQueryOptions(status: ProjectStatus, workspaceId:
   });
 }
 
-export const useFilteredProjects = (status: ProjectStatus, workspaceId: string | null = null) =>
-  useQuery(filteredProjectsQueryOptions(status, workspaceId));
+export const useFilteredProjects = (status: ProjectStatus, spaceId: string | null = null) =>
+  useQuery(filteredProjectsQueryOptions(status, spaceId));
 
 /** Archive/trash several projects in one all-or-nothing request (audited per project server-side). */
 export function useProjectLifecycle() {
@@ -76,7 +76,7 @@ export function useProjectLifecycle() {
     },
     onSettled: () => {
       void queryClient.invalidateQueries({ queryKey: queryKeys.projects.all() });
-      void queryClient.invalidateQueries({ queryKey: queryKeys.workspaces.all() });
+      void queryClient.invalidateQueries({ queryKey: queryKeys.spaces.all() });
     },
   });
 }
@@ -90,7 +90,7 @@ export function useUnregisterProjects() {
     },
     onSettled: () => {
       void queryClient.invalidateQueries({ queryKey: queryKeys.projects.all() });
-      void queryClient.invalidateQueries({ queryKey: queryKeys.workspaces.all() });
+      void queryClient.invalidateQueries({ queryKey: queryKeys.spaces.all() });
       void queryClient.invalidateQueries({ queryKey: queryKeys.directoriesAll() });
     },
   });

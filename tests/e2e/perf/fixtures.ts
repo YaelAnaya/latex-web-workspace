@@ -1,7 +1,7 @@
 /**
  * Generated perf fixtures (nothing binary is committed). All generators are deterministic
  * (seeded PRNG) and write into a directory the caller owns, normally a unique folder of the
- * isolated workspace.
+ * isolated projects root.
  *
  *  - longTex:      a single compilable `main.tex` of exactly N lines (default 5,000)      — NFR-01
  *  - manyFiles:    a nested 1,000-file project (chapters, figures, data)                 — NFR-02

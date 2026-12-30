@@ -1,6 +1,6 @@
 import { useQuery } from '@tanstack/react-query';
 import { Link } from '@tanstack/react-router';
-import { ChevronDownIcon, ChevronRightIcon, FolderIcon } from 'lucide-react';
+import { ChevronDownIcon, ChevronRightIcon, FolderIcon, TelescopeIcon } from 'lucide-react';
 import { useTranslation } from 'react-i18next';
 import { PliegoMark } from '@/components/app/brand/PliegoMark';
 import { Tooltip, TooltipContent, TooltipTrigger } from '@/components/ui/tooltip';
@@ -54,13 +54,13 @@ export function EditorTopBar({ project, compact, sidebarOpen, onToggleSidebar, c
         <TooltipTrigger asChild>
           <Link
             to="/projects"
-            aria-label={t('workspace.toolbar.backToProjects')}
+            aria-label={t('editor.toolbar.backToProjects')}
             className="grid size-8 shrink-0 place-items-center text-foreground outline-offset-2 transition-transform duration-150 ease-out hover:bg-muted active:scale-[0.96]"
           >
             <PliegoMark className="size-7" />
           </Link>
         </TooltipTrigger>
-        <TooltipContent side="bottom">{t('workspace.toolbar.backToProjects')}</TooltipContent>
+        <TooltipContent side="bottom">{t('editor.toolbar.backToProjects')}</TooltipContent>
       </Tooltip>
 
       <nav aria-label={t('shell.breadcrumb')} className="flex min-w-0 items-center gap-1 text-[13px]">
@@ -76,6 +76,13 @@ export function EditorTopBar({ project, compact, sidebarOpen, onToggleSidebar, c
             </Button>
           </DropdownMenuTrigger>
           <DropdownMenuContent align="start" className="w-64">
+            <DropdownMenuItem asChild>
+              <Link to="/projects/$projectId/research" params={{ projectId: project.id }}>
+                <TelescopeIcon />
+                {t('research.title')}
+              </Link>
+            </DropdownMenuItem>
+            <DropdownMenuSeparator />
             <DropdownMenuLabel>{t('projects.switcher.label')}</DropdownMenuLabel>
             <DropdownMenuGroup>
               {(projects.data ?? []).slice(0, 8).map((p) => (
@@ -108,10 +115,10 @@ export function EditorTopBar({ project, compact, sidebarOpen, onToggleSidebar, c
       {compiler}
 
       {compact && pdfVisible && (
-        <div role="group" aria-label={t('workspace.toolbar.compactView')} className="flex border border-border p-0.5">
+        <div role="group" aria-label={t('editor.toolbar.compactView')} className="flex border border-border p-0.5">
           {[COMPACT_VIEWS.EDITOR, COMPACT_VIEWS.PDF].map((view) => (
             <Button key={view} size="xs" variant={compactView === view ? 'secondary' : 'ghost'} aria-pressed={compactView === view} onClick={() => setCompactView(view)}>
-              {view === COMPACT_VIEWS.EDITOR ? t('workspace.toolbar.showEditor') : t('workspace.toolbar.showPdf')}
+              {view === COMPACT_VIEWS.EDITOR ? t('editor.toolbar.showEditor') : t('editor.toolbar.showPdf')}
             </Button>
           ))}
         </div>

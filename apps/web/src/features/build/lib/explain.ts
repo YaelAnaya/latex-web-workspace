@@ -19,6 +19,10 @@ export const EXPLAIN_CODES = [
   'runawayArgument',
   'multiplyDefinedLabel',
   'missingTool',
+  'unusedLabel',
+  'unusedEntry',
+  // Context-only (assigned by the editor from where the problem sits, never by message alone):
+  'bibSyntax',
 ] as const;
 export type ExplainCode = (typeof EXPLAIN_CODES)[number];
 
@@ -36,15 +40,20 @@ const RULES: { code: ExplainCode; test: RegExp; params?: (m: RegExpExecArray, ra
   { code: 'undefinedCitation', test: new RegExp(`Citation ${QUOTED}.*undefined`, 'i'), params: (m) => ({ key: m[1]! }) },
   { code: 'undefinedReferences', test: /There were undefined (references|citations)/i },
   { code: 'undefinedReference', test: new RegExp(`Reference ${QUOTED}.*undefined`, 'i'), params: (m) => ({ key: m[1]! }) },
+  // TexLab names no key: the editor fills it from the diagnostic's range.
+  { code: 'undefinedReference', test: /^Undefined reference$/i, params: () => ({ key: '' }) },
   { code: 'overfull', test: /^Overfull \\[hv]box \(([\d.]+)pt too (wide|high)\)/i, params: (m) => ({ amount: m[1]! }) },
   { code: 'underfull', test: /^Underfull \\[hv]box/i },
   { code: 'fileNotFound', test: new RegExp(`File ${QUOTED} not found`, 'i'), params: (m) => ({ file: m[1]! }) },
   { code: 'undefinedEnvironment', test: /Environment (\S+) undefined/i, params: (m) => ({ name: m[1]! }) },
   { code: 'mismatchedEnvironment', test: /\\begin\{([^}]+)\}.*ended by \\end\{([^}]+)\}/i, params: (m) => ({ begin: m[1]!, end: m[2]! }) },
   { code: 'missingBeginDocument', test: /Missing \\begin\{document\}/i },
-  { code: 'extraBrace', test: /^Too many \}'s|^Extra \}/i },
-  { code: 'runawayArgument', test: /^Runaway argument|File ended while scanning/i },
+  { code: 'extraBrace', test: /^Too many \}'s|^Extra \}|^Unexpected "\}"/i },
+  { code: 'runawayArgument', test: /^Runaway argument|File ended while scanning|^Expecting a curly bracket: "\}"/i },
   { code: 'multiplyDefinedLabel', test: new RegExp(`Label ${QUOTED} multiply defined`, 'i'), params: (m) => ({ key: m[1]! }) },
+  { code: 'multiplyDefinedLabel', test: /^Duplicate label$/i, params: () => ({ key: '' }) },
+  { code: 'unusedLabel', test: /^Unused label$/i, params: () => ({ key: '' }) },
+  { code: 'unusedEntry', test: /^Unused entry$/i, params: () => ({ key: '' }) },
   { code: 'missingTool', test: /(\S+): (command )?not found/i, params: (m) => ({ tool: m[1]! }) },
 ];
 

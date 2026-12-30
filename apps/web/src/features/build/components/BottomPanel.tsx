@@ -42,13 +42,13 @@ export function BottomPanel({ projectId, build, dirtyPaths, notify, references }
       // assistive tech ignored the name. (Also sidesteps a Firefox-on-Linux content-process crash in
       // axe's aria-prohibited-attr check, which walks the subtree text of such elements.)
       role="region"
-      aria-label={t('workspace.panel.label')}
+      aria-label={t('editor.panel.label')}
       className="flex h-full min-h-0 flex-col gap-0 bg-background"
     >
       <div className="flex h-10 shrink-0 items-center border-b border-border px-1">
         <TabsList variant="line" className="h-10">
           <TabsTrigger value={PANEL_TABS.PROBLEMS} className="text-[12px]">
-            {t('workspace.panel.problems')}
+            {t('editor.panel.problems')}
             <Badge
               variant={counts.error > 0 ? 'destructive' : 'secondary'}
               className={cn('h-4 min-w-4 px-1 text-[11px] tabular-nums')}
@@ -58,14 +58,14 @@ export function BottomPanel({ projectId, build, dirtyPaths, notify, references }
             </Badge>
           </TabsTrigger>
           <TabsTrigger value={PANEL_TABS.BUILD_LOG} className="text-[12px]">
-            {t('workspace.panel.buildLog')}
+            {t('editor.panel.buildLog')}
           </TabsTrigger>
           <TabsTrigger value={PANEL_TABS.REFERENCES} className="text-[12px]">
-            {t('workspace.panel.references')}
+            {t('editor.panel.references')}
           </TabsTrigger>
         </TabsList>
         <div className="ml-auto flex items-center">
-          <IconButton label={t('workspace.panel.close')} size="icon-xs" shortcut={SHORTCUT_LABELS.togglePanel()} onClick={togglePanel}>
+          <IconButton label={t('editor.panel.close')} size="icon-xs" shortcut={SHORTCUT_LABELS.togglePanel()} onClick={togglePanel}>
             <XIcon />
           </IconButton>
         </div>
@@ -80,7 +80,7 @@ export function BottomPanel({ projectId, build, dirtyPaths, notify, references }
         {references ?? (
           <p className="flex items-center gap-2 px-3 py-2 text-[13px] text-muted-foreground">
             <LinkIcon aria-hidden className="size-4" />
-            {t('workspace.panel.noReferences')}
+            {t('editor.panel.noReferences')}
           </p>
         )}
       </TabsContent>

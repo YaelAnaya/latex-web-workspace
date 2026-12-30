@@ -5,7 +5,6 @@ import {
   ENTRY_TYPE,
   emptyDraft,
   hasErrors,
-  planEntryInsertion,
   serializeEntry,
   validateDraft,
   type EntryDraft,
@@ -93,17 +92,5 @@ describe('serializeEntry', () => {
     expect(entries[0]?.key).toBe('newkey');
     expect(entries[0]?.range).toEqual({ start: 0, end: text.length });
     expect(entries[0]?.fields.map((f) => f.name)).toEqual(['author', 'title', 'journal', 'year']);
-  });
-});
-
-describe('planEntryInsertion', () => {
-  it('appends with one blank line and leaves existing text alone', () => {
-    const entry = '@misc{k,\n}';
-    expect(planEntryInsertion({ length: 0, tail: '' }, entry)).toMatchObject({ from: 0, insert: `${entry}\n`, entryStart: 0, entryEnd: entry.length });
-    expect(planEntryInsertion({ length: 10, tail: 'x}' }, entry).insert).toBe(`\n\n${entry}\n`);
-    expect(planEntryInsertion({ length: 10, tail: '}\n' }, entry).insert).toBe(`\n${entry}\n`);
-    expect(planEntryInsertion({ length: 10, tail: '\n\n' }, entry).insert).toBe(`${entry}\n`);
-    const plan = planEntryInsertion({ length: 10, tail: '}\n' }, entry);
-    expect(plan).toMatchObject({ from: 10, entryStart: 11, entryEnd: 11 + entry.length });
   });
 });

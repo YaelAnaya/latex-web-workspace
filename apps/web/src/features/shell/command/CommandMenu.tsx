@@ -8,8 +8,8 @@ import { useFilteredProjects } from '@/features/projects/api';
 import { useLatestArtifact } from '@/features/viewer/api';
 import { PdfFirstPage } from '@/features/viewer/components/PdfFirstPage';
 import { useFirstPage } from '@/features/viewer/use-first-page';
-import { useWorkspaces } from '@/features/workspaces/api';
-import type { Project, Workspace } from '@/lib/api-contract';
+import { useSpaces } from '@/features/spaces/api';
+import type { Project, Space } from '@/lib/api-contract';
 import { formatRelativeTime } from '@/lib/format';
 import { cn } from '@/lib/utils';
 import { useCommandStore } from '@/stores/command-store';
@@ -25,7 +25,7 @@ interface Item {
   icon: LucideIcon;
   run: () => void;
   project?: Project;
-  workspace?: Workspace;
+  space?: Space;
   keys?: string[];
   description?: string;
   /** Primary action (filled). */
@@ -107,12 +107,12 @@ function StatusLabel({ projectId }: { projectId: string }) {
   );
 }
 
-function workspaceNames(project: Project, workspaces: Workspace[], fallback: string) {
-  const names = workspaces.filter((w) => w.id === project.workspaceId).map((w) => w.name);
+function spaceNames(project: Project, spaces: Space[], fallback: string) {
+  const names = spaces.filter((w) => w.id === project.spaceId).map((w) => w.name);
   return names.length ? names.join(', ') : fallback;
 }
 
-function ProjectRow({ project, workspaces, selected }: { project: Project; workspaces: Workspace[]; selected: boolean }) {
+function ProjectRow({ project, spaces, selected }: { project: Project; spaces: Space[]; selected: boolean }) {
   const { t, i18n } = useTranslation();
   const status = useProjectStatus(project.id);
   const page = useFirstPage(project.id, status.artifact?.id);
@@ -122,7 +122,7 @@ function ProjectRow({ project, workspaces, selected }: { project: Project; works
       <div className="min-w-0 flex-1">
         <p className="truncate text-[13px] font-medium">{project.displayName}</p>
         <p className="truncate text-[12px] text-muted-foreground">
-          {workspaceNames(project, workspaces, t('command.noWorkspace'))}
+          {spaceNames(project, spaces, t('command.noSpace'))}
           {project.settings.rootTex && (
             <>
               {' · '}
@@ -149,7 +149,7 @@ function ProjectDetail({ project }: { project: Project }) {
       <PdfFirstPage page={page} alt={project.displayName} className="h-auto w-12 shrink-0" />
       <dl className="grid min-w-0 flex-1 grid-cols-[max-content_minmax(0,1fr)] content-start gap-x-2.5 gap-y-1 text-[12px] whitespace-nowrap [&_dd]:truncate">
         <dt className="text-muted-foreground">{t('command.engine')}</dt>
-        <dd className="truncate">{t(`workspace.status.engine.${project.settings.engine}`)}</dd>
+        <dd className="truncate">{t(`editor.status.engine.${project.settings.engine}`)}</dd>
         <dt className="text-muted-foreground">{t('command.pages')}</dt>
         <dd className="tabular-nums">{page?.pages ?? '—'}</dd>
         <dt className="text-muted-foreground">{t('command.status')}</dt>
@@ -174,7 +174,7 @@ function Body({ onClose }: { onClose: () => void }) {
   const navigate = useNavigate();
   const runCommand = useRunCommand();
   const projects = useFilteredProjects('active').data;
-  const workspaces = useWorkspaces().data;
+  const spaces = useSpaces().data;
   const [query, setQuery] = useState('');
   const [pos, setPos] = useState<Pos>({ sec: 0, idx: 0 });
   const listId = useId();
@@ -184,7 +184,7 @@ function Body({ onClose }: { onClose: () => void }) {
   const inEditor = useRouterState({ select: (s) => /^\/projects\/[^/]+$/.test(s.location.pathname) });
 
   const sections = useMemo<Section[]>(() => {
-    const ws = workspaces ?? [];
+    const ws = spaces ?? [];
     const projectItem = (p: Project): Item => ({ id: `p:${p.id}`, label: p.displayName, icon: FolderClosedIcon, project: p, run: () => void navigate({ to: '/projects/$projectId', params: { projectId: p.id } }) });
     const actions: Item[] = ACTION_COMMANDS.map((a, i) => ({ id: `a:${a.id}`, label: t(`command.${a.id}`), icon: a.icon, keys: a.keys, description: t(`command.${a.id}Description`), primary: i === 0, run: () => runCommand(a.id) }));
     if (!searching) {
@@ -199,21 +199,21 @@ function Body({ onClose }: { onClose: () => void }) {
     const layouts: Item[] = inEditor
       ? PRESET_ORDER.map((id, i) => ({
           id: `l:${id}`,
-          label: t('command.layoutPreset', { name: t(`workspace.layout.presets.${id}`) }),
+          label: t('command.layoutPreset', { name: t(`editor.layout.presets.${id}`) }),
           icon: PRESET_ICONS[id],
           keys: ['⌃', String(i + 1)],
           run: () => useLayoutStore.getState().applyPreset(id),
         }))
       : [];
-    const wsItems: Item[] = ws.map((w) => ({ id: `w:${w.id}`, label: w.name, icon: FolderClosedIcon, workspace: w, run: () => void navigate({ to: '/workspaces/$workspaceId', params: { workspaceId: w.id } }) }));
+    const wsItems: Item[] = ws.map((w) => ({ id: `w:${w.id}`, label: w.name, icon: FolderClosedIcon, space: w, run: () => void navigate({ to: '/spaces/$spaceId', params: { spaceId: w.id } }) }));
     return [
       { id: 'projects', title: t('command.projects'), col: 0 as const, items: (projects ?? []).filter((p) => hit(`${p.displayName} ${p.rootRelativePath} ${p.settings.rootTex ?? ''}`)).map(projectItem) },
-      { id: 'workspaces', title: t('command.workspaces'), col: 0 as const, items: wsItems.filter((i) => hit(i.label)) },
+      { id: 'spaces', title: t('command.spaces'), col: 0 as const, items: wsItems.filter((i) => hit(i.label)) },
       { id: 'views', title: t('command.goTo'), col: 0 as const, items: views.filter((i) => hit(i.label)) },
-      { id: 'layout', title: t('workspace.layout.title'), col: 0 as const, items: layouts.filter((i) => hit(i.label)) },
+      { id: 'layout', title: t('editor.layout.title'), col: 0 as const, items: layouts.filter((i) => hit(i.label)) },
       { id: 'actions', title: t('command.actions'), col: 0 as const, items: actions.filter((i) => hit(i.label)).map((i) => ({ ...i, primary: false })) },
     ].filter((s) => s.items.length);
-  }, [projects, workspaces, searching, query, t, navigate, runCommand, inEditor]);
+  }, [projects, spaces, searching, query, t, navigate, runCommand, inEditor]);
 
   const flat = sections.flatMap((s) => s.items);
   const active = sections[pos.sec]?.items[pos.idx] ?? flat[0] ?? null;
@@ -237,7 +237,7 @@ function Body({ onClose }: { onClose: () => void }) {
     setPos((p) => move(sections, p, e.key));
   };
 
-  const ws = workspaces ?? [];
+  const ws = spaces ?? [];
   const option = (item: Item, si: number, i: number, children: ReactNode) => {
     const selected = active?.id === item.id;
     return (
@@ -250,7 +250,7 @@ function Body({ onClose }: { onClose: () => void }) {
     <div className={cn('flex h-9 items-center gap-2.5 px-2 text-[13px]', selected && 'bg-muted')}>
       <item.icon aria-hidden strokeWidth={1.5} className="size-4 shrink-0 text-muted-foreground" />
       <span className="min-w-0 flex-1 truncate">{item.label}</span>
-      {item.workspace && <span className="text-[12px] text-muted-foreground tabular-nums">{t('command.projectCount', { count: item.workspace.projectCount })}</span>}
+      {item.space && <span className="text-[12px] text-muted-foreground tabular-nums">{t('command.projectCount', { count: item.space.projectCount })}</span>}
       {item.keys && selected && <Keys keys={item.keys} />}
     </div>
   );
@@ -276,7 +276,7 @@ function Body({ onClose }: { onClose: () => void }) {
   let content: ReactNode;
   if (searching) {
     content = sections.length ? (
-      sections.map((sec, si) => section(sec, si, (item, selected) => (item.project ? <ProjectRow project={item.project} workspaces={ws} selected={selected} /> : plainRow(item, selected)), 'pb-0 last:pb-3'))
+      sections.map((sec, si) => section(sec, si, (item, selected) => (item.project ? <ProjectRow project={item.project} spaces={ws} selected={selected} /> : plainRow(item, selected)), 'pb-0 last:pb-3'))
     ) : (
       <p className="px-4 py-8 text-center text-[13px] text-muted-foreground">{t('command.noResults', { query })}</p>
     );
@@ -287,7 +287,7 @@ function Body({ onClose }: { onClose: () => void }) {
       <div className="grid h-full grid-cols-[1fr_15rem]">
         <div className="min-w-0 border-r border-border">
           {recent.items.length ? (
-            section(recent, 0, (item, selected) => <ProjectRow project={item.project!} workspaces={ws} selected={selected} />)
+            section(recent, 0, (item, selected) => <ProjectRow project={item.project!} spaces={ws} selected={selected} />)
           ) : (
             <p className="p-4 text-[13px] text-muted-foreground">{t('command.noRecent')}</p>
           )}
@@ -352,7 +352,7 @@ function Body({ onClose }: { onClose: () => void }) {
 /**
  * ⌘K command menu (chosen "Detalle"): recent projects on the left with their PDF and build state,
  * the two create actions on the right with a detail box for the selected item; typing searches
- * projects, workspaces, views and actions. No open/close animation: it is opened many times a day.
+ * projects, spaces, views and actions. No open/close animation: it is opened many times a day.
  */
 export function CommandMenu() {
   const { t } = useTranslation();

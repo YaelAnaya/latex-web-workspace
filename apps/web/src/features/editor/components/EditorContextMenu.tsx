@@ -1,12 +1,17 @@
 import type { EditorView } from '@codemirror/view';
 import {
+  ArrowDownIcon,
+  ArrowUpIcon,
   ArrowUpRightIcon,
   BoldIcon,
   BookOpenIcon,
   ChevronRightIcon,
+  CircleAlertIcon,
   ClipboardPasteIcon,
   CodeIcon,
   CopyIcon,
+  CopyPlusIcon,
+  CornerDownLeftIcon,
   CrosshairIcon,
   DollarSignIcon,
   HighlighterIcon,
@@ -14,6 +19,7 @@ import {
   InfoIcon,
   ItalicIcon,
   LinkIcon,
+  ListIcon,
   PercentIcon,
   QuoteIcon,
   ScissorsIcon,
@@ -22,6 +28,7 @@ import {
   SuperscriptIcon,
   TableIcon,
   TagIcon,
+  Trash2Icon,
   type LucideIcon,
 } from 'lucide-react';
 import { ContextMenu } from 'radix-ui';
@@ -30,7 +37,9 @@ import { useTranslation } from 'react-i18next';
 import { SHORTCUT_LABELS } from '@/features/editor-shell/shortcuts';
 import { useEditorSessionInstance } from '../editor-context';
 import { showCommandDocs } from '../lib/command-docs/cursor-docs';
+import { stepProblem } from '../lib/diagnostic-gutter';
 import { editCommands } from '../lib/edit-commands';
+import { lineCommands } from '../lib/editing-keymap';
 import type { EditorTools } from './EditorToolbar';
 
 const STROKE = 1.5;
@@ -80,8 +89,8 @@ export function EditorContextMenu({ tools, onForwardSync, children }: { tools: E
     const view = session.getView();
     if (view) fn(view);
   };
-  const tl = (id: string) => t(`workspace.editorToolbar.${id}` as 'workspace.editorToolbar.bold');
-  const cm = (id: string) => t(`workspace.editorMenu.${id}` as 'workspace.editorMenu.cut');
+  const tl = (id: string) => t(`editor.formatBar.${id}` as 'editor.formatBar.bold');
+  const cm = (id: string) => t(`editor.contextMenu.${id}` as 'editor.contextMenu.cut');
   const ro = !tools.canEdit;
 
   return (
@@ -115,16 +124,23 @@ export function EditorContextMenu({ tools, onForwardSync, children }: { tools: E
             {cm('paste')}
           </Item>
           {separator}
+          <Sub icon={ListIcon} label={cm('line')} disabled={ro}>
+            <Item icon={Trash2Icon} kbd={SHORTCUT_LABELS.deleteLine()} onSelect={run(lineCommands.delete)}>{t('shortcuts.deleteLine')}</Item>
+            <Item icon={CopyPlusIcon} kbd={SHORTCUT_LABELS.duplicateLine()} onSelect={run(lineCommands.duplicate)}>{t('shortcuts.duplicateLine')}</Item>
+            <Item icon={ArrowUpIcon} kbd={SHORTCUT_LABELS.moveLineUp()} onSelect={run(lineCommands.moveUp)}>{t('shortcuts.moveLineUp')}</Item>
+            <Item icon={ArrowDownIcon} kbd={SHORTCUT_LABELS.moveLineDown()} onSelect={run(lineCommands.moveDown)}>{t('shortcuts.moveLineDown')}</Item>
+            <Item icon={CornerDownLeftIcon} kbd={SHORTCUT_LABELS.insertLineBelow()} onSelect={run(lineCommands.insertBelow)}>{t('shortcuts.insertLineBelow')}</Item>
+          </Sub>
           <Sub icon={BoldIcon} label={cm('format')} disabled={ro}>
-            <Item icon={BoldIcon} onSelect={run((v) => editCommands.wrap(v, '\\textbf{'))}>{tl('bold')}</Item>
-            <Item icon={ItalicIcon} onSelect={run((v) => editCommands.wrap(v, '\\textit{'))}>{tl('italic')}</Item>
+            <Item icon={BoldIcon} kbd={SHORTCUT_LABELS.bold()} onSelect={run((v) => editCommands.wrap(v, '\\textbf{'))}>{tl('bold')}</Item>
+            <Item icon={ItalicIcon} kbd={SHORTCUT_LABELS.italic()} onSelect={run((v) => editCommands.wrap(v, '\\textit{'))}>{tl('italic')}</Item>
             <Item icon={HighlighterIcon} onSelect={run((v) => editCommands.wrap(v, '\\emph{'))}>{tl('emph')}</Item>
             <Item icon={CodeIcon} onSelect={run((v) => editCommands.wrap(v, '\\texttt{'))}>{tl('mono')}</Item>
           </Sub>
-          <Sub icon={SigmaIcon} label={t('workspace.toolbar.insert')} disabled={ro}>
-            <Item icon={SigmaIcon} kbd={SHORTCUT_LABELS.insertEquation()} onSelect={tools.onEquation}>{t('workspace.toolbar.equation')}</Item>
-            <Item icon={TableIcon} kbd={SHORTCUT_LABELS.insertTable()} onSelect={tools.onTable}>{t('workspace.toolbar.table')}</Item>
-            <Item icon={DollarSignIcon} onSelect={run((v) => editCommands.wrap(v, '$', '$'))}>{tl('inlineMath')}</Item>
+          <Sub icon={SigmaIcon} label={t('editor.toolbar.insert')} disabled={ro}>
+            <Item icon={SigmaIcon} kbd={SHORTCUT_LABELS.insertEquation()} onSelect={tools.onEquation}>{t('editor.toolbar.equation')}</Item>
+            <Item icon={TableIcon} kbd={SHORTCUT_LABELS.insertTable()} onSelect={tools.onTable}>{t('editor.toolbar.table')}</Item>
+            <Item icon={DollarSignIcon} kbd={SHORTCUT_LABELS.inlineMath()} onSelect={run((v) => editCommands.wrap(v, '$', '$'))}>{tl('inlineMath')}</Item>
             <Item icon={ImageIcon} onSelect={run((v) => editCommands.block(v, '\\begin{figure}[ht]\n  \\centering\n  \\includegraphics[width=0.8\\linewidth]{§}\n  \\caption{}\n  \\label{fig:}\n\\end{figure}'))}>
               {tl('figure')}
             </Item>
@@ -142,13 +158,16 @@ export function EditorContextMenu({ tools, onForwardSync, children }: { tools: E
             v.focus();
             showCommandDocs(v);
           })}>
-            {t('workspace.commandDocs.show')}
+            {t('editor.commandDocs.show')}
           </Item>
           <Item icon={ArrowUpRightIcon} kbd={SHORTCUT_LABELS.definition()} onSelect={run((v) => editCommands.runKey(v, 'F12'))}>
             {cm('definition')}
           </Item>
           <Item icon={BookOpenIcon} kbd={SHORTCUT_LABELS.references()} onSelect={run((v) => editCommands.runKey(v, 'F12', { shiftKey: true }))}>
             {cm('references')}
+          </Item>
+          <Item icon={CircleAlertIcon} kbd={SHORTCUT_LABELS.nextProblem()} onSelect={run((v) => stepProblem(v, 1))}>
+            {cm('nextProblem')}
           </Item>
           <Item icon={CrosshairIcon} kbd={SHORTCUT_LABELS.forwardSync()} onSelect={onForwardSync}>
             {cm('showInPdf')}

@@ -1,16 +1,18 @@
 import { Link } from '@tanstack/react-router';
-import { ArrowUpRightIcon, CircleAlertIcon, CircleCheckIcon, ClockAlertIcon, DownloadIcon, EllipsisIcon, LoaderIcon, PlayIcon, SettingsIcon, SlidersHorizontalIcon, SquareIcon, TriangleAlertIcon, type LucideIcon } from 'lucide-react';
+import { ArrowUpRightIcon, CircleAlertIcon, CircleCheckIcon, ClockAlertIcon, DownloadIcon, EllipsisIcon, KeyboardIcon, LoaderIcon, PlayIcon, SettingsIcon, SlidersHorizontalIcon, SquareIcon, TriangleAlertIcon, type LucideIcon } from 'lucide-react';
 import { Popover } from 'radix-ui';
-import type { ReactNode } from 'react';
+import { useId, useState, type ReactNode } from 'react';
 import { useTranslation } from 'react-i18next';
 import { toast } from '@/components/app/toast/toast-store';
 import { Kbd } from '@/components/ui/kbd';
 import { Select, SelectContent, SelectItem, SelectTrigger, SelectValue } from '@/components/ui/select';
+import { Switch } from '@/components/ui/switch';
 import { Tooltip, TooltipContent, TooltipTrigger } from '@/components/ui/tooltip';
 import { useUpdateProjectSettings } from '@/features/projects/api';
 import { artifactPdfUrl } from '@/features/viewer/api';
 import { PdfFirstPage } from '@/features/viewer/components/PdfFirstPage';
 import { useFirstPage } from '@/features/viewer/use-first-page';
+import { ShortcutsDialog } from '@/features/editor-shell/components/ShortcutsDialog';
 import { SHORTCUT_LABELS } from '@/features/editor-shell/shortcuts';
 import { ENGINES, type Engine } from '@/lib/api-contract';
 import { formatRelativeTime } from '@/lib/format';
@@ -70,19 +72,19 @@ function EngineField({ controller }: { controller: BuildController }) {
         update.mutate(
           { engine },
           {
-            onSuccess: () => toast({ key: 'compile-settings', tone: 'info', title: t('build.toasts.engineChanged', { engine: t(`workspace.status.engine.${engine}`) }), description: t('build.toasts.nextBuild') }),
+            onSuccess: () => toast({ key: 'compile-settings', tone: 'info', title: t('build.toasts.engineChanged', { engine: t(`editor.status.engine.${engine}`) }), description: t('build.toasts.nextBuild') }),
             onError: (error) => toast({ key: 'compile-settings', tone: 'error', title: errorMessage(error) }),
           },
         );
       }}
     >
-      <SelectTrigger size="sm" aria-label={t('workspace.toolbar.engine')} className={VALUE_TRIGGER}>
+      <SelectTrigger size="sm" aria-label={t('editor.toolbar.engine')} className={VALUE_TRIGGER}>
         <SelectValue />
       </SelectTrigger>
       <SelectContent position="popper" align="end">
         {Object.values(ENGINES).map((engine) => (
           <SelectItem key={engine} value={engine} className="text-[13px]">
-            {t(`workspace.status.engine.${engine}`)}
+            {t(`editor.status.engine.${engine}`)}
           </SelectItem>
         ))}
       </SelectContent>
@@ -116,7 +118,7 @@ function RootField({ controller }: { controller: BuildController }) {
         );
       }}
     >
-      <SelectTrigger size="sm" aria-label={t('workspace.toolbar.rootFile')} className={cn(VALUE_TRIGGER, 'max-w-44 font-mono text-[12px]')}>
+      <SelectTrigger size="sm" aria-label={t('editor.toolbar.rootFile')} className={cn(VALUE_TRIGGER, 'max-w-44 font-mono text-[12px]')}>
         <SelectValue placeholder={<span className="font-sans">{placeholder}</span>} />
       </SelectTrigger>
       <SelectContent position="popper" align="end" className="max-h-72">
@@ -127,6 +129,28 @@ function RootField({ controller }: { controller: BuildController }) {
         ))}
       </SelectContent>
     </Select>
+  );
+}
+
+function AutoSaveField({ controller }: { controller: BuildController }) {
+  const { t } = useTranslation();
+  const errorMessage = useErrorMessage();
+  const id = useId();
+  const { project } = controller;
+  const update = useUpdateProjectSettings(project.id);
+  const on = update.isPending ? (update.variables?.autoSave ?? project.settings.autoSave) : project.settings.autoSave;
+  return (
+    <div className="flex h-9 items-center gap-2.5 px-3 text-[13px]">
+      <label htmlFor={id} className="flex-1">
+        {t('build.settings.autoSave')}
+      </label>
+      <Switch
+        id={id}
+        checked={on}
+        disabled={update.isPending}
+        onCheckedChange={(autoSave) => update.mutate({ autoSave }, { onError: (error) => toast({ key: 'compile-settings', tone: 'error', title: errorMessage(error) }) })}
+      />
+    </div>
   );
 }
 
@@ -186,6 +210,8 @@ export function CompileOptionsPanel({ controller }: { controller: BuildControlle
   const { t } = useTranslation();
   const { project, status } = controller;
   const busy = status.busy || controller.starting;
+  const [open, setOpen] = useState(false);
+  const [shortcutsOpen, setShortcutsOpen] = useState(false);
   const artifact = controller.latest?.artifact ?? null;
   const showLog = () => useLayoutStore.getState().showPanelTab(PANEL_TABS.BUILD_LOG);
   const download = () => {
@@ -197,20 +223,21 @@ export function CompileOptionsPanel({ controller }: { controller: BuildControlle
   };
 
   return (
-    <Popover.Root>
+    <>
+    <Popover.Root open={open} onOpenChange={setOpen}>
       <Tooltip>
         <TooltipTrigger asChild>
-          <Popover.Trigger aria-label={t('workspace.toolbar.more')} className={TRIGGER}>
+          <Popover.Trigger aria-label={t('editor.toolbar.more')} className={TRIGGER}>
             <EllipsisIcon aria-hidden strokeWidth={1.5} className="size-4" />
           </Popover.Trigger>
         </TooltipTrigger>
-        <TooltipContent side="bottom">{t('workspace.toolbar.more')}</TooltipContent>
+        <TooltipContent side="bottom">{t('editor.toolbar.more')}</TooltipContent>
       </Tooltip>
       <Popover.Portal>
         <Popover.Content
           align="end"
           sideOffset={6}
-          aria-label={t('workspace.toolbar.more')}
+          aria-label={t('editor.toolbar.more')}
           // Focus the panel itself, not its first button: that would pop the ↗ tooltip on every open.
           onOpenAutoFocus={(e) => {
             e.preventDefault();
@@ -222,13 +249,14 @@ export function CompileOptionsPanel({ controller }: { controller: BuildControlle
           <Hero controller={controller} onOpenLog={showLog} />
           <div className="px-1 pb-1">
             <div className="flex h-9 items-center gap-2.5 pr-1.5 pl-3 text-[13px]">
-              <span className="flex-1">{t('workspace.toolbar.engine')}</span>
+              <span className="flex-1">{t('editor.toolbar.engine')}</span>
               <EngineField controller={controller} />
             </div>
             <div className="flex h-9 items-center gap-2.5 pr-1.5 pl-3 text-[13px]">
-              <span className="flex-1">{t('workspace.toolbar.rootFile')}</span>
+              <span className="flex-1">{t('editor.toolbar.rootFile')}</span>
               <RootField controller={controller} />
             </div>
+            <AutoSaveField controller={controller} />
           </div>
           <div className="border-t border-border p-1">
             {busy ? (
@@ -241,13 +269,22 @@ export function CompileOptionsPanel({ controller }: { controller: BuildControlle
               </ActionRow>
             )}
             <ActionRow icon={DownloadIcon} onClick={download} disabled={!artifact}>
-              {t('workspace.pdf.download')}
+              {t('editor.pdf.download')}
+            </ActionRow>
+            <ActionRow
+              icon={KeyboardIcon}
+              onClick={() => {
+                setOpen(false);
+                setShortcutsOpen(true);
+              }}
+            >
+              {t('shortcuts.title')}
             </ActionRow>
             <Link to="/projects/$projectId/settings" params={{ projectId: project.id }} className={ROW}>
-              <RowContent icon={SlidersHorizontalIcon}>{t('workspace.toolbar.settings')}</RowContent>
+              <RowContent icon={SlidersHorizontalIcon}>{t('editor.toolbar.settings')}</RowContent>
             </Link>
             <Link to="/config" className={ROW}>
-              <RowContent icon={SettingsIcon}>{t('workspace.toolbar.appSettings')}</RowContent>
+              <RowContent icon={SettingsIcon}>{t('editor.toolbar.appSettings')}</RowContent>
             </Link>
           </div>
           <button type="button" onClick={showLog} className={cn(ROW, 'h-10 border-t border-border font-medium')}>
@@ -257,5 +294,7 @@ export function CompileOptionsPanel({ controller }: { controller: BuildControlle
         </Popover.Content>
       </Popover.Portal>
     </Popover.Root>
+    <ShortcutsDialog open={shortcutsOpen} onOpenChange={setShortcutsOpen} />
+    </>
   );
 }

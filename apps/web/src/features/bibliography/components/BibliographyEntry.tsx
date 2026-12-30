@@ -36,7 +36,7 @@ export function GroupHeader({ group, count, placement, measure }: { group: Group
       style={placementStyle(placement)}
       className="flex h-7 items-center justify-between border-b border-border bg-background/95 px-3 text-[11px] font-medium text-muted-foreground backdrop-blur-sm"
     >
-      <span className="font-medium">{t(`workspace.bibliography.group.${group}`)}</span>
+      <span className="font-medium">{t(`editor.bibliography.group.${group}`)}</span>
       <span className="font-normal tabular-nums">{count}</span>
     </li>
   );
@@ -71,7 +71,7 @@ export function BibliographyEntry({ record, ordinal, total, uses, placement, mea
   const authors = formatAuthors(record.author ? plainText(record.author) : null);
   const tabIndex = tabStop ? 0 : -1;
   const cite = formatCitation('cite', [record.key]);
-  const title = record.title ? plainText(record.title) : t('workspace.bibliography.untitled');
+  const title = record.title ? plainText(record.title) : t('editor.bibliography.untitled');
   return (
     <li
       ref={measure}
@@ -89,7 +89,7 @@ export function BibliographyEntry({ record, ordinal, total, uses, placement, mea
           tabIndex={tabIndex}
           onClick={() => onCite('cite')}
           onFocus={() => onFocusRow(ordinal - 1)}
-          title={t('workspace.bibliography.insertCommand', { text: cite })}
+          title={t('editor.bibliography.insertCommand', { text: cite })}
           className="flex w-full cursor-default gap-2 px-3 py-2 text-left outline-none group-focus-within:bg-muted/70 group-hover:bg-muted/70 focus-visible:ring-2 focus-visible:ring-ring/50 focus-visible:ring-inset"
         >
           <span aria-hidden className="w-6 shrink-0 pt-px text-right text-[11px] text-muted-foreground tabular-nums">
@@ -106,10 +106,10 @@ export function BibliographyEntry({ record, ordinal, total, uses, placement, mea
             </span>
             <span className="mt-1 flex h-6 items-center gap-2">
               <span className="truncate font-mono text-[11px] text-muted-foreground">{record.key}</span>
-              {record.live && <span className="shrink-0 text-[11px] text-muted-foreground italic">{t('workspace.bibliography.unsaved')}</span>}
+              {record.live && <span className="shrink-0 text-[11px] text-muted-foreground italic">{t('editor.bibliography.unsaved')}</span>}
               {conflictWith && (
-                <span className="shrink-0 border border-warning/50 px-1 text-[10.5px] text-warning" title={t('workspace.bibliography.library.conflictTitle', { path: conflictWith })}>
-                  {t('workspace.bibliography.library.conflict', { path: conflictWith })}
+                <span className="shrink-0 border border-warning/50 px-1 text-[10.5px] text-warning" title={t('editor.bibliography.library.conflictTitle', { path: conflictWith })}>
+                  {t('editor.bibliography.library.conflict', { path: conflictWith })}
                 </span>
               )}
               {showPath && <span className="min-w-0 flex-1 truncate font-mono text-[11px] text-muted-foreground/70">{record.path}</span>}
@@ -117,7 +117,7 @@ export function BibliographyEntry({ record, ordinal, total, uses, placement, mea
               {uses > 0 && (
                 <span className="shrink-0 text-[11px] text-muted-foreground tabular-nums">
                   <span aria-hidden>{uses}×</span>
-                  <span className="sr-only">{t('workspace.bibliography.usage', { count: uses })}</span>
+                  <span className="sr-only">{t('editor.bibliography.usage', { count: uses })}</span>
                 </span>
               )}
             </span>
@@ -131,7 +131,7 @@ export function BibliographyEntry({ record, ordinal, total, uses, placement, mea
               type="button"
               tabIndex={tabIndex}
               disabled={!canCite}
-              aria-label={t('workspace.bibliography.insertCommand', { text: formatCitation(command, [record.key]) })}
+              aria-label={t('editor.bibliography.insertCommand', { text: formatCitation(command, [record.key]) })}
               onClick={() => onCite(command)}
               className="h-6 border border-border bg-background px-1.5 font-mono text-[11px] text-muted-foreground outline-none hover:border-foreground/40 hover:text-foreground focus-visible:ring-2 focus-visible:ring-ring/50 active:scale-[0.96] disabled:pointer-events-none disabled:opacity-50"
             >
@@ -142,8 +142,8 @@ export function BibliographyEntry({ record, ordinal, total, uses, placement, mea
             <button
               type="button"
               tabIndex={tabIndex}
-              aria-label={t('workspace.bibliography.addToLibrary')}
-              title={t('workspace.bibliography.addToLibrary')}
+              aria-label={t('editor.bibliography.addToLibrary')}
+              title={t('editor.bibliography.addToLibrary')}
               onClick={onAddToLibrary}
               className="flex size-6 items-center justify-center border border-border bg-background text-muted-foreground outline-none hover:border-foreground/40 hover:text-foreground focus-visible:ring-2 focus-visible:ring-ring/50 active:scale-[0.96]"
             >
@@ -153,8 +153,8 @@ export function BibliographyEntry({ record, ordinal, total, uses, placement, mea
           <button
             type="button"
             tabIndex={tabIndex}
-            aria-label={t('workspace.bibliography.openInEditor')}
-            title={t('workspace.bibliography.openInEditor')}
+            aria-label={t('editor.bibliography.openInEditor')}
+            title={t('editor.bibliography.openInEditor')}
             onClick={onOpen}
             className="flex size-6 items-center justify-center border border-border bg-background text-muted-foreground outline-none hover:border-foreground/40 hover:text-foreground focus-visible:ring-2 focus-visible:ring-ring/50 active:scale-[0.96]"
           >

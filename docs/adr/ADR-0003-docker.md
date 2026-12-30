@@ -85,7 +85,8 @@ a real run (OrbStack 29.8 on macOS arm64, Docker Compose v5.5.0, project name `l
 - Headers on every SPA response: CSP `default-src 'self'; script-src 'self' 'wasm-unsafe-eval';
   style-src 'self' 'unsafe-inline'; img-src 'self' data: blob:; font-src 'self' data:; worker-src
   'self' blob:; connect-src 'self' ws://127.0.0.1:PORT ws://localhost:PORT; object-src 'none';
-  base-uri 'none'; form-action 'self'; frame-ancestors 'none'`, plus `nosniff`,
+  base-uri 'none'; form-action 'self'; frame-ancestors 'none'` ([ADR-0009](ADR-0009-reference-from-link.md)
+  later added `https://api.crossref.org https://api.datacite.org` to `connect-src`), plus `nosniff`,
   `Referrer-Policy: no-referrer`, `X-Frame-Options: DENY`, COOP/CORP `same-origin` and a
   restrictive Permissions-Policy. Reasons for the two relaxations: `style-src 'unsafe-inline'`
   because CodeMirror (style-mod) injects `<style>` and Radix/floating-ui set `style` attributes;

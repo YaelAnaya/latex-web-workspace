@@ -8,7 +8,7 @@ The application has a single API. `latexws` is the human/automatable CLI, `latex
 
 | Command | Behavior |
 |---|---|
-| `instance init / up / down / status` | Docker Compose host (`init` records the workspace and install dirs, creates no secret); confirmation when stopping; never `down -v` by default |
+| `instance init / up / down / status` | Docker Compose host (`init` records the projects root and install dirs, creates no secret); confirmation when stopping; never `down -v` by default |
 | `instance backup / restore` | `backup`: online SQLite copy (+ `--include-workspace` tar.gz) into a new private directory; `restore`: stack must be stopped, validates integrity and schema revision, keeps a pre-restore copy, never extracts sources |
 | `doctor` | API, worker, TeX, TexLab, Git, mounts and version |
 | `project list / create / open / info / trust` | register/create in shared root, trust only explicit human |
@@ -42,7 +42,7 @@ The CLI sends `X-Latexws-Client: cli`; there is no login and no credential store
 
 ## 3. MCP resources/tools
 
-Launch: `latexws-mcp --project <id|name> [--allow-propose] [--allow-apply] [--allow-build] [--allow-git-read] [--label NAME] [--base-url URL] [--profile NAME] [--transport stdio]`. `--project` is required: the adapter is bound to one project and no tool takes a `project_id` argument. Safety lives in the adapter, not in credentials ([ADR-0006](adr/ADR-0006-local-no-auth.md)): there is no token or scope; tools that are not allowed are not even listed.
+Launch: `latexws-mcp --project <id|name> [--allow-propose] [--allow-apply] [--allow-build] [--allow-git-read] [--allow-research] [--allow-library-proposals] [--label NAME] [--base-url URL] [--profile NAME] [--transport stdio]`. `--project` is required: the adapter is bound to one project and no tool takes a `project_id` argument. Safety lives in the adapter, not in credentials ([ADR-0006](adr/ADR-0006-local-no-auth.md)): there is no token or scope; tools that are not allowed are not even listed.
 
 | Tool | Minimum parameters | Enabled by / effect |
 |---|---|---|
@@ -61,8 +61,16 @@ Launch: `latexws-mcp --project <id|name> [--allow-propose] [--allow-apply] [--al
 | `start_build` | idempotency_key | `--allow-build`, project must be trusted by a human |
 | `cancel_build` | build_id | `--allow-build` |
 | `get_git_status` | - | `--allow-git-read`, trusted project |
+| `get_reference` | citekey | default, one library reference |
+| `list_research_sessions`, `get_research_session` | session_id | default, what was searched for the project |
+| `list_research_candidates`, `get_import_proposal` | session_id?, status? / import_id | default, what was proposed and decided |
+| `create_research_session`, `record_search_query`, `update_research_session`, `complete_research_session` | idempotency_key (the first two) | `--allow-research`, a log |
+| `list_collections` | - | default, where the person files references |
+| `list_research_findings` | - | default, reviews, evidence and gaps with their decision |
+| `propose_paper_review`, `propose_evidence`, `propose_research_gap` | review / evidence / gap | `--allow-research`, pending until a person decides |
+| `propose_reference_import` | idempotency_key, items (≤ 25) | `--allow-library-proposals`, fills the inbox; the library does not change |
 
-Capability to tool mapping: default = read-only tools (first eight); `--allow-propose` adds `propose_patch`, `get_proposal`; `--allow-apply` adds `apply_patch`; `--allow-build` adds `start_build`, `cancel_build`; `--allow-git-read` adds `get_git_status`. There is no approve, reject, trust, write, commit or exec tool, ever; approval happens only in the web UI or with `latexws proposal approve`.
+Capability to tool mapping: default = read-only tools; `--allow-propose` adds `propose_patch`, `get_proposal`; `--allow-apply` adds `apply_patch`; `--allow-build` adds `start_build`, `cancel_build`; `--allow-git-read` adds `get_git_status`; `--allow-research` and `--allow-library-proposals` add the tools of [RESEARCH.md](RESEARCH.md) §5. There is no approve, reject, trust, write, commit or exec tool, ever; approval happens only in the web UI or with `latexws proposal approve`.
 
 The adapter sends `X-Latexws-Client: mcp`, `X-Latexws-Client-Id: <random UUID generated per process>` and `X-Latexws-Client-Label: <--label or "latexws-mcp">`. The client id scopes idempotency keys and proposal ownership: a proposal can only be applied by the process that proposed it, and an `mcp` client only lists its own proposals. The event WebSocket requires a browser `Origin`, so the adapter polls REST.
 
@@ -94,6 +102,12 @@ Illustrative format for clients that support `mcpServers` configuration (adapt t
 ```
 
 For Codex/Claude Code, use their stdio registration mechanism with an absolute executable if PATH differs. No token or secret is involved. Test discovery, resource read, tools call and stdout framing. Do not claim the generic configuration applies identically to all clients. Logs redacted; connection errors are not confused with MCP results.
+
+### Academic research server
+
+`pliego-research-mcp` is a second stdio server, separate from this one and not bound to a project
+([ADR-0011](adr/ADR-0011-academic-research-mcp.md)). The rules of this section about `latexws-mcp`
+(no fetch, no network) are unchanged. Command line and tools: [MCP_CLIENTS.md](MCP_CLIENTS.md#academic-research-pliego-research-mcp).
 
 ## 4. Tests and acceptance
 

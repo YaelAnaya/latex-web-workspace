@@ -13,8 +13,9 @@ export const MATHLIVE_FONTS_PATH = 'mathlive/fonts';
 let pending: Promise<MathLiveModule> | null = null;
 
 export function loadMathLive(): Promise<MathLiveModule> {
-  pending ??= import('mathlive')
-    .then((module) => {
+  // The stylesheet is for formulas rendered outside the field (templates, symbols, placement).
+  pending ??= Promise.all([import('mathlive'), import('mathlive/static.css')])
+    .then(([module]) => {
       module.MathfieldElement.fontsDirectory = `${import.meta.env.BASE_URL}${MATHLIVE_FONTS_PATH}`;
       module.MathfieldElement.soundsDirectory = null;
       return module;

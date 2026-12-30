@@ -6,7 +6,8 @@ by command-line flags, and enforced by *not registering* the tools that were not
 * ``--project`` is required: the process is bound to exactly one project; no tool takes a
   project argument.
 * default = read-only tools; ``--allow-propose``, ``--allow-apply`` (needs ``--allow-propose``),
-  ``--allow-build`` and ``--allow-git-read`` each add their own tools. There is never a tool to
+  ``--allow-build``, ``--allow-git-read``, ``--allow-research`` and
+  ``--allow-library-proposals`` each add their own tools. There is never a tool to
   approve, reject, trust, write files or commit: approval is a human act in the web UI or with
   ``latexws proposal approve``.
 
@@ -50,6 +51,8 @@ class Settings:
     allow_apply: bool = False
     allow_build: bool = False
     allow_git_read: bool = False
+    allow_research: bool = False
+    allow_library_proposals: bool = False
     timeout: float = 30.0
 
 
@@ -69,6 +72,8 @@ def load_settings(
     allow_apply: bool = False,
     allow_build: bool = False,
     allow_git_read: bool = False,
+    allow_research: bool = False,
+    allow_library_proposals: bool = False,
     store: ProfileStore | None = None,
     timeout: float = 30.0,
 ) -> Settings:
@@ -106,5 +111,7 @@ def load_settings(
         allow_apply=allow_apply,
         allow_build=allow_build,
         allow_git_read=allow_git_read,
+        allow_research=allow_research,
+        allow_library_proposals=allow_library_proposals,
         timeout=timeout,
     )

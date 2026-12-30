@@ -10,8 +10,9 @@ import type { MathInputHandle } from './MathInput';
 import { EquationDialog } from './EquationDialog';
 
 // MathLive needs a real browser (custom elements, layout); the dialog logic is tested against a stub.
-vi.mock('../lib/load-mathlive', () => ({ loadMathLive: () => Promise.resolve({}) }));
+vi.mock('../lib/load-mathlive', () => ({ loadMathLive: () => mathlive.load() }));
 
+const mathlive = vi.hoisted(() => ({ load: (): Promise<unknown> => Promise.resolve({ convertLatexToMarkup: () => '' }) }));
 const stub = vi.hoisted(() => ({ unsupportedOnReady: [] as string[] }));
 vi.mock('./MathInput', () => ({
   MathInput: ({
@@ -39,7 +40,7 @@ vi.mock('./MathInput', () => ({
 const SOURCE_WITH_AMSMATH = '\\documentclass{article}\n\\usepackage{amsmath}\n\\begin{document}\n\\end{document}';
 const SOURCE_PLAIN = '\\documentclass{article}\n\\begin{document}\n\\end{document}';
 
-function setup({ source = SOURCE_WITH_AMSMATH, existing = null, insert }: { source?: string; existing?: MathExpression | null; insert?: BuildersController['insert'] } = {}) {
+function setup({ source = SOURCE_WITH_AMSMATH, existing = null, insert, around = { expectedBefore: '', expectedAfter: '' } }: { source?: string; existing?: MathExpression | null; insert?: BuildersController['insert']; around?: { expectedBefore: string; expectedAfter: string } } = {}) {
   const controller: BuildersController = {
     canInsert: true,
     request: null,
@@ -55,7 +56,7 @@ function setup({ source = SOURCE_WITH_AMSMATH, existing = null, insert }: { sour
     context: {
       path: 'main.tex',
       fileName: 'main.tex',
-      guard: { from: 0, to: 0, expectedText: existing ? '$x$' : '', expectedBefore: '', expectedAfter: '' },
+      guard: { from: 0, to: 0, expectedText: existing ? '$x$' : '', ...around },
       preamble: scanPreamble(source),
       existing,
     },
@@ -69,36 +70,57 @@ function setup({ source = SOURCE_WITH_AMSMATH, existing = null, insert }: { sour
   return { controller, user: userEvent.setup() };
 }
 
-const latexField = () => screen.getByRole('textbox', { name: /LaTeX de la fórmula/ });
+type User = ReturnType<typeof userEvent.setup>;
+const goTo = (user: User, step: 'Plantilla' | 'Fórmula' | 'Colocación') => user.click(screen.getByRole('button', { name: new RegExp(`^\\d\\s*${step}$`) }));
+const latexField = () => screen.getByRole('textbox', { name: 'LaTeX de la fórmula' });
+/** Writes the formula in the LaTeX view of the second step. */
+async function writeLatex(user: User, latex: string) {
+  await goTo(user, 'Fórmula');
+  await screen.findByTestId('mathinput-Fórmula');
+  await user.click(screen.getByRole('button', { name: 'LaTeX de la fórmula' }));
+  await user.clear(latexField());
+  await user.paste(latex);
+}
 
 describe('EquationDialog', () => {
-  it('is an accessible dialog with labelled controls and loads the editor lazily', async () => {
-    setup();
+  it('starts from a template and continues in the formula', async () => {
+    const { user } = setup();
     expect(screen.getByRole('dialog', { name: 'Insertar ecuación' })).toBeInTheDocument();
+    expect(screen.queryByTestId('mathinput-Fórmula')).not.toBeInTheDocument();
+    await user.click(screen.getByRole('button', { name: 'Fracción' }));
     expect(await screen.findByTestId('mathinput-Fórmula')).toBeInTheDocument();
-    expect(screen.getByRole('radio', { name: /En línea/ })).toBeChecked();
-    expect(latexField()).toBeInTheDocument();
-    expect(screen.getByRole('button', { name: 'Insertar' })).toBeDisabled(); // empty formula
+    expect(screen.getByText('Completa los huecos para insertar')).toBeInTheDocument();
+    await goTo(user, 'Colocación');
+    expect(screen.getByRole('button', { name: 'Insertar' })).toBeDisabled(); // unfilled holes
   });
 
   it.each([
-    ['En línea', '\\(\\frac{a}{b}\\)', false],
-    ['Destacada', '\\[\n  \\frac{a}{b}\n\\]', false],
+    ['En el texto', '\\(\\frac{a}{b}\\)', false],
+    ['Centrada', '\\[\n  \\frac{a}{b}\n\\]', false],
     ['Numerada', '\\begin{equation}\n  \\frac{a}{b}\n\\end{equation}', true],
   ])('inserts in %s mode through the controller', async (modeName, expected, block) => {
     const { controller, user } = setup();
-    await user.click(latexField());
-    await user.paste('\\frac{a}{b}');
-    await user.click(screen.getByRole('radio', { name: new RegExp(modeName) }));
+    await writeLatex(user, '\\frac{a}{b}');
+    await goTo(user, 'Colocación');
+    await user.click(screen.getByRole('radio', { name: modeName }));
     await user.click(screen.getByRole('button', { name: 'Insertar' }));
     expect(controller.insert).toHaveBeenCalledWith(expected, { block });
   });
 
+  it.each([
+    ['on a line of its own', { expectedBefore: 'texto\n', expectedAfter: '\nmás' }, 'Centrada'],
+    ['inside a sentence', { expectedBefore: 'donde ', expectedAfter: ' es' }, 'En el texto'],
+  ])('proposes the placement from the cursor: %s', async (_case, around, expected) => {
+    const { user } = setup({ around });
+    await goTo(user, 'Colocación');
+    expect(screen.getByRole('radio', { name: expected })).toBeChecked();
+  });
+
   it('adds a validated label to the numbered environment', async () => {
     const { controller, user } = setup();
-    await user.click(latexField());
-    await user.paste('E=mc^2');
-    await user.click(screen.getByRole('radio', { name: /Numerada/ }));
+    await writeLatex(user, 'E=mc^2');
+    await goTo(user, 'Colocación');
+    await user.click(screen.getByRole('radio', { name: 'Numerada' }));
     await user.type(screen.getByRole('textbox', { name: /Etiqueta/ }), 'eq:e');
     await user.click(screen.getByRole('button', { name: 'Insertar' }));
     expect(controller.insert).toHaveBeenCalledWith('\\begin{equation}\n  \\label{eq:e}\n  E=mc^2\n\\end{equation}', { block: true });
@@ -106,61 +128,90 @@ describe('EquationDialog', () => {
 
   it('blocks an invalid label', async () => {
     const { user } = setup();
-    await user.click(latexField());
-    await user.paste('x');
-    await user.click(screen.getByRole('radio', { name: /Numerada/ }));
+    await writeLatex(user, 'x');
+    await goTo(user, 'Colocación');
+    await user.click(screen.getByRole('radio', { name: 'Numerada' }));
     await user.type(screen.getByRole('textbox', { name: /Etiqueta/ }), 'bad label');
     expect(screen.getByRole('button', { name: 'Insertar' })).toBeDisabled();
     expect(screen.getByText(/La etiqueta solo admite/)).toBeInTheDocument();
   });
 
-  it('inserts palette snippets into the field (placeholders block insertion)', async () => {
+  it('inserts symbols into the field', async () => {
     const { user } = setup();
+    await goTo(user, 'Fórmula');
     await screen.findByTestId('mathinput-Fórmula');
-    await user.click(screen.getByRole('button', { name: 'Fracción' }));
-    expect(latexField()).toHaveValue('\\frac{}{}');
+    await user.click(screen.getByRole('button', { name: 'Raíz cuadrada' }));
+    await user.click(screen.getByRole('button', { name: 'LaTeX de la fórmula' }));
+    expect(latexField()).toHaveValue('\\sqrt{}');
+  });
+
+  it('a template never loses a written formula: it can be undone', async () => {
+    const { user } = setup();
+    await writeLatex(user, 'a+b');
+    await goTo(user, 'Plantilla');
+    await user.click(screen.getByRole('button', { name: 'Raíz' }));
+    await user.click(screen.getByRole('button', { name: 'Deshacer' }));
+    await user.click(screen.getByRole('button', { name: 'LaTeX de la fórmula' }));
+    expect(latexField()).toHaveValue('a+b');
   });
 
   it('warns about a missing amsmath for matrices, with the line to add', async () => {
     const { user } = setup({ source: SOURCE_PLAIN });
-    await user.click(latexField());
-    await user.paste('\\begin{pmatrix}1&0\\\\0&1\\end{pmatrix}');
-    expect(await screen.findByText('Falta un paquete en el preámbulo')).toBeInTheDocument();
-    expect(screen.getByText('\\usepackage{amsmath}')).toBeInTheDocument();
+    await writeLatex(user, '\\begin{pmatrix}1&0\\\\0&1\\end{pmatrix}');
+    expect(screen.getByText('Falta el paquete amsmath')).toBeInTheDocument();
+    expect(screen.getByRole('button', { name: 'Copiar \\usepackage{amsmath}' })).toBeInTheDocument();
   });
 
   it('does not warn when the preamble already loads the package', async () => {
     const { user } = setup();
-    await user.click(latexField());
-    await user.paste('\\begin{pmatrix}1\\end{pmatrix}');
-    expect(screen.queryByText('Falta un paquete en el preámbulo')).not.toBeInTheDocument();
+    await writeLatex(user, '\\begin{pmatrix}1\\end{pmatrix}');
+    expect(screen.queryByText(/Falta el paquete/)).not.toBeInTheDocument();
   });
 
   it('says it cannot check the preamble of a file without \\documentclass', async () => {
     const { user } = setup({ source: '\\section{x}' });
-    await user.click(latexField());
-    await user.paste('\\mathbb{R}');
-    expect(await screen.findByText('No se pudo comprobar el preámbulo')).toBeInTheDocument();
+    await writeLatex(user, '\\mathbb{R}');
+    expect(screen.getByText('No se pudo comprobar el preámbulo')).toBeInTheDocument();
   });
 
-  it('refuses to insert while MathLive placeholders remain', async () => {
-    const { user } = setup();
-    await user.click(latexField());
-    await user.paste('\\frac{\\placeholder{}}{2}');
-    expect(screen.getByText('Hay huecos sin rellenar')).toBeInTheDocument();
-    expect(screen.getByRole('button', { name: 'Insertar' })).toBeDisabled();
+  it('Cmd/Ctrl+Enter inserts from any step, or goes to what is missing', async () => {
+    const { controller, user } = setup();
+    await goTo(user, 'Colocación');
+    await user.keyboard('{Control>}{Enter}{/Control}');
+    expect(controller.insert).not.toHaveBeenCalled();
+    expect(await screen.findByTestId('mathinput-Fórmula')).toBeInTheDocument();
+    await writeLatex(user, 'x');
+    await user.keyboard('{Control>}{Enter}{/Control}');
+    expect(controller.insert).toHaveBeenCalledWith('\\[\n  x\n\\]', { block: false });
+  });
+
+  it('falls back to LaTeX when the visual editor cannot load', async () => {
+    const original = mathlive.load;
+    mathlive.load = () => Promise.reject(new Error('offline'));
+    try {
+      const { controller, user } = setup();
+      await goTo(user, 'Fórmula');
+      expect(await screen.findByText('No se pudo cargar el editor de fórmulas')).toBeInTheDocument();
+      await user.type(latexField(), 'x');
+      await user.keyboard('{Control>}{Enter}{/Control}');
+      expect(controller.insert).toHaveBeenCalled();
+    } finally {
+      mathlive.load = original;
+    }
   });
 
   describe('editing an existing expression', () => {
     const existing: MathExpression = { mode: 'inline', latex: 'x', label: '' };
 
-    it('preloads the original, offers Replace only after a change', async () => {
+    it('opens on the formula and offers Replace only after a change', async () => {
       const { controller, user } = setup({ existing });
       expect(screen.getByRole('dialog', { name: 'Editar ecuación' })).toBeInTheDocument();
-      expect(latexField()).toHaveValue('x');
-      expect(screen.getByText('$x$')).toBeInTheDocument(); // original shown
+      expect(await screen.findByTestId('mathinput-Fórmula')).toBeInTheDocument();
+      await goTo(user, 'Colocación');
+      expect(screen.getByRole('radio', { name: 'En el texto' })).toBeChecked();
       expect(screen.getByRole('button', { name: 'Reemplazar' })).toBeDisabled();
-      await user.type(latexField(), '^2');
+      await writeLatex(user, 'x^2');
+      await goTo(user, 'Colocación');
       await user.click(screen.getByRole('button', { name: 'Reemplazar' }));
       expect(controller.insert).toHaveBeenCalledWith('\\(x^2\\)', { block: false });
     });
@@ -168,10 +219,11 @@ describe('EquationDialog', () => {
     it('reports unsupported commands and keeps the original untouched (Replace stays disabled)', async () => {
       stub.unsupportedOnReady = ['\\weirdcmd'];
       try {
-        setup({ existing: { mode: 'inline', latex: '\\weirdcmd{x}', label: '' } });
-        expect(await screen.findByText('Comandos no compatibles con el editor visual')).toBeInTheDocument();
-        expect(screen.getByText(/\\weirdcmd/, { selector: 'code' })).toBeInTheDocument();
+        const { user } = setup({ existing: { mode: 'inline', latex: '\\weirdcmd{x}', label: '' } });
+        expect(await screen.findByText('El editor visual no reconoce \\weirdcmd')).toBeInTheDocument();
+        await user.click(screen.getByRole('button', { name: 'LaTeX de la fórmula' }));
         expect(latexField()).toHaveValue('\\weirdcmd{x}');
+        await goTo(user, 'Colocación');
         expect(screen.getByRole('button', { name: 'Reemplazar' })).toBeDisabled();
       } finally {
         stub.unsupportedOnReady = [];
@@ -181,9 +233,8 @@ describe('EquationDialog', () => {
 
   it('keeps the draft and offers revalidation when the version guard rejects the insertion', async () => {
     const { controller, user } = setup({ insert: () => ({ ok: false, reason: 'stale' }) });
-    await user.click(latexField());
-    await user.paste('x+1');
-    await user.click(screen.getByRole('button', { name: 'Insertar' }));
+    await writeLatex(user, 'x+1');
+    await user.keyboard('{Control>}{Enter}{/Control}');
     expect(await screen.findByText('El documento cambió')).toBeInTheDocument();
     expect(controller.cancel).not.toHaveBeenCalled();
     expect(latexField()).toHaveValue('x+1');
@@ -192,7 +243,7 @@ describe('EquationDialog', () => {
     expect(screen.queryByText('El documento cambió')).not.toBeInTheDocument();
   });
 
-  it('cancel and Escape never insert; with edits they ask before discarding', async () => {
+  it('cancel without edits closes and never inserts', async () => {
     const { controller, user } = setup();
     await user.click(screen.getByRole('button', { name: 'Cancelar' }));
     expect(controller.cancel).toHaveBeenCalledTimes(1);
@@ -201,8 +252,7 @@ describe('EquationDialog', () => {
 
   it('Escape with pending edits confirms first', async () => {
     const { controller, user } = setup();
-    await user.click(latexField());
-    await user.paste('x');
+    await writeLatex(user, 'x');
     await user.keyboard('{Escape}');
     expect(await screen.findByRole('alertdialog', { name: '¿Descartar los cambios?' })).toBeInTheDocument();
     expect(controller.cancel).not.toHaveBeenCalled();

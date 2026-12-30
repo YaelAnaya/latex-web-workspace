@@ -37,7 +37,7 @@ class LiveApi:
     base_url: str
     port: int
     settings: Settings
-    workspace: Path
+    projects_root: Path
     server: uvicorn.Server
     thread: threading.Thread
 
@@ -115,6 +115,6 @@ class Cli:
 
 
 def copy_fixture(live_api: LiveApi, name: str, dest: str | None = None) -> Path:
-    target = live_api.workspace / (dest or name)
+    target = live_api.projects_root / (dest or name)
     shutil.copytree(FIXTURES / name, target)
     return target

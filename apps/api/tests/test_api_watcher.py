@@ -73,13 +73,13 @@ class _Recorder:
 
 
 def test_rescan_reports_offline_changes_and_skips_noted_writes(tmp_path: Path) -> None:
-    workspace = tmp_path / "ws"
-    (workspace / "p" / "chapters").mkdir(parents=True)
-    (workspace / "p" / "main.tex").write_text("main")
-    (workspace / "p" / "chapters" / "a.tex").write_text("a")
-    (workspace / "p" / ".git").mkdir()
-    (workspace / "p" / ".git" / "HEAD").write_text("ref")
-    fs = LocalProjectFiles(workspace)
+    projects_root = tmp_path / "ws"
+    (projects_root / "p" / "chapters").mkdir(parents=True)
+    (projects_root / "p" / "main.tex").write_text("main")
+    (projects_root / "p" / "chapters" / "a.tex").write_text("a")
+    (projects_root / "p" / ".git").mkdir()
+    (projects_root / "p" / ".git" / "HEAD").write_text("ref")
+    fs = LocalProjectFiles(projects_root)
     bus = _Recorder()
     sup = WatcherSupervisor(
         fs=fs,
@@ -94,11 +94,11 @@ def test_rescan_reports_offline_changes_and_skips_noted_writes(tmp_path: Path) -
     sup._rescan(watch)
     assert bus.events == [] and set(watch.snapshot) == {"main.tex", "chapters", "chapters/a.tex"}
     # our own write (noted) and an external write while idle
-    (workspace / "p" / "main.tex").write_text("ours")
+    (projects_root / "p" / "main.tex").write_text("ours")
     sup.note_written("pid", "main.tex", sha(b"ours"))
-    (workspace / "p" / "chapters" / "a.tex").write_text("theirs")
-    (workspace / "p" / "chapters" / "a.tex").rename(workspace / "p" / "chapters" / "b.tex")
-    (workspace / "p" / ".git" / "HEAD").write_text("changed")  # reserved: ignored
+    (projects_root / "p" / "chapters" / "a.tex").write_text("theirs")
+    (projects_root / "p" / "chapters" / "a.tex").rename(projects_root / "p" / "chapters" / "b.tex")
+    (projects_root / "p" / ".git" / "HEAD").write_text("changed")  # reserved: ignored
     sup._rescan(watch)
     # content changed before the rename, so it is reported as delete + create
     assert bus.events == [
@@ -116,8 +116,8 @@ def test_rescan_reports_offline_changes_and_skips_noted_writes(tmp_path: Path) -
     ]
     # _process probes only the given paths
     bus.events.clear()
-    (workspace / "p" / "new").mkdir()
-    (workspace / "p" / "new" / "x.tex").write_text("x")
+    (projects_root / "p" / "new").mkdir()
+    (projects_root / "p" / "new" / "x.tex").write_text("x")
     sup._process(watch, {"new/x.tex"})  # parent unknown → promoted to "new"
     assert bus.events == [
         ("pid", "file.created", {"path": "new", "kind": "dir", "origin": "external"})
@@ -137,8 +137,8 @@ def settings(settings):
 
 
 @pytest.fixture
-def thesis(client, workspace: Path) -> dict:
-    return register_thesis(client, workspace)
+def thesis(client, projects_root: Path) -> dict:
+    return register_thesis(client, projects_root)
 
 
 def _ws(client, pid):
@@ -159,9 +159,9 @@ def _is(event_type: str, **data):
     return pred
 
 
-def test_external_edit_emits_document_changed(client, thesis, workspace) -> None:
+def test_external_edit_emits_document_changed(client, thesis, projects_root) -> None:
     pid = thesis["id"]
-    root = workspace / "thesis"
+    root = projects_root / "thesis"
     with _ws(client, pid) as ws:
         _subscribe(ws)
         wait_watching(client, pid)
@@ -193,9 +193,9 @@ def test_external_edit_emits_document_changed(client, thesis, workspace) -> None
             assert msg["data"]["origin"] == "external"
 
 
-def test_own_save_is_not_duplicated_by_the_watcher(client, browser, thesis, workspace) -> None:
+def test_own_save_is_not_duplicated_by_the_watcher(client, browser, thesis, projects_root) -> None:
     pid = thesis["id"]
-    root = workspace / "thesis"
+    root = projects_root / "thesis"
     disk = sha((root / "main.tex").read_bytes())
     with _ws(client, pid) as ws:
         _subscribe(ws)
@@ -210,9 +210,9 @@ def test_own_save_is_not_duplicated_by_the_watcher(client, browser, thesis, work
     assert not [e for e in events if e.get("data", {}).get("origin") == "external"]
 
 
-def test_own_file_operations_not_duplicated(client, browser, thesis, workspace) -> None:
+def test_own_file_operations_not_duplicated(client, browser, thesis, projects_root) -> None:
     pid = thesis["id"]
-    root = workspace / "thesis"
+    root = projects_root / "thesis"
     with _ws(client, pid) as ws:
         _subscribe(ws)
         wait_watching(client, pid)
@@ -243,9 +243,9 @@ def test_own_file_operations_not_duplicated(client, browser, thesis, workspace) 
     assert kinds == [("file.created", "ui"), ("file.renamed", "ui"), ("file.created", "ui")]
 
 
-def test_watcher_idles_out_and_rescans_on_restart(client, browser, thesis, workspace) -> None:
+def test_watcher_idles_out_and_rescans_on_restart(client, browser, thesis, projects_root) -> None:
     pid = thesis["id"]
-    root = workspace / "thesis"
+    root = projects_root / "thesis"
     watcher = client.app.state.container.watcher
     with _ws(client, pid) as ws:
         _subscribe(ws)

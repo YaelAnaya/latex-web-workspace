@@ -52,9 +52,9 @@ def build(client: TestClient, pid: str) -> dict[str, Any]:
 
 
 def test_thesis_build_and_synctex_roundtrip(
-    client: TestClient, workspace: Path, worker: RealWorker
+    client: TestClient, projects_root: Path, worker: RealWorker
 ) -> None:
-    pid = setup_project(client, workspace, "thesis", settings={"rootTex": "main.tex"})
+    pid = setup_project(client, projects_root, "thesis", settings={"rootTex": "main.tex"})
     result = build(client, pid)
     assert result["status"] == "succeeded", result
     artifact_id = result["artifactId"]
@@ -65,7 +65,7 @@ def test_thesis_build_and_synctex_roundtrip(
     logs = client.get(url(pid, f"/builds/{result['id']}/logs"), headers=CLI).json()
     assert logs["size"] > 0 and logs["text"] and logs["eof"] is (logs["nextOffset"] == logs["size"])
 
-    intro = workspace / "thesis" / "chapters" / "intro.tex"
+    intro = projects_root / "thesis" / "chapters" / "intro.tex"
     disk = sha(intro.read_bytes())
     sync_url = url(pid, f"/artifacts/{artifact_id}/sync")
     forward = {
@@ -100,7 +100,7 @@ def test_thesis_build_and_synctex_roundtrip(
     assert r.status_code == 409 and r.json()["code"] == "SYNC_STALE"
 
     # a later failing build keeps the previous PDF and reports located diagnostics
-    shutil.copy(FIXTURES / "broken" / "main.tex", workspace / "thesis" / "main.tex")
+    shutil.copy(FIXTURES / "broken" / "main.tex", projects_root / "thesis" / "main.tex")
     failed = build(client, pid)
     assert failed["status"] == "failed" and failed["errorCode"] == "BUILD_FAILED"
     latest = client.get(url(pid, "/artifacts/latest"), headers=CLI).json()
@@ -128,9 +128,9 @@ def test_thesis_build_and_synctex_roundtrip(
 
 
 def test_cancel_running_build_stops_tex(
-    client: TestClient, workspace: Path, worker: RealWorker
+    client: TestClient, projects_root: Path, worker: RealWorker
 ) -> None:
-    root = workspace / "loop"
+    root = projects_root / "loop"
     root.mkdir()
     (root / "main.tex").write_text(
         "\\documentclass{article}\n\\begin{document}\n\\def\\x{\\x}\\x\n\\end{document}\n"
