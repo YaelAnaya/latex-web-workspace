@@ -88,11 +88,21 @@ test('a paper is read, annotated, compared and cited', async ({ page }) => {
   await detail.getByRole('button', { name: 'Mark as checked: 3 ms per frame' }).click();
   await accept.click();
   await expect(detail.getByRole('button', { name: 'Review again', exact: true })).toBeVisible();
-  await page.getByRole('button', { name: 'View: Gaps' }).click();
-  await page.getByRole('menuitemradio', { name: /^Matrix/ }).click();
-  await page.getByRole('table', { name: 'Matrix' }).getByRole('button', { name: /Probably low/ }).click();
-  await expect(detail.getByText('Interpretation', { exact: true })).toBeVisible();
-  await expect(detail.getByText('To review', { exact: true })).toBeVisible();
+  await page.getByRole('tab', { name: /^Matrix/ }).click();
+  const matrix = page.getByRole('table', { name: 'Matrix' });
+  await expect(matrix.getByRole('columnheader', { name: /Reading in the Test/ })).toBeVisible();
+  const inferred = matrix.getByRole('cell', { name: /Probably low/ });
+  await expect(inferred.getByText('Interpretation', { exact: true })).toBeVisible();
+  // The actions come with the pointer, and any cell can be sized from its corner.
+  await expect(matrix.getByRole('button', { name: 'Mark as checked: Probably low' })).toBeHidden();
+  await inferred.getByText('Probably low').hover();
+  await expect(matrix.getByRole('button', { name: 'Mark as checked: Probably low' })).toBeVisible();
+  const before = (await inferred.boundingBox())!;
+  await page.mouse.move(before.x + before.width - 4, before.y + before.height - 4);
+  await page.mouse.down();
+  await page.mouse.move(before.x + before.width - 4, before.y + before.height + 56, { steps: 4 });
+  await page.mouse.up();
+  await expect.poll(async () => Math.round((await inferred.boundingBox())!.height - before.height)).toBe(60);
   await page.screenshot({ path: test.info().outputPath('matrix.png') });
 
   // The project's menu leads here from the editor.

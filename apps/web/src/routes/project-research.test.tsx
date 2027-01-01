@@ -1,6 +1,6 @@
 import { QueryClientProvider } from '@tanstack/react-query';
 import { createMemoryHistory, RouterProvider } from '@tanstack/react-router';
-import { render, screen, waitFor, within } from '@testing-library/react';
+import { act, render, screen, waitFor, within } from '@testing-library/react';
 import userEvent from '@testing-library/user-event';
 import { beforeEach, describe, expect, it, vi } from 'vitest';
 import { createAppQueryClient } from '@/app/query-client';
@@ -69,6 +69,7 @@ describe('research of a project', () => {
     localStorage.clear();
     // It also keeps a copy in memory.
     safeLocalStorage.removeItem('latexws.research.project');
+    for (const key of ['articles.p1', 'heights.p1', 'widths']) safeLocalStorage.removeItem(`latexws.view.research.matrix.${key}`);
     // Radix measures its menus and tooltips; jsdom has no layout.
     vi.stubGlobal('ResizeObserver', class { observe() {} unobserve() {} disconnect() {} });
   });
@@ -106,13 +107,16 @@ describe('research of a project', () => {
     await waitFor(() => expect(decided).toEqual(['e1:accepted', 'g1:accepted']));
   });
 
-  it('changes the view and the project from the menus, and an old address with a finding opens its article', async () => {
+  it('changes the section from its tab and the project from the menu, and an old address with a finding opens its article', async () => {
     const { user, router } = renderAt('/projects/p1/research?view=reviews&finding=e1');
     expect(await article('doe2024')).toBeInTheDocument();
     await user.keyboard('{Escape}');
     expect(screen.queryByRole('complementary', { name: 'doe2024' })).not.toBeInTheDocument();
     await user.click(await screen.findByRole('button', { name: 'Vista: Artículos' }));
-    await user.click(await screen.findByRole('menuitemradio', { name: /^Matriz/ }));
+    expect(screen.getAllByRole('menuitemradio').map((x) => x.textContent)).toEqual(['Artículos2', 'Artículos por revisar1', 'Artículos sin leer completos2']);
+    await user.keyboard('{Escape}');
+    await user.click(screen.getByRole('tab', { name: /^Matriz/ }));
+    await waitFor(() => expect(screen.getByRole('tab', { name: /^Matriz/ })).toHaveFocus());
     expect(await screen.findByRole('table', { name: 'Matriz' })).toBeInTheDocument();
     await user.click(screen.getByRole('button', { name: 'Proyecto: tesis. Cambiar' }));
     await user.click(await screen.findByRole('menuitem', { name: 'articulo' }));
@@ -144,7 +148,7 @@ describe('research of a project', () => {
     await user.click(button);
     await user.click(within(await detail()).getByRole('button', { name: /^Brechas/ }));
     expect(await screen.findByRole('table', { name: 'Brechas' })).toBeInTheDocument();
-    await waitFor(() => expect(screen.getByRole('button', { name: 'Vista: Brechas' })).toHaveFocus());
+    await waitFor(() => expect(screen.getByRole('tab', { name: /^Brechas/ })).toHaveFocus());
   });
 
   it('an article reads by parts over the table, and what is folded stays so in the next one', async () => {
@@ -187,6 +191,66 @@ describe('research of a project', () => {
     expect(await article('doe2024')).toBeInTheDocument();
     await user.click(within(panel).getByRole('button', { name: 'Deshacer' }));
     expect(await screen.findByRole('row', { name: /doe2024/ })).toBeInTheDocument();
+  });
+
+  it('the arrows walk the sections', async () => {
+    const { user, router } = renderAt('/projects/p1/research?view=matrix');
+    (await screen.findByRole('tab', { name: /^Matriz/ })).focus();
+    await user.keyboard('{ArrowRight}');
+    await waitFor(() => expect(router.state.location.search).toEqual({ view: 'gaps' }));
+    await waitFor(() => expect(screen.getByRole('tab', { name: /^Brechas/ })).toHaveFocus());
+  });
+
+  it('the matrix puts the articles side by side, and its actions come only when they are needed', async () => {
+    const { user, decided } = renderAt('/projects/p1/research?view=matrix');
+    const table = await screen.findByRole('table', { name: 'Matriz' });
+    expect(within(table).getAllByRole('columnheader').map((x) => x.textContent)).toEqual(['abe2020abe2020', 'doe2024doe2024']);
+    expect(within(table).getAllByRole('rowheader').map((x) => x.textContent)).toEqual(['Energía', 'Latencia']);
+    expect(within(table).getAllByText('Sin evidencia')).toHaveLength(2);
+    expect(within(table).queryByRole('button', { name: /^(Marcar|Descartar|Volver)/ })).not.toBeInTheDocument();
+    expect(screen.queryByText('“takes 3 ms”')).not.toBeInTheDocument();
+
+    await user.click(within(table).getByRole('button', { name: 'Por revisar. Acciones: Tarda 3 ms' }));
+    await user.click(within(table).getByRole('button', { name: 'Cita: Tarda 3 ms' }));
+    expect(within(table).getByText('“takes 3 ms”')).toBeInTheDocument();
+    await user.click(within(table).getByRole('button', { name: 'Marcar como comprobado: Tarda 3 ms' }));
+    await waitFor(() => expect(decided).toEqual(['e1:accepted']));
+    expect(await within(table).findByRole('button', { name: 'Comprobado. Acciones: Tarda 3 ms' })).toBeInTheDocument();
+  });
+
+  it('dismissing the last evidence of an article keeps its column and its line, and the keyboard goes on', async () => {
+    const { user, decided } = renderAt('/projects/p1/research?view=matrix');
+    const table = await screen.findByRole('table', { name: 'Matriz' });
+    act(() => within(table).getByRole('button', { name: /Acciones: Tarda 3 ms/ }).focus());
+    await user.tab();
+    await user.tab();
+    expect(within(table).getByRole('button', { name: 'Descartar: Tarda 3 ms' })).toHaveFocus();
+    await user.keyboard('{Enter}');
+    await waitFor(() => expect(decided).toEqual(['e1:rejected']));
+    await waitFor(() => expect(within(table).queryByText('Tarda 3 ms')).not.toBeInTheDocument());
+    expect(within(table).getAllByRole('columnheader')).toHaveLength(2);
+    expect(within(table).getAllByRole('rowheader').map((x) => x.textContent)).toEqual(['Energía', 'Latencia']);
+    await waitFor(() => expect(within(table).getByRole('button', { name: /Acciones: Gasta poco/ })).toHaveFocus());
+    await user.click(screen.getByRole('button', { name: 'Deshacer' }));
+    expect(await within(table).findByText('Tarda 3 ms')).toBeInTheDocument();
+  });
+
+  it('the matrix remembers its articles in each project and the height of its lines', async () => {
+    const { user } = renderAt('/projects/p1/research?view=matrix');
+    await user.click(await screen.findByRole('button', { name: 'Elegir artículos' }));
+    await user.click(await screen.findByRole('checkbox', { name: /abe2020/ }));
+    await user.keyboard('{Escape}');
+    const table = screen.getByRole('table', { name: 'Matriz' });
+    expect(within(table).getAllByRole('columnheader').map((x) => x.textContent)).toEqual(['doe2024doe2024']);
+    const height = within(table).getByRole('separator', { name: 'Alto de Latencia' });
+    act(() => height.focus());
+    await user.keyboard('{ArrowDown}');
+    expect(height).toHaveAttribute('aria-valuetext', '28 px');
+    await user.keyboard('{Enter}');
+    expect(height).toHaveAttribute('aria-valuetext', 'El de su texto');
+    expect(safeLocalStorage.getItem('latexws.view.research.matrix.articles.p1')).toBe('["r1"]');
+    await user.click(within(table).getByRole('button', { name: 'Quitar doe2024' }));
+    expect(await screen.findByText('Elige al menos un artículo para ver su evidencia.')).toBeInTheDocument();
   });
 
   it('from the matrix, the article opens there and closing goes back to its finding', async () => {
