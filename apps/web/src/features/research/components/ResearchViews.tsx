@@ -1,14 +1,10 @@
-import { CheckIcon, DownloadIcon, FolderOpenIcon, ListFilterIcon } from 'lucide-react';
-import { Popover } from 'radix-ui';
+import { CheckIcon, FolderOpenIcon } from 'lucide-react';
 import { useMemo, useState, type ReactNode } from 'react';
 import { useTranslation } from 'react-i18next';
 import { DataTable, DataTableFooter, type DataColumn, type DataTableEmpty } from '@/components/app/DataTable';
 import { ActionsDropdown } from '@/components/app/menu/ActionMenu';
 import type { MenuEntry } from '@/components/app/menu/menu-entries';
-import { PopoverSurface } from '@/components/app/PopoverSurface';
 import { usePagination } from '@/components/app/use-pagination';
-import { Button } from '@/components/ui/button';
-import { Checkbox } from '@/components/ui/checkbox';
 import { formatAuthors } from '@/features/bibliography/lib/format';
 import { fold } from '@/features/shell/command/commands';
 import { FilterInput, SelectionBar, toolbarButton, type SortState } from '@/features/shell/ViewHeader';
@@ -16,7 +12,6 @@ import type { Reference, ResearchFinding, ResearchSession } from '@/lib/api-cont
 import { formatDateTime, formatNumber, formatRelativeTime } from '@/lib/format';
 import { cn } from '@/lib/utils';
 import { articleRows, gapBlock, isPending, type ArticleRow } from '../lib/articles';
-import { buildMatrix, matrixCsv, matrixMarkdown, type MatrixRow } from '../lib/findings';
 import type { Decisions } from '../use-decisions';
 import { FindingPane, SessionPane } from './Panes';
 import { StatusMark } from './StatusMark';
@@ -31,12 +26,11 @@ export interface ViewProps {
   decisions: Decisions;
   open: string | undefined;
   onOpen: (id: string | undefined) => void;
-  /** The menu of views, first in the toolbar. */
+  /** The menu of lists of articles, first in their toolbar. */
   menu: ReactNode;
-  frame: (parts: { toolbar: ReactNode; selecting?: boolean; actions?: ReactNode; table: ReactNode; pane?: ReactNode; /** The articles of the table, in its order. */ articleIds?: readonly string[]; footer: ReactNode }) => ReactNode;
+  frame: (parts: { toolbar?: ReactNode; /** On the free side of the row of sections. */ controls?: ReactNode; selecting?: boolean; actions?: ReactNode; table: ReactNode; pane?: ReactNode; /** The articles of the table, in its order. */ articleIds?: readonly string[]; footer?: ReactNode }) => ReactNode;
 }
 
-const CONTROL = 'inline-flex h-7 shrink-0 items-center gap-1.5 border border-border bg-background px-2 text-[13px] outline-none hover:bg-muted focus-visible:border-ring data-[state=open]:bg-muted';
 const NONE = <span className="text-muted-foreground">—</span>;
 const NO_SELECTION: ReadonlySet<string> = new Set();
 const menuButton = cn(toolbarButton, 'size-8 justify-center px-0');
@@ -146,160 +140,10 @@ export function ArticlesView({ view, findings, references, loading, decisions, o
   });
 }
 
-/* ---------- matrix ---------- */
-
-function save(text: string, name: string, type: string) {
-  const url = URL.createObjectURL(new Blob([text], { type }));
-  const link = document.createElement('a');
-  link.href = url;
-  link.download = name;
-  link.click();
-  setTimeout(() => URL.revokeObjectURL(url), 1000);
-}
-
-/** One column per dimension, the ones that compare more articles first. The article stays in sight. */
-export function MatrixView({ findings, references, loading, decisions, open, onOpen, menu, frame }: ViewProps) {
-  const { t } = useTranslation();
-  const [picked, setSelection] = useState(NO_SELECTION);
-  const [chosen, setChosen] = useState(NO_SELECTION);
-  const matrix = useMemo(() => buildMatrix(findings), [findings]);
-  const dimensions = useMemo(
-    () => matrix.dimensions.map((name) => ({ name, articles: matrix.rows.filter((r) => r.cells.has(name)).length })).sort((a, b) => b.articles - a.articles || a.name.localeCompare(b.name)),
-    [matrix],
-  );
-  const shown = dimensions.some((d) => chosen.has(d.name)) ? dimensions.filter((d) => chosen.has(d.name)) : dimensions;
-  const titles = useMemo(() => new Map(references.map((r) => [r.id, r.title])), [references]);
-  const list = useRows<MatrixRow, 'key'>(matrix.rows, (r) => [r.citekey, titles.get(r.referenceId), ...[...r.cells.values()].flat().map((f) => f.statement)], { key: (r) => r.citekey }, { query: '', sort: { key: 'key', dir: 'asc' } });
-  const current = findings.find((f) => f.id === open);
-  // Previous and next go down the column: the same question, article by article.
-  const column = current && (dimensions.find((d) => d.name.toLowerCase() === current.dimension.toLowerCase())?.name ?? '');
-  const ids = column === undefined ? [] : list.rows.flatMap((r) => (r.cells.get(column) ?? []).map((f) => f.id));
-
-  const columns: DataColumn<MatrixRow>[] = [
-    { id: 'key', header: t('research.columns.article'), size: 184, fill: true, sortable: true, cell: (r) => <button type="button" onClick={() => onOpen(r.referenceId)} className="max-w-full truncate align-bottom font-mono text-[12px] hover:underline focus-visible:underline" title={titles.get(r.referenceId) ?? r.citekey}>{r.citekey}</button> },
-    ...shown.map((d): DataColumn<MatrixRow> => ({
-      id: `d:${d.name}`,
-      header: d.name,
-      size: 208,
-      minSize: 112,
-      cell: (r) => {
-        const items = r.cells.get(d.name) ?? [];
-        const at = items.findIndex((f) => f.id === open);
-        const f = items[Math.max(0, at)];
-        if (!f) return NONE;
-        const inferred = f.kind !== 'source';
-        return (
-          // Again on the same cell: the next of its findings.
-          <button
-            type="button"
-            aria-current={at >= 0 || undefined}
-            onClick={() => onOpen(items[(at + 1) % items.length]!.id)}
-            title={items.map((x) => x.statement).join('\n')}
-            className="relative -mx-1.5 flex h-7 w-[calc(100%+0.75rem)] items-center gap-1.5 px-1.5 text-left outline-none hover:bg-muted focus-visible:outline-2 focus-visible:-outline-offset-2 focus-visible:outline-ring aria-[current]:bg-primary/10"
-          >
-            {items.some(isPending) && <StatusMark status="pending" compact />}
-            <span className={cn('min-w-0 flex-1 truncate', inferred && 'italic')}>{f.statement}</span>
-            {inferred && <span className="sr-only">({t(`research.kind.${f.kind}`)})</span>}
-            {items.length > 1 && <span className="shrink-0 text-[12px] text-muted-foreground tabular-nums">{at >= 0 ? `${at + 1}/${items.length}` : `+${items.length - 1}`}</span>}
-          </button>
-        );
-      },
-    })),
-  ];
-  const actions = (r: MatrixRow): MenuEntry[] =>
-    [...r.cells].flatMap(([d, items]) => items.map((f): MenuEntry => ({ type: 'item', id: f.id, label: `${d}: ${f.statement.length > 48 ? `${f.statement.slice(0, 48)}…` : f.statement}`, onSelect: () => onOpen(f.id) })));
-  // The file says, cell by cell, what nobody has checked and what the source does not say.
-  const describe = (f: ResearchFinding) => {
-    const notes = [f.locator, f.kind !== 'source' && t(`research.kind.${f.kind}`), isPending(f) && t('research.status.pending')].filter(Boolean);
-    return notes.length > 0 ? `${f.statement} (${notes.join(', ')})` : f.statement;
-  };
-  const toggle = (name: string) => {
-    const next = new Set(chosen);
-    if (!next.delete(name)) next.add(name);
-    setChosen(next);
-  };
-  const empty = useEmpty(list.query, t('research.empty.matrix'));
-  return frame({
-    actions: matrix.rows.length > 0 && (
-      <>
-        <Button size="sm" variant="outline" onClick={() => save(matrixCsv(matrix, describe, t('research.reference')), 'matrix.csv', 'text/csv;charset=utf-8')}>
-          <DownloadIcon data-icon="inline-start" />
-          CSV
-        </Button>
-        <Button size="sm" variant="outline" onClick={() => save(matrixMarkdown(matrix, describe, t('research.reference')), 'matrix.md', 'text/markdown;charset=utf-8')}>
-          <DownloadIcon data-icon="inline-start" />
-          Markdown
-        </Button>
-      </>
-    ),
-    toolbar: (
-      <>
-        {menu}
-        {dimensions.length > 1 && (
-          <Popover.Root>
-            <Popover.Trigger className={CONTROL}>
-              <ListFilterIcon aria-hidden strokeWidth={1.5} className={cn('size-4', shown.length < dimensions.length ? 'text-primary' : 'text-muted-foreground')} />
-              {t('research.filter.title')}
-              {shown.length < dimensions.length && <span className="font-medium text-primary tabular-nums">{shown.length}</span>}
-            </Popover.Trigger>
-            <PopoverSurface label={t('research.filter.dimensions')} className="w-[280px]">
-              <h3 className="flex h-9 items-center px-3 text-[12px] text-muted-foreground">{t('research.filter.dimensions')}</h3>
-              <div className="max-h-[min(400px,50vh)] overflow-y-auto pb-1.5">
-                {dimensions.map((d) => (
-                  <label key={d.name} className="flex h-7 items-center gap-2.5 px-3 text-[13px] hover:bg-muted">
-                    <Checkbox checked={chosen.has(d.name)} onCheckedChange={() => toggle(d.name)} />
-                    <span title={d.name} className="min-w-0 flex-1 truncate">
-                      {d.name}
-                    </span>
-                    <span className="text-[12px] text-muted-foreground tabular-nums">{d.articles}</span>
-                  </label>
-                ))}
-              </div>
-              <div className="flex h-10 items-center border-t border-border pr-1.5 pl-3 text-[13px]">
-                <span aria-live="polite" className="flex-1 text-[12px] text-muted-foreground tabular-nums">
-                  {t('research.filter.shown', { shown: shown.length, total: dimensions.length })}
-                </span>
-                <button type="button" disabled={shown.length === dimensions.length} onClick={() => setChosen(NO_SELECTION)} className="h-7 px-1.5 outline-none hover:bg-muted focus-visible:bg-muted disabled:text-muted-foreground/60 disabled:hover:bg-transparent">
-                  {t('research.filter.clear')}
-                </button>
-              </div>
-            </PopoverSurface>
-          </Popover.Root>
-        )}
-        {dimensions.length > 0 && <em className="truncate pl-1 text-[12px] text-muted-foreground max-lg:hidden">{t('research.legend')}</em>}
-        <FilterInput value={list.query} onChange={list.setQuery} placeholder={t('research.filter.matrix')} />
-      </>
-    ),
-    table: (
-      <div className="contents [&_td:nth-child(2)]:sticky [&_td:nth-child(2)]:left-0 [&_td:nth-child(2)]:z-[1] [&_td:nth-child(2)]:bg-background [&_th:nth-child(2)]:sticky [&_th:nth-child(2)]:left-0 [&_th:nth-child(2)]:z-[2] [&_th:nth-child(2)]:bg-background [&_tr:hover>td:nth-child(2)]:bg-surface">
-        <DataTable<MatrixRow, 'key'>
-          id="research.matrix"
-          ariaLabel={t('research.views.matrix')}
-          rows={list.pageRows}
-          columns={columns}
-          getRowId={(r) => r.referenceId}
-          getRowLabel={(r) => r.citekey}
-          selection={picked}
-          onSelectionChange={setSelection}
-          sort={list.sort}
-          onSortChange={list.setSort}
-          rowActions={(r) => <ActionsDropdown label={t('views.rowActions', { name: r.citekey })} entries={actions(r)} className={menuButton} />}
-          rowMenu={actions}
-          empty={empty}
-          loading={loading}
-        />
-      </div>
-    ),
-    pane: current && <FindingPane finding={current} all={findings} references={references} decisions={decisions} ids={ids} onOpen={onOpen} onClose={() => onOpen(undefined)} />,
-    articleIds: list.rows.map((r) => r.referenceId),
-    footer: <DataTableFooter selected={picked.size} total={list.rows.length} pagination={list.pagination} />,
-  });
-}
-
 /* ---------- gaps ---------- */
 
 type GapSort = 'gap' | 'evidence' | 'status';
-export function GapsView({ findings, references, loading, decisions, open, onOpen, menu, frame }: ViewProps) {
+export function GapsView({ findings, references, loading, decisions, open, onOpen, frame }: ViewProps) {
   const { t } = useTranslation();
   const [picked, setSelection] = useState(NO_SELECTION);
   const gaps = useMemo(() => findings.filter((f) => f.kind === 'gap'), [findings]);
@@ -319,12 +163,7 @@ export function GapsView({ findings, references, loading, decisions, open, onOpe
   ];
   const empty = useEmpty(list.query, t('research.empty.gaps'));
   return frame({
-    toolbar: (
-      <>
-        {menu}
-        <FilterInput value={list.query} onChange={list.setQuery} placeholder={t('research.filter.gaps')} />
-      </>
-    ),
+    toolbar: <FilterInput value={list.query} onChange={list.setQuery} placeholder={t('research.filter.gaps')} />,
     table: (
       <DataTable<ResearchFinding, GapSort>
         id="research.gaps"
@@ -353,7 +192,7 @@ export function GapsView({ findings, references, loading, decisions, open, onOpe
 /* ---------- searches ---------- */
 
 type SessionSort = 'search' | 'examined' | 'accepted' | 'updated';
-export function SearchesView({ projectId, sessions, loading, open, onOpen, menu, frame }: ViewProps) {
+export function SearchesView({ projectId, sessions, loading, open, onOpen, frame }: ViewProps) {
   const { t, i18n } = useTranslation();
   const [picked, setSelection] = useState(NO_SELECTION);
   const list = useRows<ResearchSession, SessionSort>(sessions, (s) => [s.name, s.objective, ...s.databases], { search: (s) => s.name, examined: (s) => s.counts.examined, accepted: (s) => s.counts.accepted, updated: (s) => s.updatedAt }, { query: '', sort: { key: 'updated', dir: 'desc' } });
@@ -371,12 +210,7 @@ export function SearchesView({ projectId, sessions, loading, open, onOpen, menu,
   const actions = (s: ResearchSession): MenuEntry[] => [{ type: 'item', id: 'open', label: t('research.open'), icon: FolderOpenIcon, onSelect: () => onOpen(s.id) }];
   const empty = useEmpty(list.query, t('research.empty.searches'));
   return frame({
-    toolbar: (
-      <>
-        {menu}
-        <FilterInput value={list.query} onChange={list.setQuery} placeholder={t('research.filter.searches')} />
-      </>
-    ),
+    toolbar: <FilterInput value={list.query} onChange={list.setQuery} placeholder={t('research.filter.searches')} />,
     table: (
       <DataTable<ResearchSession, SessionSort>
         id="research.searches"

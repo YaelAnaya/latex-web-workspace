@@ -1,10 +1,11 @@
 import { Link } from '@tanstack/react-router';
 import { ChevronDownIcon, FolderOpenIcon, PanelRightIcon, TelescopeIcon } from 'lucide-react';
+import { Tabs } from 'radix-ui';
 import { useEffect, useRef, useState } from 'react';
 import { useTranslation } from 'react-i18next';
 import { InlineError } from '@/components/app/states/InlineError';
 import { Button } from '@/components/ui/button';
-import { DropdownMenu, DropdownMenuContent, DropdownMenuRadioGroup, DropdownMenuRadioItem, DropdownMenuSeparator, DropdownMenuTrigger } from '@/components/ui/dropdown-menu';
+import { DropdownMenu, DropdownMenuContent, DropdownMenuRadioGroup, DropdownMenuRadioItem, DropdownMenuTrigger } from '@/components/ui/dropdown-menu';
 import { useLibrary } from '@/features/library/api';
 import { ViewHeader } from '@/features/shell/ViewHeader';
 import type { Project } from '@/lib/api-contract';
@@ -14,13 +15,16 @@ import { articleRows } from '../lib/articles';
 import type { ResearchView } from '../lib/findings';
 import { useDecisions } from '../use-decisions';
 import { ArticlePanel } from './ArticlePanel';
+import { MatrixView } from './MatrixView';
 import { DecisionLine, PaneSplit } from './Panes';
 import { ProjectSwitch } from './ProjectSwitch';
-import { ArticlesView, GapsView, MatrixView, SearchesView, type ViewProps } from './ResearchViews';
+import { ArticlesView, GapsView, SearchesView, type ViewProps } from './ResearchViews';
 import { SummaryPane } from './Summary';
 
 const ARTICLE_VIEWS = ['articles', 'pending', 'partial'] as const;
-const OTHER_VIEWS = ['matrix', 'gaps', 'searches'] as const;
+/** The sections of the page. The lists of articles are one, with a menu of its own. */
+const SECTIONS = ['articles', 'matrix', 'gaps', 'searches'] as const;
+const isList = (view: ResearchView) => ARTICLE_VIEWS.some((v) => v === view);
 
 export interface ResearchWorkspaceProps {
   project: Pick<Project, 'id' | 'displayName'>;
@@ -32,7 +36,7 @@ export interface ResearchWorkspaceProps {
   onOpen: (id: string | undefined) => void;
 }
 
-/** The research of a project (ADR-0018): its articles, the matrix, the gaps and the searches, in one table. An article opens over the table; the rest, beside it. */
+/** The research of a project (ADR-0018): its articles, the matrix, the gaps and the searches, a section each. An article opens over them; the rest, beside the table. */
 export function ResearchWorkspace({ project, onProject, view, onView, open, onOpen }: ResearchWorkspaceProps) {
   const { t } = useTranslation();
   const findings = useFindings(project.id);
@@ -41,7 +45,7 @@ export function ResearchWorkspace({ project, onProject, view, onView, open, onOp
   const all = findings.data ?? [];
   const decisions = useDecisions(project.id);
   const articles = articleRows(all, library.data ?? []);
-  const listed = ARTICLE_VIEWS.some((v) => v === view);
+  const listed = isList(view);
   // Among the articles, an address with a finding (the old ones) opens its article.
   const article = open ? (articles.find((a) => a.id === open) ?? (listed ? articles.find((a) => a.findings.some((f) => f.id === open)) : undefined)) : undefined;
   // An article opened from a finding covers it: closing goes back to it.
@@ -70,15 +74,18 @@ export function ResearchWorkspace({ project, onProject, view, onView, open, onOp
     const to = row ?? opener.current;
     if (to instanceof HTMLElement && to.isConnected) to.focus({ preventScroll: true });
   };
-  // Each view draws its own toolbar: the focus goes on in the menu of the new one.
+  // Each view draws the page again: the focus goes on in the same control of the new one.
   const viewMenu = useRef<HTMLButtonElement>(null);
-  const changed = useRef(false);
+  const tab = useRef<HTMLButtonElement>(null);
+  const changed = useRef<'menu' | 'tab' | null>(null);
   useEffect(() => {
-    if (changed.current) viewMenu.current?.focus();
-    changed.current = false;
+    const control = changed.current === 'menu' ? viewMenu : changed.current === 'tab' ? tab : null;
+    changed.current = null;
+    // After the press that changed it: the browser still gives the focus to what was pressed, which is gone.
+    if (control) requestAnimationFrame(() => control.current?.focus());
   }, [view]);
   const changeView = (next: ResearchView) => {
-    changed.current = next !== view;
+    changed.current = next === view ? null : isList(next) && listed ? 'menu' : 'tab';
     setBehind(undefined);
     onView(next);
   };
@@ -90,6 +97,7 @@ export function ResearchWorkspace({ project, onProject, view, onView, open, onOp
     gaps: all.filter((f) => f.kind === 'gap').length,
     searches: sessions.data?.length ?? 0,
   };
+  const section = listed ? 'articles' : view;
   const source = view === 'searches' ? sessions : findings;
   const failed = source.isError && !source.data;
 
@@ -113,8 +121,6 @@ export function ResearchWorkspace({ project, onProject, view, onView, open, onOp
       <DropdownMenuContent align="start" className="w-64">
         <DropdownMenuRadioGroup value={view} onValueChange={(v) => changeView(v as ResearchView)}>
           {ARTICLE_VIEWS.map(option)}
-          <DropdownMenuSeparator />
-          {OTHER_VIEWS.map(option)}
         </DropdownMenuRadioGroup>
       </DropdownMenuContent>
     </DropdownMenu>
@@ -125,12 +131,13 @@ export function ResearchWorkspace({ project, onProject, view, onView, open, onOp
     findings: all,
     sessions: sessions.data ?? [],
     references: library.data ?? [],
-    loading: source.isPending,
+    // The titles head the columns of the matrix: arriving later, they would push its lines.
+    loading: source.isPending || (view === 'matrix' && library.isPending),
     decisions,
     open: article ? (listed ? article.id : behind) : open,
     onOpen: openItem,
     menu,
-    frame: ({ toolbar, selecting, actions, table, pane, articleIds = [], footer }) => {
+    frame: ({ toolbar, controls, selecting, actions, table, pane, articleIds = [], footer }) => {
       const shown = summary && !pane;
       return (
       <div
@@ -174,15 +181,35 @@ export function ResearchWorkspace({ project, onProject, view, onView, open, onOp
               </Button>
             </>
           }
-          selecting={selecting ?? false}
-          toolbar={toolbar}
         />
+        <Tabs.Root value={section} onValueChange={(v) => changeView(v as ResearchView)} className="flex min-h-0 flex-1 flex-col">
+          <div className="flex min-h-10 shrink-0 flex-wrap items-center gap-x-3 border-b border-border pr-3">
+            <Tabs.List aria-label={t('research.title')} className="flex h-10 shrink-0 gap-5 px-4">
+              {SECTIONS.map((v) => (
+                <Tabs.Trigger
+                  key={v}
+                  ref={v === section ? tab : undefined}
+                  value={v}
+                  className="-mb-px flex items-center gap-1.5 border-b-2 border-transparent text-[13px] text-muted-foreground outline-none hover:text-foreground focus-visible:outline-2 focus-visible:-outline-offset-2 focus-visible:outline-ring data-[state=active]:border-foreground data-[state=active]:font-medium data-[state=active]:text-foreground"
+                >
+                  {t(`research.views.${v}`)}
+                  {/* Its room is kept while it loads. */}
+                  <span className="inline-block min-w-[2ch] text-left font-normal text-muted-foreground tabular-nums">{(v === 'searches' ? sessions : findings).isPending ? '' : counts[v]}</span>
+                </Tabs.Trigger>
+              ))}
+            </Tabs.List>
+            {controls && <div className="ml-auto flex items-center gap-2">{controls}</div>}
+          </div>
+          {toolbar && <div className={cn('flex h-11 shrink-0 items-center gap-2 border-b border-border px-3', selecting && 'bg-surface')}>{toolbar}</div>}
+          <Tabs.Content value={section} tabIndex={-1} className="flex min-h-0 flex-1 flex-col outline-none">
         <PaneSplit pane={failed ? null : pane || (shown && <SummaryPane findings={all} sessions={sessions.data ?? []} onView={changeView} onClose={closeSummary} />)} onClose={() => (pane ? onOpen(undefined) : closeSummary())}>
           {/* Positioned: the text for screen readers inside it must not widen the page. */}
           <main id="main" tabIndex={-1} className="relative min-h-0 min-w-0 flex-1 overflow-auto outline-none">
             {failed ? <InlineError title={t('research.loadFailed')} error={source.error} onRetry={() => void source.refetch()} retrying={source.isFetching} /> : table}
           </main>
         </PaneSplit>
+          </Tabs.Content>
+        </Tabs.Root>
         {/* With an article open, the line is in its panel. */}
         {!article && <DecisionLine decisions={decisions} />}
         {footer}

@@ -92,9 +92,12 @@ Library → Proposals is a side panel: state and session filters, what was searc
 for each article its source, the agent's reason, the BibTeX (editable) and the match with the
 library. Collections, tags and the reading state are filters of the table and a section of the detail.
 
-A project has its research at `/projects/{id}/research`: its articles in a table. `?view=` is
-`pending`, `partial`, `matrix`, `gaps` or `searches`; a finding or a search opens beside the table
-(`?open=`). An article opens in a panel over the table, which stays in use, also from the matrix
+A project has its research at `/projects/{id}/research`, in four tabs: articles, matrix, gaps and searches.
+`?view=` is `matrix`, `gaps`, `searches`, or `pending` and `partial`, which are lists of the articles tab; a
+finding or a search opens beside the table (`?open=`). The matrix puts up to four articles side by side, a
+line per dimension, with every evidence in full. It starts with the ones that share most dimensions. Any
+cell can be sized, and the choice of articles and the sizes are remembered in the browser. CSV and
+Markdown export every article, not only the chosen ones. An article opens in a panel over the table, which stays in use, also from the matrix
 (`?open=` with its reference): main idea, problem, method, data, results, limitations and evidence, with
 the page of the article after each note. The parts fold, and stay so in the next article. Each line of a section is a note; in the results, "measure: value. conditions (p. 3)" becomes a
 row of a table, and what is written otherwise stays as text. Summary, in the header, uses the place of the detail: the objective of the main search,
